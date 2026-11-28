@@ -112,7 +112,7 @@ Open an issue. Say where and when it happened, and attach `SonicHeroes.log`.
 ## Known Issues
 
 - Stage results screen in `16:9`: a thin seam can show where the two halves of a panel meet.
-- Several related 16:9 HUD problems, working on those actively.
+- HUD problems on `16:9`: some HUD elements are misplaced or stretched. Working on those actively.
 - Check the issue tracker before reporting a new bug.
 
 ## Building
