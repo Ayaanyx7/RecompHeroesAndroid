@@ -13,9 +13,6 @@
 *.dol
 *.rel
 
-# Launcher art: may contain official artwork, kept local (packed into Launcher.pak by tools/package.ps1)
-/assets/launcher/
-
 # Build output and packaged releases
 /build/
 /dist/
