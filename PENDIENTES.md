@@ -109,7 +109,11 @@
     erróneas). Diálogos de pista a 16:9 (Seaside Hill, inglés, 131 líneas, 12 personajes): todos bien.
 31. **Enciclopedia RE** — HECHO. `docs/re/INDEX.md` (resumen curado) + `docs/re/funcs.txt` y `docs/re/rels/*.txt`
     (generados con `tools/gen_encyclopedia.py` desde el decomp `../sonicheroes`).
-32. **Resultados: el modal de resultados sale unos frames separado** (16:9). Pendiente: reproducir con victoria
-    forzada (debugHeroes F5 / SH_DBG_CLEAR_FRAMES) y arreglar.
+32. ~~**Resultados: el modal de resultados sale unos frames separado** (16:9).~~ HECHO: meta + pantalla de
+    resultados (Action modo 12..0x11) se dibujan en 4:3 plano (`g_hud_force_4x3`), refrescado cada frame en
+    `hook_GXCopyDisp`. Verificado con victoria forzada: la barra crece continua desde el centro.
+34. **Pantalla negra al volver al título tras salir de un nivel** (60 FPS, sin errores de render). Log: Seaside Hill
+    → autosave → Grand Metropolis → opciones PC → salir → advertiseD → negro. Pendiente: reproducir
+    (debugHeroes `SH_DBG_EXIT_FRAMES`).
 33. **Menú de opciones PC: nada de modal gigante.** Debe ser nativo y funcionar como las opciones de Sonic Heroes:
     los rombos se van, queda el rombo a la izquierda y las opciones a la derecha. Quitar las fotos (previews).

@@ -257,5 +257,15 @@ void DebugToolsFrame(PPCContext& ctx) {
         Call(ctx, kSetGoalAction, kManager, 0);
         Log("dbg: stage clear (auto)");
     }
+    // SH_DBG_EXIT_FRAMES=<n>: leave the stage (Action mode 8) after n play frames, no re-boot.
+    static int exitAt = EnvInt("SH_DBG_EXIT_FRAMES", 0);
+    if (exitAt > 0 && inStage == 0 && clearAt == 0) {
+        static int played = 0;
+        if (++played == exitAt) {
+            Write32(kManager + 0x0Cu, 8u);
+            g_stage = 0;
+            Log("dbg: stage exit (auto)");
+        }
+    }
 }
 }  // namespace sh

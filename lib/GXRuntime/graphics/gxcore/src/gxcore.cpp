@@ -21,6 +21,7 @@ float g_perspective_x_scale = 1.f;
 bool g_ui_smooth = false;
 int g_ui_filter = 1;  // HUD/menu art: 0 game sampling, 1 bilinear, 2 scale2x 4x upscale
 bool g_stage_active = false;
+bool g_hud_force_4x3 = false;
 std::uint32_t g_hud_frame = 0;  // presented frames (HUD text-line grouping)
 std::uint64_t g_watch_hash[kWatchMax] = {};
 std::uint32_t g_watch_seen[kWatchMax] = {};
@@ -1563,7 +1564,10 @@ DrawPlan GxCoreState::build_draw_plan(const ar::ConsumedDraw& draw,
                          g_hud_widescreen ? 1 : 0, draw.texture.address, draw.texture.width, draw.texture.height,
                          ndc_min, ndc_max, ndcy_min, ndcy_max, 10);
         }
-        if (movie_box) {
+        if (g_hud_force_4x3) {
+          // goal / results screen: plain 4:3, nothing anchored, shifted or stretched (its box
+          // grows from a thin bar whose halves would otherwise drift apart)
+        } else if (movie_box) {
           // video frame in 4:3, centred, side bars (option "Vídeos y menús en 4:3")
         } else if (still_full) {
           // 640x480 still (boot logos): uniform, centred 4:3, edge columns continued to the

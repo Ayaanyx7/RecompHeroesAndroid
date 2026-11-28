@@ -2,7 +2,7 @@
 #include "runtime.h"
 
 #include "ppc_symbols.h"
-namespace gxruntime::gxcore { extern std::uint64_t g_total_draws, g_total_vertices; extern bool g_hud_widescreen; extern bool g_stage_active; }
+namespace gxruntime::gxcore { extern std::uint64_t g_total_draws, g_total_vertices; extern bool g_hud_widescreen; extern bool g_stage_active; extern bool g_hud_force_4x3; }
 
 #include <windows.h>
 
@@ -214,6 +214,7 @@ void ApplyHudMode() {
     const uint32_t action = Read32(0x8029C31Cu);
     const bool results = ms != 0u && Read32(ms + 0x38u) == 2u && action >= 12u && action <= 0x11u;
     gxruntime::gxcore::g_hud_widescreen = g_settings.hud_wide && gxruntime::gxcore::g_stage_active && !results;
+    gxruntime::gxcore::g_hud_force_4x3 = results;
 }
 
 void CallGuest(PPCContext& ctx, uint32_t address) { ppc_call_indirect(ctx, g_base, address); }

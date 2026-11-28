@@ -253,6 +253,7 @@ void hook_fn_80199E98(PPCContext& ctx, uint8_t* base) {
 uint32_t g_present_count = 0;
 void hook_GXCopyDisp(PPCContext& ctx, uint8_t* base) {
     sh::SyncGameLanguage();
+    sh::ApplyHudMode();  // every frame: the goal / results screen switches the HUD to plain 4:3
 #ifdef SH_DEBUG_TOOLS
     sh::DebugToolsFrame(ctx);
 #endif
