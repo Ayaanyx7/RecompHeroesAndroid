@@ -1,3 +1,4 @@
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include "gxcore_draw.hpp"
@@ -226,6 +227,11 @@ wgpu::RenderPipeline create_pipeline(const PipelineConfig& config) {
       .nextInChain = &sourceDescriptor,
       .label = "GXCore Shader Module",
   };
+  // Errors while building this pipeline (a backend rejecting it, e.g. D3D12 E_INVALIDARG) are
+  // caught here: the pipeline is dropped (its draws are skipped) instead of the device error
+  // callback aborting the game. Popped after CreateRenderPipeline below.
+  g_device.PushErrorScope(wgpu::ErrorFilter::Validation);
+  g_device.PushErrorScope(wgpu::ErrorFilter::Internal);
   const auto module = g_device.CreateShaderModule(&moduleDescriptor);
 
   // Group 0 keeps the pass preamble's static bind group compatible (the shader
@@ -433,7 +439,32 @@ wgpu::RenderPipeline create_pipeline(const PipelineConfig& config) {
           },
       .fragment = &fragmentState,
   };
-  return g_device.CreateRenderPipeline(&descriptor);
+  wgpu::RenderPipeline pipeline = g_device.CreateRenderPipeline(&descriptor);
+  bool failed = false;
+  for (int scope = 0; scope < 2; ++scope) {
+    const wgpu::Future future = g_device.PopErrorScope(
+        wgpu::CallbackMode::WaitAnyOnly,
+        [&](wgpu::PopErrorScopeStatus status, wgpu::ErrorType type, wgpu::StringView message) {
+          if (status == wgpu::PopErrorScopeStatus::Success && type != wgpu::ErrorType::NoError) {
+            failed = true;
+            Log.error("pipeline rejected (draws using it are skipped): {}", message);
+          }
+        });
+    webgpu::g_instance.WaitAny(future, 1000000000ull);
+  }
+  if (failed) {
+    static std::atomic<int> s_dumped{0};
+    if (s_dumped.fetch_add(1) < 4) {  // keep the first few rejected shaders for diagnosis
+      char name[64];
+      std::snprintf(name, sizeof name, "rejected_pipeline_%d.wgsl", s_dumped.load());
+      if (FILE* f = std::fopen(name, "wb")) {
+        std::fwrite(wgsl.data(), 1, wgsl.size(), f);
+        std::fclose(f);
+      }
+    }
+    return {};
+  }
+  return pipeline;
 }
 
 void render(const DrawData& data, const wgpu::RenderPassEncoder& pass) {

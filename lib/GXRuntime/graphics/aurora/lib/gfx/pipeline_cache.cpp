@@ -1232,7 +1232,7 @@ bool get_pipeline(PipelineRef ref, wgpu::RenderPipeline& pipeline) {
     return false;
   }
   pipeline = it->second.pipeline;
-  return true;
+  return pipeline != nullptr;  // null: the backend rejected it (create_pipeline), draw skipped
 }
 
 } // namespace aurora::gfx
