@@ -35,6 +35,37 @@ std::atomic<bool> g_optionsScreen{false};
 bool g_open = false;
 int g_cat = 0, g_row = 0;
 
+// Menu texts follow the game language (pc_menu_text.inc); the Spanish text is the key.
+int g_lang = 0;  // 0 en, 1 de, 2 fr, 3 es, 4 it
+const char* T(const char* es) {
+  struct Row {
+    const char* es;
+    const char* en;
+    const char* de;
+    const char* fr;
+    const char* it;
+  };
+  static const Row kRows[] = {
+#include "pc_menu_text.inc"
+  };
+  static const std::map<std::string, const Row*> kMap = [] {
+    std::map<std::string, const Row*> m;
+    for (const Row& r : kRows)
+      m.emplace(r.es, &r);
+    return m;
+  }();
+  const auto it = kMap.find(es);
+  if (it == kMap.end())
+    return es;
+  switch (g_lang) {
+  case 0: return it->second->en;
+  case 1: return it->second->de;
+  case 2: return it->second->fr;
+  case 4: return it->second->it;
+  default: return es;
+  }
+}
+
 enum class Kind { Toggle, Choice, Slider };
 
 struct Opt {
@@ -70,66 +101,66 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
   const auto language = std::function<std::string(int)>([](int) { return std::string("language"); });
   std::vector<Category> cats;
 
-  Category screen{"Pantalla", {}};
+  Category screen{T("Pantalla"), {}};
   {
     auto [g, s] = integer(m.aspect);
-    screen.opts.push_back({"Aspecto",
-                           "4:3 es la imagen original, con bandas a los lados. 16:9 amplía el campo de visión: "
-                           "se ve más escenario a izquierda y derecha. Auto usa la forma de la ventana.",
-                           Kind::Choice, g, s, {"4:3 original", "16:9 panorámico", "Auto (ventana)"}, 0, 0, 1,
+    screen.opts.push_back({T("Aspecto"),
+                           T("4:3 es la imagen original, con bandas a los lados. 16:9 amplía el campo de visión: "
+                           "se ve más escenario a izquierda y derecha. Auto usa la forma de la ventana."),
+                           Kind::Choice, g, s, {T("4:3 original"), T("16:9 panorámico"), T("Auto (ventana)")}, 0, 0, 1,
                            [](int v) { return std::string(v == 0 ? "aspect_0" : "aspect_1"); }});
   }
   {
     float* f = m.internal_scale;
-    screen.opts.push_back({"Resolución interna",
-                           "Resolución a la que se dibuja el juego. Nativa usa los píxeles de tu pantalla (lo más "
-                           "nítido). 1x es la de la GameCube (640x480): bordes dentados. Más alta pide más GPU.",
+    screen.opts.push_back({T("Resolución interna"),
+                           T("Resolución a la que se dibuja el juego. Nativa usa los píxeles de tu pantalla (lo más "
+                           "nítido). 1x es la de la GameCube (640x480): bordes dentados. Más alta pide más GPU."),
                            Kind::Choice, [f] { return std::clamp(static_cast<int>(*f), 0, 6); },
                            [f](int v) { *f = static_cast<float>(v); },
-                           {"Nativa", "1x  640x480", "2x  1280x960", "3x  1920x1440", "4x  2560x1920",
+                           {T("Nativa"), "1x  640x480", "2x  1280x960", "3x  1920x1440", "4x  2560x1920",
                             "5x  3200x2400", "6x  3840x2880"},
                            0, 0, 1, key("res")});
   }
   {
     auto [g, s] = toggle(m.fullscreen);
-    screen.opts.push_back({"Pantalla completa", "Pantalla completa sin bordes. También con F11 o Alt+Intro.",
-                           Kind::Toggle, g, s, {"No", "Sí"}, 0, 0, 1, key("fullscreen")});
+    screen.opts.push_back({T("Pantalla completa"), T("Pantalla completa sin bordes. También con F11 o Alt+Intro."),
+                           Kind::Toggle, g, s, {T("No"), T("Sí")}, 0, 0, 1, key("fullscreen")});
   }
   {
     auto [g, s] = toggle(m.vsync);
-    screen.opts.push_back({"Sincronización vertical",
-                           "Desactivada (recomendado): imagen sin bloqueos ni tearing, el juego mantiene su ritmo. "
-                           "Activada: vsync clásico, puede añadir retardo.",
-                           Kind::Toggle, g, s, {"No", "Sí"}, 0, 0, 1, key("vsync")});
+    screen.opts.push_back({T("Sincronización vertical"),
+                           T("Desactivada (recomendado): imagen sin bloqueos ni tearing, el juego mantiene su ritmo. "
+                           "Activada: vsync clásico, puede añadir retardo."),
+                           Kind::Toggle, g, s, {T("No"), T("Sí")}, 0, 0, 1, key("vsync")});
   }
   {
     auto [g, s] = toggle(m.pillarbox_2d);
-    screen.opts.push_back({"Vídeos y menús en 4:3",
-                           "En 16:9, los vídeos y las imágenes de pantalla completa se muestran en 4:3 con bandas "
-                           "laterales en vez de estirarse.",
-                           Kind::Toggle, g, s, {"No", "Sí"}, 0, 0, 1, key("pillar")});
+    screen.opts.push_back({T("Vídeos y menús en 4:3"),
+                           T("En 16:9, los vídeos y las imágenes de pantalla completa se muestran en 4:3 con bandas "
+                           "laterales en vez de estirarse."),
+                           Kind::Toggle, g, s, {T("No"), T("Sí")}, 0, 0, 1, key("pillar")});
   }
   {
     auto [g, s] = toggle(m.show_fps);
-    screen.opts.push_back({"Contador de FPS", "Muestra los fotogramas por segundo arriba a la izquierda.",
-                           Kind::Toggle, g, s, {"No", "Sí"}, 0, 0, 1, key("fps")});
+    screen.opts.push_back({T("Contador de FPS"), T("Muestra los fotogramas por segundo arriba a la izquierda."),
+                           Kind::Toggle, g, s, {T("No"), T("Sí")}, 0, 0, 1, key("fps")});
   }
   cats.push_back(std::move(screen));
 
-  Category gfx{"Gráficos", {}};
+  Category gfx{T("Gráficos"), {}};
   {
     auto [g, s] = toggle(m.texture_smooth);
-    gfx.opts.push_back({"Filtrado de texturas",
-                        "Suave: filtrado bilineal y trilineal, las texturas no se ven en bloques a alta resolución. "
-                        "Original: muestreo de la consola, pixelado de cerca.",
-                        Kind::Toggle, g, s, {"Original", "Suave"}, 0, 0, 1, key("tex")});
+    gfx.opts.push_back({T("Filtrado de texturas"),
+                        T("Suave: filtrado bilineal y trilineal, las texturas no se ven en bloques a alta resolución. "
+                        "Original: muestreo de la consola, pixelado de cerca."),
+                        Kind::Toggle, g, s, {T("Original"), T("Suave")}, 0, 0, 1, key("tex")});
   }
   {
     unsigned* a = m.anisotropy;
     static const int kVals[] = {1, 2, 4, 8, 16};
-    gfx.opts.push_back({"Filtrado anisotrópico",
-                        "Nitidez del suelo y las paredes vistos en ángulo, a lo lejos. Necesita el filtrado de "
-                        "texturas suave.",
+    gfx.opts.push_back({T("Filtrado anisotrópico"),
+                        T("Nitidez del suelo y las paredes vistos en ángulo, a lo lejos. Necesita el filtrado de "
+                        "texturas suave."),
                         Kind::Choice,
                         [a] {
                           int i = 0;
@@ -138,73 +169,73 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
                           return i;
                         },
                         [a](int v) { *a = static_cast<unsigned>(kVals[std::clamp(v, 0, 4)]); },
-                        {"No", "2x", "4x", "8x", "16x"}, 0, 0, 1,
+                        {T("No"), "2x", "4x", "8x", "16x"}, 0, 0, 1,
                         key("aniso")});
   }
   {
     auto [g, s] = toggle(m.model_shine);
-    gfx.opts.push_back({"Brillo de los modelos",
-                        "Reflejos de entorno en personajes, anillos y objetos metálicos, como en la consola.",
-                        Kind::Toggle, g, s, {"No", "Sí"}, 0, 0, 1, key("shine")});
+    gfx.opts.push_back({T("Brillo de los modelos"),
+                        T("Reflejos de entorno en personajes, anillos y objetos metálicos, como en la consola."),
+                        Kind::Toggle, g, s, {T("No"), T("Sí")}, 0, 0, 1, key("shine")});
   }
   cats.push_back(std::move(gfx));
 
-  Category ui{"Interfaz", {}};
+  Category ui{T("Interfaz"), {}};
   {
     auto [g, s] = toggle(m.hud_wide);
-    ui.opts.push_back({"HUD en los bordes (16:9)",
-                       "En 16:9, el marcador, los anillos y los iconos del equipo van a los bordes de la pantalla. "
-                       "Desactivado: HUD en el área 4:3 central. Solo en los niveles.",
-                       Kind::Toggle, g, s, {"No", "Sí"}, 0, 0, 1, key("hud")});
+    ui.opts.push_back({T("HUD en los bordes (16:9)"),
+                       T("En 16:9, el marcador, los anillos y los iconos del equipo van a los bordes de la pantalla. "
+                       "Desactivado: HUD en el área 4:3 central. Solo en los niveles."),
+                       Kind::Toggle, g, s, {T("No"), T("Sí")}, 0, 0, 1, key("hud")});
   }
   if (m.hd_font != nullptr) {
     auto [g, s] = toggle(m.hd_font);
-    ui.opts.push_back({"Fuente HD",
-                       "Los textos del juego (menús, diálogos, pistas) se redibujan en alta resolución con la "
-                       "fuente Nunito. Desactivada: la fuente original de la consola.",
-                       Kind::Toggle, g, s, {"No", "Sí"}, 0, 0, 1, key("hdfont")});
+    ui.opts.push_back({T("Fuente HD"),
+                       T("Los textos del juego (menús, diálogos, pistas) se redibujan en alta resolución con la "
+                       "fuente Nunito. Desactivada: la fuente original de la consola."),
+                       Kind::Toggle, g, s, {T("No"), T("Sí")}, 0, 0, 1, key("hdfont")});
   }
   if (m.hud_filter != nullptr) {
     auto [g, s] = integer(m.hud_filter);
-    ui.opts.push_back({"Filtro de HUD y menús",
-                       "Bilineal: iconos y textos suaves. Original: píxeles tal cual, como en la consola. Scale2x: "
-                       "escalado de pixel art, bordes nítidos con escalones.",
-                       Kind::Choice, g, s, {"Original", "Bilineal", "Scale2x"}, 0, 0, 1, key("hudf")});
+    ui.opts.push_back({T("Filtro de HUD y menús"),
+                       T("Bilineal: iconos y textos suaves. Original: píxeles tal cual, como en la consola. Scale2x: "
+                       "escalado de pixel art, bordes nítidos con escalones."),
+                       Kind::Choice, g, s, {T("Original"), T("Bilineal"), "Scale2x"}, 0, 0, 1, key("hudf")});
   }
   if (m.button_style != nullptr) {
     auto [g, s] = integer(m.button_style);
-    ui.opts.push_back({"Iconos de botones",
-                       "Cambia los botones que muestra el juego por los de tu mando. Automático: según el mando "
-                       "conectado.",
-                       Kind::Choice, g, s, {"Automático", "GameCube", "Xbox", "PlayStation"}, 0, 0, 1,
+    ui.opts.push_back({T("Iconos de botones"),
+                       T("Cambia los botones que muestra el juego por los de tu mando. Automático: según el mando "
+                       "conectado."),
+                       Kind::Choice, g, s, {T("Automático"), "GameCube", "Xbox", "PlayStation"}, 0, 0, 1,
                        key("buttons")});
   }
   cats.push_back(std::move(ui));
 
-  Category snd{"Sonido", {}};
+  Category snd{T("Sonido"), {}};
   {
     auto [g, s] = integer(m.volume);
-    snd.opts.push_back({"Volumen general", "Volumen de todo el juego. Multiplica a los volúmenes de abajo.",
+    snd.opts.push_back({T("Volumen general"), T("Volumen de todo el juego. Multiplica a los volúmenes de abajo."),
                         Kind::Slider, g, s, {}, 0, 100, 5, sound});
   }
   if (m.music_volume != nullptr) {
     auto [g, s] = integer(m.music_volume);
-    snd.opts.push_back({"Música", "Volumen de la música.", Kind::Slider, g, s, {}, 0, 100, 5, sound});
+    snd.opts.push_back({T("Música"), T("Volumen de la música."), Kind::Slider, g, s, {}, 0, 100, 5, sound});
     auto [g2, s2] = integer(m.sfx_volume);
-    snd.opts.push_back({"Efectos", "Volumen de los efectos de sonido (anillos, golpes, saltos...).", Kind::Slider,
+    snd.opts.push_back({T("Efectos"), T("Volumen de los efectos de sonido (anillos, golpes, saltos...)."), Kind::Slider,
                         g2, s2, {}, 0, 100, 5, sound});
     auto [g3, s3] = integer(m.voice_volume);
-    snd.opts.push_back({"Voces", "Volumen de las voces de los personajes.", Kind::Slider, g3, s3, {}, 0, 100, 5,
+    snd.opts.push_back({T("Voces"), T("Volumen de las voces de los personajes."), Kind::Slider, g3, s3, {}, 0, 100, 5,
                         sound});
   }
   cats.push_back(std::move(snd));
 
   if (m.language != nullptr) {
-    Category lang{"Idioma", {}};
+    Category lang{T("Idioma"), {}};
     auto [g, s] = integer(m.language);
-    lang.opts.push_back({"Idioma del juego",
-                         "Idioma de los textos y las voces del juego. Se aplica al reiniciar el juego. Con una partida "
-                         "guardada manda el idioma elegido en Opciones > Configurar idioma del propio juego.",
+    lang.opts.push_back({T("Idioma del juego"),
+                         T("Idioma de los textos y las voces del juego. Se aplica al reiniciar el juego. Con una partida "
+                         "guardada manda el idioma elegido en Opciones > Configurar idioma del propio juego."),
                          Kind::Choice, g, s, {"English", "Deutsch", "Français", "Español", "Italiano"}, 0, 0, 1,
                          language});
     cats.push_back(std::move(lang));
@@ -213,20 +244,20 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
   if (m.mods != nullptr && m.mod_count != nullptr) {
     Category mods{"Mods", {}};
     auto [g, s] = toggle(m.mods);
-    mods.opts.push_back({"Usar mods",
-                         "Carga la carpeta mods\\ (packs de texturas, archivos del disco, códigos Gecko). "
-                         "Se aplica al reiniciar el juego.",
-                         Kind::Toggle, g, s, {"No", "Sí"}, 0, 0, 1, nullptr,
-                         "Cada mod va en su carpeta dentro de mods\\\n(tal cual se descomprime)."});
+    mods.opts.push_back({T("Usar mods"),
+                         T("Carga la carpeta mods\\ (packs de texturas, archivos del disco, códigos Gecko). "
+                         "Se aplica al reiniciar el juego."),
+                         Kind::Toggle, g, s, {T("No"), T("Sí")}, 0, 0, 1, nullptr,
+                         T("Cada mod va en su carpeta dentro de mods\\\n(tal cual se descomprime).")});
     const int n = m.mod_count();
     for (int i = 0; i < n; ++i) {
       auto get = m.mod_get;
       auto set = m.mod_set;
       mods.opts.push_back({m.mod_name(i), m.mod_desc(i), Kind::Toggle, [get, i] { return get(i); },
-                           [set, i](int v) { set(i, v); }, {"No", "Sí"}, 0, 0, 1, nullptr, m.mod_name(i)});
+                           [set, i](int v) { set(i, v); }, {T("No"), T("Sí")}, 0, 0, 1, nullptr, m.mod_name(i)});
     }
     if (n == 0)
-      mods.opts.back().box = "No hay mods.\nPon cada mod en su carpeta dentro de mods\\";
+      mods.opts.back().box = T("No hay mods.\nPon cada mod en su carpeta dentro de mods\\");
     cats.push_back(std::move(mods));
   }
   return cats;
@@ -317,6 +348,7 @@ void draw(const AuroraRecompMenu* mp) {
   if (mp == nullptr)
     return;
   const AuroraRecompMenu& m = *mp;
+  g_lang = m.language != nullptr ? std::clamp(*m.language, 0, 4) : 0;
   ImGuiIO& io = ImGui::GetIO();
   ImFont* font = imgui::g_menuFont != nullptr ? imgui::g_menuFont : ImGui::GetFont();
   const ImVec2 ds = io.DisplaySize;
@@ -375,7 +407,7 @@ void draw(const AuroraRecompMenu* mp) {
       const int style = m.button_style != nullptr ? *m.button_style : 0;
       const char* btn = style == 3 ? "SHARE" : style == 2 ? "VIEW" : "SELECT";
       char text[64];
-      std::snprintf(text, sizeof text, "Opciones PC");
+      std::snprintf(text, sizeof text, "%s", T("Opciones PC"));
       const float sz = 30.f * us, bsz = 20.f * us;
       const ImVec2 ts = text_size(font, sz, text), bs = text_size(font, bsz, btn), ks = text_size(font, bsz, "F1");
       const float h = 54.f * us;
@@ -465,7 +497,7 @@ void draw(const AuroraRecompMenu* mp) {
   dl->AddQuadFilled(P(0, 24), P(720, 24), P(670, 104), P(0, 104), IM_COL32(255, 150, 0, 255));
   dl->AddQuadFilled(P(0, 24), P(720, 24), P(704, 50), P(0, 50), IM_COL32(255, 205, 40, 255));
   text_outlined(dl, font, 58.f * s, P(40, 32), IM_COL32(255, 255, 255, 255), IM_COL32(20, 40, 160, 255), 3.f * s,
-                "OPCIONES PC");
+                T("OPCIONES PC"));
 
   // Category tabs.
   {
@@ -588,7 +620,7 @@ void draw(const AuroraRecompMenu* mp) {
       }
     }
     if (!drawn) {
-      const char* msg = opt.box != nullptr ? opt.box : "Sin foto de ejemplo\n(custom/options_screenshots)";
+      const char* msg = opt.box != nullptr ? opt.box : T("Sin foto de ejemplo\n(custom/options_screenshots)");
       const float wrap = fb.x - fa.x - 40.f * s;
       const ImVec2 ts = text_size(font, 26.f * s, msg, wrap);
       dl->AddText(font, 26.f * s, ImVec2((fa.x + fb.x - ts.x) * 0.5f, (fa.y + fb.y - ts.y) * 0.5f),
@@ -597,7 +629,7 @@ void draw(const AuroraRecompMenu* mp) {
     dl->AddRect(fa, fb, IM_COL32(255, 205, 40, 255), 10.f * s, 0, 4.f * s);
     if (!key.empty() && drawn && key != "sound" && key != "language") {  // "Ejemplo: <value>" tag
       char tag[96];
-      std::snprintf(tag, sizeof tag, "Ejemplo: %s", value_text(opt).c_str());
+      std::snprintf(tag, sizeof tag, T("Ejemplo: %s"), value_text(opt).c_str());
       const ImVec2 ts = text_size(font, 20.f * s, tag);
       const ImVec2 ta(fa.x + 12 * s, fa.y + 12 * s);
       dl->AddRectFilled(ta, ImVec2(ta.x + ts.x + 16 * s, ta.y + ts.y + 8 * s), IM_COL32(0, 0, 0, 170), 5 * s);
@@ -613,7 +645,7 @@ void draw(const AuroraRecompMenu* mp) {
 
   // Mods changed that only apply on restart: warning in the header band.
   if (m.mods_restart != nullptr && m.mods_restart()) {
-    const char* warn = "Reinicia el juego para aplicar los cambios de mods";
+    const char* warn = T("Reinicia el juego para aplicar los cambios de mods");
     const float fs = 24.f * s;
     const ImVec2 ts = text_size(font, fs, warn);
     const ImVec2 a(o.x + 1382.f * s - ts.x - 40.f * s, o.y + 42.f * s), b(o.x + 1382.f * s, o.y + 92.f * s);

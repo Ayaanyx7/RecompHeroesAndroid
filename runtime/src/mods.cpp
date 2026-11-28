@@ -129,25 +129,40 @@ aurora::texture::ReplacementGroup LoadTexturePack(const std::filesystem::path& m
     return aurora::texture::load_replacement_directory(mod, opt);
 }
 
+// Mod description in the PC menu, in the game language (0 en, 1 de, 2 fr, 3 es, 4 it).
 void DescribeMod(ModEntry& m) {
+    static const char* const kText[5][5] = {
+        {"Texture pack (%d). Applies instantly. ", "Replaces game files (%d): restart the game. ",
+         "Gecko codes (%d): restart the game. ", "Nothing to load in this folder. ", "Folder: "},
+        {"Texturpaket (%d). Wird sofort \xc3\xbc" "bernommen. ", "Ersetzt Spieldateien (%d): Spiel neu starten. ",
+         "Gecko-Codes (%d): Spiel neu starten. ", "In diesem Ordner gibt es nichts zu laden. ", "Ordner: "},
+        {"Pack de textures (%d). S'applique imm\xc3\xa9" "diatement. ",
+         "Remplace des fichiers du jeu (%d) : red\xc3\xa9" "marre le jeu. ",
+         "Codes Gecko (%d) : red\xc3\xa9" "marre le jeu. ", "Rien \xc3\xa0 charger dans ce dossier. ", "Dossier : "},
+        {"Pack de texturas (%d). Se aplica al momento. ", "Cambia archivos del juego (%d): hay que reiniciar el juego. ",
+         "C\xc3\xb3" "digos Gecko (%d): hay que reiniciar el juego. ", "No hay nada que cargar en esta carpeta. ",
+         "Carpeta: "},
+        {"Pacchetto di texture (%d). Si applica subito. ", "Sostituisce file del gioco (%d): riavvia il gioco. ",
+         "Codici Gecko (%d): riavvia il gioco. ", "Niente da caricare in questa cartella. ", "Cartella: "},
+    };
+    const auto& t = kText[std::clamp(g_settings.language, 0, 4)];
     std::string d;
     char buf[160];
     if (m.textures) {
-        std::snprintf(buf, sizeof buf, "Pack de texturas (%d). Se aplica al momento. ", m.textures);
+        std::snprintf(buf, sizeof buf, t[0], m.textures);
         d += buf;
     }
     if (m.files) {
-        std::snprintf(buf, sizeof buf, "Cambia archivos del juego (%d): hay que reiniciar el juego. ", m.files);
+        std::snprintf(buf, sizeof buf, t[1], m.files);
         d += buf;
     }
     if (m.codes) {
-        std::snprintf(buf, sizeof buf, "C\xc3\xb3" "digos Gecko (%d archivo%s): hay que reiniciar el juego. ",
-                      m.codes, m.codes == 1 ? "" : "s");
+        std::snprintf(buf, sizeof buf, t[2], m.codes);
         d += buf;
     }
     if (d.empty())
-        d = "No hay nada que cargar en esta carpeta. ";
-    d += "Carpeta: mods\\" + ToUtf8(m.dir.filename());
+        d = t[3];
+    d += std::string(t[4]) + "mods\\" + ToUtf8(m.dir.filename());
     m.desc = d;
 }
 
