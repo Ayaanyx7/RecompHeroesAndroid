@@ -95,3 +95,6 @@
     quitada la retención del draw de Sonic). Posiciones sin cambios. Verificado con captura.
 28. **Título: Sonic más al centro** — HECHO. Anclado al borde izquierdo (sin mostrar su corte) y escala 1.14
     (antes 1.04): llega más al centro. Detrás de Knuckles. Verificado con captura.
+
+29. Fuente HD (Nunito, OFL) — PARCIAL. Opción F1 > Interfaz > Fuente HD (hd_font, por defecto No). Redibuja el atlas de textos 512x512 C8 (menús/diálogos/pistas) reconociendo cada letra contra Arial y pintándola con Nunito a 4x. Reconoce bien salvo C→Q. Falta: verificarlo visualmente en un diálogo/pista, arreglar C/Q, y los números del HUD (a_num_s, adv_num24) que van en hojas aparte.
+   - Contorno artificial quitado (queda Nunito 200 ExtraLight). Diálogos/subtítulos: letras se pisaban; ahora cada letra se ajusta al ancho exacto de la original. Falta confirmar con captura.

@@ -118,6 +118,7 @@ void hle_PPCHalt(PPCContext& ctx, uint8_t*) { Fatal("PPCHalt (lr=%s)", SymbolNam
 void hle_OSResetSystem(PPCContext& ctx, uint8_t*) {
     Log("OSResetSystem(reset=%u, code=%08X, force_menu=%u): exiting", ctx.r[3], ctx.r[4], ctx.r[5]);
     MemoryCardFlush();
+    ClearCachesOnExit();
     ExitProcess(0);
 }
 

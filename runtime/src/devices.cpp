@@ -739,6 +739,7 @@ void DevicesUpdate(uint64_t now) {
         VideoRetraceTick();
         if (dol_platform_available() && dol_platform_should_quit()) {
             MemoryCardFlush();
+            ClearCachesOnExit();
             ExitProcess(0);
         }
     }

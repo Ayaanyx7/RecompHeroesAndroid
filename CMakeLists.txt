@@ -62,6 +62,7 @@ if(SH_PPC_DIR AND EXISTS "${SH_PPC_DIR}/ppc_config.h" AND EXISTS "${CMAKE_CURREN
         runtime/src/dsp.cpp
         runtime/src/hle.cpp
         runtime/src/settings.cpp
+        runtime/src/hd_font.cpp
         runtime/src/installer.cpp
         runtime/src/button_icons.cpp
         runtime/src/pc_previews.cpp

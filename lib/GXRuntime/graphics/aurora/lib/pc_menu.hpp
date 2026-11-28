@@ -30,6 +30,7 @@ extern "C" struct AuroraRecompMenu {
   int (*mod_get)(int);
   void (*mod_set)(int, int);
   int (*mods_restart)();  // a change only applies when the game starts again
+  bool* hd_font;          // game texts redrawn with the HD font (Nunito)
 };
 
 struct ImFont;

@@ -2,6 +2,7 @@
 //
 // Boots the recompiled main.dol against the game data exported from the user's own disc into
 // game/ (next to the executable), the way the console's IPL and apploader would.
+#include <cstdlib>
 #include "runtime.h"
 
 #include "ppc_config.h"
@@ -243,6 +244,29 @@ static int RunGame() {
 
 extern "C" int aurora_main(int, char**) { return RunGame(); }
 
+// clear_cache_on_exit: the caches are still open while the game exits, so a hidden helper deletes
+// them a moment after this process is gone.
+void sh::ClearCachesOnExit() {
+    static bool done = false;
+    if (done || !g_settings.clear_cache_on_exit)
+        return;
+    done = true;
+    const wchar_t* appdata = _wgetenv(L"APPDATA");
+    if (appdata == nullptr)
+        return;
+    const std::wstring dir = std::wstring(appdata) + L"\\Sonic Heroes\\";
+    std::wstring cmd = L"cmd.exe /c ping -n 3 127.0.0.1 >nul & del /f /q \"" + dir + L"pipeline_cache.db*\" \"" +
+                       dir + L"dawn_cache.db*\"";
+    STARTUPINFOW si{};
+    si.cb = sizeof si;
+    PROCESS_INFORMATION pi{};
+    if (CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW | DETACHED_PROCESS, nullptr,
+                       nullptr, &si, &pi)) {
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+    }
+}
+
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) { return RunGame(); }
 
 static int RunGameImpl() {
@@ -297,6 +321,19 @@ static int RunGameImpl() {
     if (!DvdInit(game))
         Fatal("Can't map the disc file system");
 
+    // clear_cache_on_exit (ini): the shader / pipeline caches in %APPDATA%\Sonic Heroes are deleted
+    // when the game closes, and at start too (in case it was killed), so every run is a first run.
+    if (g_settings.clear_cache_on_exit) {
+        if (const wchar_t* appdata = _wgetenv(L"APPDATA")) {
+            std::error_code ec;
+            const std::filesystem::path dir = std::filesystem::path(appdata) / L"Sonic Heroes";
+            for (const wchar_t* base : {L"pipeline_cache.db", L"dawn_cache.db"})
+                for (const wchar_t* ext : {L"", L"-wal", L"-shm"})
+                    std::filesystem::remove(dir / (std::wstring(base) + ext), ec);
+        }
+        std::atexit(ClearCachesOnExit);
+        Log("caches: se borran al cerrar (clear_cache_on_exit)");
+    }
     AuroraBackendConfig cfg{};
     cfg.app_name = "Sonic Heroes";
     cfg.window_width = g_settings.window_width;

@@ -27,6 +27,7 @@ if ($LASTEXITCODE -ne 0) { throw "make_pak.py failed" }
 if ($LASTEXITCODE -ne 0) { throw "make_pak.py failed" }
 
 # App-local Visual C++ runtime so testers do not need the redistributable installed.
+Copy-Item (Join-Path $root "assets\pak\fonts\OFL-Nunito.txt") $out  # license of Nunito (SonicHeroes.pak)
 $crt = Get-ChildItem "C:\Program Files\Microsoft Visual Studio\2022\*\VC\Redist\MSVC\*\x64\Microsoft.VC143.CRT" -Directory |
   Sort-Object FullName -Descending | Select-Object -First 1
 foreach ($f in "msvcp140.dll", "msvcp140_atomic_wait.dll", "vcruntime140.dll", "vcruntime140_1.dll") {

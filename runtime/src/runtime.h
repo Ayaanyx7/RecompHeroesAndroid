@@ -111,6 +111,8 @@ struct Settings {
     int voice_volume = 100;
     int volume = 100;          // master volume 0..100     // 16:9: anchor HUD elements to the window edges
     bool pillarbox_2d = true;  // 16:9: show 2D-only frames as 4:3
+    bool clear_cache_on_exit = false;  // delete the shader caches on exit (and at start): fresh runs
+    bool hd_font = false;      // game texts redrawn in HD with Nunito (SonicHeroes.pak)
     bool model_shine = true;   // environment-map shine on models
     bool show_fps = true;      // FPS counter, top-left
     int hud_filter = 1;         // HUD/menu art: 0 original, 1 bilinear, 2 scale2x 4x upscale
@@ -150,6 +152,10 @@ void CustomSave(const std::string& name, const std::vector<uint8_t>& rgba, uint3
 void CustomReplace(const std::string& name, const std::vector<uint8_t>& rgba, uint32_t w, uint32_t h);  // overwrite
 // Launcher.pak next to the exe: the launcher's default art (encoded PNG / JPEG bytes by file name).
 bool LauncherPakFile(const std::string& name, std::vector<uint8_t>& bytes);
+// A file of SonicHeroes.pak by name (any type), e.g. "fonts/Nunito.ttf".
+bool PakFile(const std::string& name, std::vector<uint8_t>& bytes);
+// clear_cache_on_exit (ini): deletes the shader caches once the game has closed (main.cpp).
+void ClearCachesOnExit();
 
 // ---- log ----
 void Log(const char* fmt, ...);

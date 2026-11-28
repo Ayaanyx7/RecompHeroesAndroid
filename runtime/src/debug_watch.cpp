@@ -63,7 +63,8 @@ void DebugWatchInit() {
 void DebugWatchFrame(bool options) {
     if (g_thread == nullptr)
         return;
-    if (!g_armed && options) {
+    static const bool s_early = std::getenv("SH_WATCH_EARLY") != nullptr;  // arm on the first frame
+    if (!g_armed && (options || s_early)) {
         g_armed = true;
         SymSetOptions(SYMOPT_LOAD_LINES | SYMOPT_UNDNAME);
         SymInitialize(GetCurrentProcess(), nullptr, TRUE);

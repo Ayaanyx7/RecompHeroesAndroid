@@ -69,6 +69,11 @@ extern TextureReplaceFn g_texture_replace;
 using HdTextCellsFn = void (*)(const std::uint8_t* lo, std::uint32_t width, std::uint32_t height,
                                std::uint8_t* hd4x);
 extern HdTextCellsFn g_hd_text_cells;
+// HD font (game side): a 512x512 C8 text atlas redrawn at 4x. Called with hd4x == nullptr to
+// ask whether this texture is a text atlas; then with the smoothed 4x image to paste into.
+using HdFontAtlasFn = bool (*)(const std::uint8_t* lo, std::uint32_t width, std::uint32_t height,
+                               std::uint8_t* hd4x);
+extern HdFontAtlasFn g_hd_font_atlas;
 extern unsigned g_texture_replace_generation;
 // Textures served by a texture pack (mods/), for the log / tests.
 extern unsigned g_pack_texture_hits;

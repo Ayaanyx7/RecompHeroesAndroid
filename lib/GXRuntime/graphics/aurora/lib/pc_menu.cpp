@@ -157,6 +157,13 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
                        "Desactivado: HUD en el área 4:3 central. Solo en los niveles.",
                        Kind::Toggle, g, s, {"No", "Sí"}, 0, 0, 1, key("hud")});
   }
+  if (m.hd_font != nullptr) {
+    auto [g, s] = toggle(m.hd_font);
+    ui.opts.push_back({"Fuente HD",
+                       "Los textos del juego (menús, diálogos, pistas) se redibujan en alta resolución con la "
+                       "fuente Nunito. Desactivada: la fuente original de la consola.",
+                       Kind::Toggle, g, s, {"No", "Sí"}, 0, 0, 1, key("hdfont")});
+  }
   if (m.hud_filter != nullptr) {
     auto [g, s] = integer(m.hud_filter);
     ui.opts.push_back({"Filtro de HUD y menús",

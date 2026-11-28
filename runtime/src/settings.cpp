@@ -47,6 +47,7 @@ struct AuroraRecompMenu {
     int (*mod_get)(int);
     void (*mod_set)(int, int);
     int (*mods_restart)();
+    bool* hd_font;
 };
 void aurora_set_recomp_menu(const AuroraRecompMenu* menu);
 }
@@ -69,6 +70,7 @@ namespace sh {
 
 void PcMenuInit();   // pc_previews.cpp
 void HdTextInit();   // hd_text.cpp
+void HdFontInit();   // hd_font.cpp
 void PcMenuFrame();
 
 Settings g_settings;
@@ -85,6 +87,8 @@ const char kDefaultIni[] =
     "aspect = 4:3\n"
     "; pillarbox_2d: en 16:9/auto, muestra los videos en 4:3 (bandas laterales)\n"
     "pillarbox_2d = true\n"
+    "; hd_font: textos del juego redibujados en HD con la fuente Nunito\n"
+    "hd_font = false\n"
     "; hud_16_9: en 16:9/auto, lleva el HUD a los bordes de la pantalla (false = HUD 4:3 centrado)\n"
     "hud_16_9 = false\n"
     "; model_shine: brillo de los modelos (reflejos tipo entorno en personajes, anillos...)\n"
@@ -201,6 +205,10 @@ void SettingsLoad(const std::filesystem::path& path) {
         s.hud_wide = ParseBool(it->second);
     if (auto it = kv.find("pillarbox_2d"); it != kv.end())
         s.pillarbox_2d = ParseBool(it->second);
+    if (auto it = kv.find("hd_font"); it != kv.end())
+        s.hd_font = ParseBool(it->second);
+    if (auto it = kv.find("clear_cache_on_exit"); it != kv.end())
+        s.clear_cache_on_exit = ParseBool(it->second);
     if (auto it = kv.find("volume"); it != kv.end())
         s.volume = std::clamp(std::atoi(it->second.c_str()), 0, 100);
     if (auto it = kv.find("music_volume"); it != kv.end())
@@ -256,6 +264,8 @@ void SettingsSave() {
         {"internal_resolution", res},
         {"fullscreen", s.fullscreen ? "true" : "false"},
         {"pillarbox_2d", s.pillarbox_2d ? "true" : "false"},
+        {"hd_font", s.hd_font ? "true" : "false"},
+        {"clear_cache_on_exit", s.clear_cache_on_exit ? "true" : "false"},
         {"hud_16_9", s.hud_wide ? "true" : "false"},
         {"model_shine", s.model_shine ? "true" : "false"},
         {"hud_filter", s.hud_filter == 0 ? "original" : s.hud_filter == 2 ? "scale2x" : "bilinear"},
@@ -317,6 +327,10 @@ void SettingsApplyRenderer() {
     ButtonIconsUpdate();
     gxruntime::gxcore::g_texture_smooth = g_settings.texture_smooth;
     gxruntime::gxcore::g_movie_pillarbox = g_settings.pillarbox_2d;
+    static int applied_hd_font = -1;
+    if (applied_hd_font != -1 && applied_hd_font != (int)g_settings.hd_font)
+        ++gxruntime::gxcore::g_texture_replace_generation;  // text atlases decoded again
+    applied_hd_font = (int)g_settings.hd_font;
     gxruntime::gxcore::g_ui_filter = g_settings.hud_filter;
     if (gxruntime::gxcore::g_ui_smooth != (g_settings.hud_filter == 2)) {
         gxruntime::gxcore::g_ui_smooth = g_settings.hud_filter == 2;
@@ -333,10 +347,11 @@ void SettingsApplyRenderer() {
                 &g_settings.volume,    &g_settings.language, &g_settings.button_style,
                 &g_settings.music_volume, &g_settings.sfx_volume, &g_settings.voice_volume, &g_settings.hud_filter, &MenuApply,
                 &SettingsSave, &g_settings.mods, &ModsCount, &ModsName, &ModsDesc, &ModsGet, &ModsSet,
-                &ModsNeedRestart};
+                &ModsNeedRestart, &g_settings.hd_font};
         aurora_set_recomp_menu(&menu);
         PcMenuInit();
         HdTextInit();
+        HdFontInit();
     }
     AuroraSetViewportPolicy(g_settings.aspect == Aspect::Standard4x3 ? 0 : 1);
     VISetFrameBufferScale(g_settings.internal_scale);

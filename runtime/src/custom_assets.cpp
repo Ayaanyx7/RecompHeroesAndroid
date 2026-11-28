@@ -198,6 +198,14 @@ void CustomSave(const std::string& name, const std::vector<uint8_t>& rgba, uint3
         Log("custom: %s creado (editable)", name.c_str());
 }
 
+bool PakFile(const std::string& name, std::vector<uint8_t>& bytes) {
+    const auto it = Pak().find(name);
+    if (it == Pak().end())
+        return false;
+    bytes = it->second;
+    return true;
+}
+
 bool LauncherPakFile(const std::string& name, std::vector<uint8_t>& bytes) {
     static const PakFiles pak = ReadPak("Launcher.pak");
     const auto it = pak.find(name);

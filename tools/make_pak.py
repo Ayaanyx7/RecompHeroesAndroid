@@ -30,7 +30,7 @@ def crypt(name, data):
 files = []
 for dirpath, _, names in os.walk(root):
     for n in sorted(names):
-        if not n.lower().endswith(('.png', '.jpg', '.jpeg')):
+        if not n.lower().endswith(('.png', '.jpg', '.jpeg', '.ttf', '.otf')):
             continue
         path = os.path.join(dirpath, n)
         rel = os.path.relpath(path, root).replace(os.sep, '/')

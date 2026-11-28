@@ -1,0 +1,489 @@
+// HD font: the game's text atlases redrawn at 4x with Nunito (SIL OFL, fonts/Nunito.ttf in
+// SonicHeroes.pak).
+//
+// Menus, dialogs and hints draw their letters into a 512x512 C8 atlas: one letter per 24x24 cell,
+// left-aligned, white. Which letter each cell holds is not known here, so each cell is recognised
+// against reference letters drawn with Arial (a close match to the game's font, from Windows): the
+// shapes that could be confused (l / I / |) look alike in Nunito too. The recognised letter is then
+// drawn with Nunito into the cell of the 4x atlas, centred where the game's letter was, on the same
+// baseline and cap height. Cells that are not recognised keep the smoothed original.
+#define NOMINMAX
+#include <windows.h>
+#include <objidl.h>
+#include <gdiplus.h>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+#include "runtime.h"
+
+namespace gxruntime::gxcore {  // gxcore.hpp (not on the runtime's include path)
+using HdFontAtlasFn = bool (*)(const std::uint8_t* lo, std::uint32_t width, std::uint32_t height,
+                               std::uint8_t* hd4x);
+extern HdFontAtlasFn g_hd_font_atlas;
+}  // namespace gxruntime::gxcore
+
+namespace sh {
+namespace {
+using namespace Gdiplus;
+
+constexpr int kCell = 24, kScale = 4, kHd = kCell * kScale, kAtlas = 512;
+constexpr int kFw = 12, kFh = 16;            // recognition feature size
+constexpr int kCapTop = 4, kBaseline = 20;   // game letters: cap top row, first row under the baseline
+constexpr float kAccept = 0.20f;             // max recognition distance
+
+struct Ref {
+    wchar_t ch;
+    float f[kFw * kFh];
+    int top, bottom, width;  // ink rows relative to the cap top, ink width
+    bool desc;               // ink under the baseline (g, p, Q, ...)
+};
+
+std::once_flag g_once;
+bool g_ready = false;
+std::vector<Ref> g_refs;
+std::vector<uint8_t> g_font_bytes;
+std::unique_ptr<PrivateFontCollection> g_fonts;
+std::unique_ptr<FontFamily> g_nunito;
+float g_capH = 1.f, g_base = 0.f;  // Nunito 'H' at em 100: cap height, baseline
+std::mutex g_mutex;
+std::unordered_map<uint64_t, int> g_class;                    // cell mask hash -> letter (or -1)
+std::unordered_map<uint64_t, std::vector<uint8_t>> g_drawn;   // (letter, ink span) -> 96x96 alpha
+
+// Ink mask (alpha > threshold) -> bounding box and a kFw x kFh feature (area average).
+bool Feature(const uint8_t* m, int w, int h, float* f, int& x0, int& y0, int& x1, int& y1) {
+    x0 = w, y0 = h, x1 = -1, y1 = -1;
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x)
+            if (m[y * w + x])
+                x0 = std::min(x0, x), y0 = std::min(y0, y), x1 = std::max(x1, x), y1 = std::max(y1, y);
+    if (x1 < 0)
+        return false;
+    const int bw = x1 - x0 + 1, bh = y1 - y0 + 1;
+    for (int j = 0; j < kFh; ++j)
+        for (int i = 0; i < kFw; ++i) {
+            float acc = 0.f;
+            for (int sy = 0; sy < 4; ++sy)
+                for (int sx = 0; sx < 4; ++sx) {
+                    const int px = x0 + std::min(bw - 1, int((i + (sx + 0.5f) / 4.f) * bw / kFw));
+                    const int py = y0 + std::min(bh - 1, int((j + (sy + 0.5f) / 4.f) * bh / kFh));
+                    acc += m[py * w + px] ? 1.f : 0.f;
+                }
+            f[j * kFw + i] = acc / 16.f;
+        }
+    return true;
+}
+
+// Reference letters: Arial regular and bold at the sizes around the game's.
+void BuildRefs() {
+    FontFamily arial(L"Arial");
+    if (!arial.IsAvailable())
+        return;
+    std::wstring set;
+    for (wchar_t c = 0x21; c < 0x7F; ++c)
+        set += c;
+    for (wchar_t c = 0xA1; c <= 0xFF; ++c)
+        if (c != 0xAD)
+            set += c;
+    set += L"Œœ€‘’“”„…–—";
+    constexpr int kB = 48;
+    for (int style : {FontStyleRegular, FontStyleBold})
+        for (int size = 19; size <= 22; ++size) {
+            Font font(&arial, float(size), style, UnitPixel);
+            auto draw = [&](wchar_t ch, std::vector<uint8_t>& m) {
+                Bitmap bmp(kB, kB, PixelFormat32bppARGB);
+                Graphics g(&bmp);
+                g.SetTextRenderingHint(TextRenderingHintAntiAlias);
+                g.Clear(Color(0, 0, 0, 0));
+                SolidBrush white(Color(255, 255, 255, 255));
+                const wchar_t s[2] = {ch, 0};
+                g.DrawString(s, 1, &font, PointF(6.f, 4.f), &white);
+                m.assign(kB * kB, 0);
+                BitmapData d;
+                Rect r(0, 0, kB, kB);
+                if (bmp.LockBits(&r, ImageLockModeRead, PixelFormat32bppARGB, &d) != Ok)
+                    return;
+                for (int y = 0; y < kB; ++y)
+                    for (int x = 0; x < kB; ++x)
+                        m[y * kB + x] = static_cast<const uint8_t*>(d.Scan0)[y * d.Stride + x * 4 + 3] > 110;
+                bmp.UnlockBits(&d);
+            };
+            std::vector<uint8_t> m;
+            float f[kFw * kFh];
+            int x0, y0, x1, y1;
+            draw(L'H', m);
+            if (!Feature(m.data(), kB, kB, f, x0, y0, x1, y1))
+                continue;
+            const int cap = y0, base = y1;
+            for (wchar_t ch : set) {
+                draw(ch, m);
+                Ref r;
+                if (!Feature(m.data(), kB, kB, r.f, x0, y0, x1, y1))
+                    continue;
+                r.ch = ch, r.top = y0 - cap, r.bottom = y1 - cap, r.width = x1 - x0 + 1;
+                r.desc = y1 > base + 1;
+                g_refs.push_back(r);
+            }
+        }
+}
+
+void Init() {
+    static ULONG_PTR token = 0;
+    GdiplusStartupInput in;
+    if (GdiplusStartup(&token, &in, nullptr) != Ok)
+        return;
+    if (!PakFile("fonts/Nunito.ttf", g_font_bytes) || g_font_bytes.empty()) {
+        Log("hd font: fonts/Nunito.ttf no esta en SonicHeroes.pak");
+        return;
+    }
+    g_fonts = std::make_unique<PrivateFontCollection>();
+    if (g_fonts->AddMemoryFont(g_font_bytes.data(), INT(g_font_bytes.size())) != Ok ||
+        g_fonts->GetFamilyCount() < 1) {
+        Log("hd font: Nunito no se pudo cargar");
+        return;
+    }
+    g_nunito = std::make_unique<FontFamily>();
+    INT found = 0;
+    g_fonts->GetFamilies(1, g_nunito.get(), &found);
+    GraphicsPath p(FillModeWinding);  // variable font: overlapping contours must not cancel out
+    p.AddString(L"H", 1, g_nunito.get(), FontStyleRegular, 100.f, PointF(0, 0), StringFormat::GenericTypographic());
+    RectF b;
+    p.GetBounds(&b);
+    g_capH = b.Height, g_base = b.Y + b.Height;
+    BuildRefs();
+    g_ready = !g_refs.empty() && g_capH > 1.f;
+    Log("hd font: Nunito, %zu letras de referencia%s", g_refs.size(), g_ready ? "" : " (Arial no disponible)");
+}
+
+int Classify(const uint8_t* mask, int& x0, int& x1) {
+    float f[kFw * kFh];
+    int y0, y1;
+    if (!Feature(mask, kCell, kCell, f, x0, y0, x1, y1))
+        return -1;
+    uint64_t h = 1469598103934665603ull;
+    for (int i = 0; i < kCell * kCell; ++i)
+        h = (h ^ mask[i]) * 1099511628211ull;
+    if (auto it = g_class.find(h); it != g_class.end())
+        return it->second;
+    // A solid block (cursor / box) is not a letter.
+    int ink = 0;
+    for (int y = y0; y <= y1; ++y)
+        for (int x = x0; x <= x1; ++x)
+            ink += mask[y * kCell + x];
+    const int bw = x1 - x0 + 1, bh = y1 - y0 + 1;
+    int best = -1;
+    float bestD = 1e9f;
+    if (!(bw > 6 && bh > 6 && ink > bw * bh * 85 / 100)) {
+        for (size_t i = 0; i < g_refs.size(); ++i) {
+            const Ref& r = g_refs[i];
+            if (r.desc != (y1 > kBaseline))  // C is not Q, o is not p
+                continue;
+            float d = 0.f;
+            for (int k = 0; k < kFw * kFh; ++k)
+                d += (f[k] - r.f[k]) * (f[k] - r.f[k]);
+            d = d / (kFw * kFh) + 0.02f * std::abs((y0 - kCapTop) - r.top) +
+                0.03f * std::abs((y1 - kCapTop) - r.bottom) + 0.01f * std::abs(bw - r.width);
+            if (d < bestD)
+                bestD = d, best = int(i);
+        }
+    }
+    const int code = best >= 0 && bestD <= kAccept ? int(g_refs[best].ch) : -1;
+    static FILE* s_log = std::getenv("SH_PACK_LOG") ? std::fopen("hd_font_log.txt", "w") : nullptr;
+    if (s_log != nullptr) {
+        std::fprintf(s_log, "cell -> U+%04X dist %.4f%s\n", best >= 0 ? unsigned(g_refs[best].ch) : 0u, bestD,
+                     code < 0 ? " (original)" : "");
+        std::fflush(s_log);
+    }
+    g_class.emplace(h, code);
+    return code;
+}
+
+// The letter drawn with Nunito in a 96x96 cell: centred on the game letter's ink span [x0, x1]
+// (low-res columns), same cap height and baseline, squeezed if wider than that span allows.
+// cw x ch low-res box (cap top / baseline rows in it), drawn at 4x.
+const std::vector<uint8_t>& Draw(int code, int x0, int x1, int capTop = kCapTop, int baseline = kBaseline,
+                                 int cw = kCell, int ch = kCell) {
+    const uint64_t key = (uint64_t(code) << 40) | (uint64_t(x0) << 32) | (uint64_t(x1) << 24) |
+                         (uint64_t(capTop) << 18) | (uint64_t(baseline) << 12) | (uint64_t(cw) << 6) | uint64_t(ch);
+    if (auto it = g_drawn.find(key); it != g_drawn.end())
+        return it->second;
+    const int W = cw * kScale, H = ch * kScale;
+    std::vector<uint8_t> a(size_t(W) * H, 0);
+    GraphicsPath p(FillModeWinding);  // variable font: overlapping contours must not cancel out
+    const wchar_t s[2] = {wchar_t(code), 0};
+    p.AddString(s, 1, g_nunito.get(), FontStyleRegular, 100.f, PointF(0, 0), StringFormat::GenericTypographic());
+    RectF b;
+    p.GetBounds(&b);
+    if (b.Width > 0.f && b.Height > 0.f) {
+        const float scale = float((baseline - capTop) * kScale) / g_capH;
+        // the game spaces letters by its own widths; up to 1 px of bleed each side so thin letters
+        // (l, i, !) keep their stroke instead of being squeezed to a hairline
+        const float span = float(x1 - x0 + 1 + 2) * kScale;
+        const float sx = std::min(1.f, span / (b.Width * scale));
+        const float cx = (x0 + x1 + 1) * 0.5f * kScale, base = float(baseline * kScale);
+        // Keep accents and descenders inside the cell: shrink about the baseline if needed.
+        const float top = base + (b.Y - g_base) * scale, bottom = base + (b.Y + b.Height - g_base) * scale;
+        float k = 1.f;
+        if (top < 1.f)
+            k = std::min(k, (base - 1.f) / (base - top));
+        if (bottom > H - 1.f)
+            k = std::min(k, (H - 1.f - base) / (bottom - base));
+        Matrix mx;
+        mx.Translate(cx, base);
+        mx.Scale(scale * sx * k, scale * k);
+        mx.Translate(-(b.X + b.Width * 0.5f), -g_base);
+        p.Transform(&mx);
+        Bitmap bmp(W, H, PixelFormat32bppARGB);
+        Graphics g(&bmp);
+        g.SetSmoothingMode(SmoothingModeAntiAlias);
+        g.SetPixelOffsetMode(PixelOffsetModeHalf);
+        g.Clear(Color(0, 0, 0, 0));
+        SolidBrush white(Color(255, 255, 255, 255));
+        g.FillPath(&white, &p);
+        BitmapData d;
+        Rect r(0, 0, W, H);
+        if (bmp.LockBits(&r, ImageLockModeRead, PixelFormat32bppARGB, &d) == Ok) {
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x)
+                    a[size_t(y) * W + x] = static_cast<const uint8_t*>(d.Scan0)[y * d.Stride + x * 4 + 3];
+            bmp.UnlockBits(&d);
+        }
+    }
+    return g_drawn.emplace(key, std::move(a)).first->second;
+}
+
+// ---- Font sheets drawn as they are (level subtitles): font/a_euascii_0..2.png of the disc ----
+// 256x256, rows of 26 pixels; red dots on a row's first line mark where each glyph starts. The
+// three sheets hold cp1252 0x20..0xFF in order. The texture is recognised by its ink matching the
+// disc file, and each glyph box is redrawn with Nunito at 4x (the marker line is kept).
+constexpr int kSheet = 256, kRow = 26;
+struct Sheet {
+    std::vector<uint8_t> ink;  // alpha > 0, 256x256
+    std::vector<uint8_t> red;  // marker dots
+    int first = 0;             // cp1252 code of its first glyph
+    std::vector<uint8_t> hd;   // 4x alpha, built once
+};
+std::vector<Sheet> g_sheets;
+int g_sheetCap = 3, g_sheetBase = 20;  // from the 'H' of sheet 0
+
+void LoadSheets() {
+    int code = 0x20;
+    for (int i = 0; i < 3; ++i) {
+        const std::wstring path =
+            (g_game_dir / "files" / "font" / ("a_euascii_" + std::to_string(i) + ".png")).wstring();
+        Bitmap bmp(path.c_str());
+        if (bmp.GetLastStatus() != Ok || bmp.GetWidth() != kSheet || bmp.GetHeight() != kSheet)
+            return;
+        Sheet sh;
+        sh.ink.assign(kSheet * kSheet, 0);
+        sh.red.assign(kSheet * kSheet, 0);
+        BitmapData d;
+        Rect r(0, 0, kSheet, kSheet);
+        if (bmp.LockBits(&r, ImageLockModeRead, PixelFormat32bppARGB, &d) != Ok)
+            return;
+        for (int y = 0; y < kSheet; ++y)
+            for (int x = 0; x < kSheet; ++x) {
+                const uint8_t* q = static_cast<const uint8_t*>(d.Scan0) + y * d.Stride + x * 4;  // BGRA
+                const bool red = q[2] > 200 && q[1] < 80 && q[0] < 80 && q[3] > 0;
+                sh.red[y * kSheet + x] = red;
+                sh.ink[y * kSheet + x] = !red && q[3] > 0 && q[0] + q[1] + q[2] > 384;
+            }
+        bmp.UnlockBits(&d);
+        sh.first = code;
+        for (int y0 = 0; y0 + kRow <= kSheet; y0 += kRow) {
+            int last = -1, n = 0;
+            for (int x = 0; x < kSheet; ++x)
+                if (sh.red[y0 * kSheet + x]) {
+                    if (last >= 0 && x - last > 1)
+                        ++n;
+                    last = x;
+                }
+            code += n;
+        }
+        g_sheets.push_back(std::move(sh));
+    }
+}
+
+// Glyph boxes of a sheet: (x0, x1 exclusive, y0) in order.
+std::vector<std::array<int, 3>> Boxes(const Sheet& sh) {
+    std::vector<std::array<int, 3>> v;
+    for (int y0 = 0; y0 + kRow <= kSheet; y0 += kRow) {
+        int last = -1;
+        for (int x = 0; x < kSheet; ++x)
+            if (sh.red[y0 * kSheet + x]) {
+                if (last >= 0 && x - last > 1)
+                    v.push_back({last, x, y0});
+                last = x;
+            }
+    }
+    return v;
+}
+
+void BuildSheet(Sheet& sh) {
+    const int H4 = kSheet * kScale;
+    sh.hd.assign(size_t(H4) * H4, 0);
+    const auto boxes = Boxes(sh);
+    for (size_t i = 0; i < boxes.size(); ++i) {
+        const auto [bx0, bx1, y0] = boxes[i];
+        const unsigned char byte = (unsigned char)(sh.first + int(i));
+        wchar_t wc = 0;
+        if (MultiByteToWideChar(1252, MB_ERR_INVALID_CHARS, (const char*)&byte, 1, &wc, 1) != 1 || wc <= 0x20)
+            continue;
+        int x0 = kSheet, x1 = -1;
+        for (int y = y0 + 1; y < y0 + kRow; ++y)
+            for (int x = bx0; x < bx1; ++x)
+                if (sh.ink[y * kSheet + x])
+                    x0 = std::min(x0, x - bx0), x1 = std::max(x1, x - bx0);
+        if (x1 < 0)
+            continue;
+        const std::vector<uint8_t>& a = Draw(wc, x0, x1, g_sheetCap, g_sheetBase, bx1 - bx0, kRow);
+        const int W = (bx1 - bx0) * kScale;
+        for (int y = kScale; y < kRow * kScale; ++y)  // below the marker line
+            for (int x = 0; x < W; ++x)
+                sh.hd[size_t(y0 * kScale + y) * H4 + bx0 * kScale + x] = a[size_t(y) * W + x];
+    }
+}
+
+bool HdFontSheet(const uint8_t* lo, uint8_t* hd4x) {
+    static std::once_flag once;
+    std::call_once(once, [] {
+        LoadSheets();
+        if (g_sheets.size() == 3) {
+            // Cap top / baseline from sheet 0's 'H' (box 0x48 - 0x20).
+            const auto boxes = Boxes(g_sheets[0]);
+            if (boxes.size() > 0x28) {
+                const auto [bx0, bx1, y0] = boxes[0x28];
+                int top = kRow, bottom = -1;
+                for (int y = y0 + 1; y < y0 + kRow; ++y)
+                    for (int x = bx0; x < bx1; ++x)
+                        if (g_sheets[0].ink[y * kSheet + x])
+                            top = std::min(top, y - y0), bottom = std::max(bottom, y - y0);
+                if (bottom > top)
+                    g_sheetCap = top, g_sheetBase = bottom + 1;
+            }
+        }
+        Log("hd font: %zu hojas de fuente (cap %d, base %d)", g_sheets.size(), g_sheetCap, g_sheetBase);
+    });
+    for (Sheet& sh : g_sheets) {
+        int same = 0, total = 0;
+        for (int i = 0; i < kSheet * kSheet; i += 3) {
+            if (sh.red[i])
+                continue;
+            const bool ink = lo[size_t(i) * 4 + 3] > 0 && lo[size_t(i) * 4] > 128;
+            same += ink == (sh.ink[i] != 0);
+            ++total;
+        }
+        if (std::getenv("SH_PACK_LOG"))
+            Log("hd font: hoja %d coincide %d/%d (fondo %d,%d)", int(&sh - g_sheets.data()), same, total,
+                lo[(size_t(kSheet * kSheet) - 1) * 4], lo[(size_t(kSheet * kSheet) - 1) * 4 + 3]);
+        if (same < total * 97 / 100)
+            continue;
+        if (hd4x == nullptr)
+            return true;
+        if (sh.hd.empty()) {
+            BuildSheet(sh);
+            if (std::getenv("SH_PACK_LOG")) {  // debug: the 4x alpha as a PGM
+                char name[32];
+                std::snprintf(name, sizeof name, "hd_sheet_%d.pgm", int(&sh - g_sheets.data()));
+                if (FILE* f = std::fopen(name, "wb")) {
+                    std::fprintf(f, "P5 %d %d 255\n", kSheet * kScale, kSheet * kScale);
+                    std::fwrite(sh.hd.data(), 1, sh.hd.size(), f);
+                    std::fclose(f);
+                }
+            }
+        }
+        // In memory the sheet keeps its black background opaque (the game keys on the colour), so
+        // the letter goes as grey = coverage then; with a transparent background, white + alpha.
+        int opaque = 0, empty = 0;
+        for (int i = 0; i < kSheet * kSheet; i += 7)
+            if (!sh.ink[i] && !sh.red[i])
+                ++empty, opaque += lo[size_t(i) * 4 + 3] > 128;
+        const bool opaqueBg = opaque * 2 > empty;
+        const int H4 = kSheet * kScale;
+        for (int y = 0; y < H4; ++y) {
+            if ((y / kScale) % kRow == 0)
+                continue;  // marker line: keep the upscaled original
+            for (int x = 0; x < H4; ++x) {
+                uint8_t* o = &hd4x[(size_t(y) * H4 + x) * 4];
+                const uint8_t a = sh.hd[size_t(y) * H4 + x];
+                if (opaqueBg)
+                    o[0] = o[1] = o[2] = a, o[3] = 255;
+                else
+                    o[0] = o[1] = o[2] = 255, o[3] = a;
+            }
+        }
+        return true;
+    }
+    return false;
+}
+
+bool HdFontAtlas(const uint8_t* lo, uint32_t w, uint32_t h, uint8_t* hd4x) {
+    if (!g_settings.hd_font)
+        return false;
+    std::call_once(g_once, Init);
+    if (!g_ready)
+        return false;
+    if (w == kSheet && h == kSheet) {
+        std::lock_guard lock(g_mutex);
+        return HdFontSheet(lo, hd4x);
+    }
+    if (w != kAtlas || h != kAtlas)
+        return false;
+    // A text atlas: white letters (grey antialiased edges), nothing under the 21 rows of cells.
+    for (uint32_t y = 21 * kCell; y < h; ++y)
+        for (uint32_t x = 0; x < w; ++x)
+            if (lo[(size_t(y) * w + x) * 4 + 3] != 0)
+                return false;
+    for (size_t i = 0; i < size_t(w) * h; i += 7) {
+        const uint8_t* p = &lo[i * 4];
+        if (p[3] != 0 && (std::abs(p[0] - p[1]) > 8 || std::abs(p[1] - p[2]) > 8))
+            return false;
+    }
+    std::lock_guard lock(g_mutex);
+    int letters = 0;
+    uint8_t mask[kCell * kCell];
+    for (int cy = 0; cy < kAtlas / kCell; ++cy)
+        for (int cx = 0; cx < kAtlas / kCell; ++cx) {
+            bool any = false;
+            for (int y = 0; y < kCell; ++y)
+                for (int x = 0; x < kCell; ++x) {
+                    const uint8_t v = lo[((size_t(cy) * kCell + y) * w + size_t(cx) * kCell + x) * 4 + 3] > 128;
+                    mask[y * kCell + x] = v;
+                    any |= v != 0;
+                }
+            if (!any)
+                continue;
+            int x0, x1;
+            const int code = Classify(mask, x0, x1);
+            if (code < 0)
+                continue;
+            ++letters;
+            if (hd4x == nullptr)
+                continue;
+            const std::vector<uint8_t>& a = Draw(code, x0, x1);
+            const uint32_t hw = w * kScale;
+            for (int y = 0; y < kHd; ++y)
+                for (int x = 0; x < kHd; ++x) {
+                    uint8_t* o = &hd4x[((size_t(cy) * kHd + y) * hw + size_t(cx) * kHd + x) * 4];
+                    o[0] = o[1] = o[2] = 255;
+                    o[3] = a[size_t(y) * kHd + x];
+                }
+        }
+    return letters > 0;
+}
+
+}  // namespace
+
+void HdFontInit() { gxruntime::gxcore::g_hd_font_atlas = HdFontAtlas; }
+
+}  // namespace sh
