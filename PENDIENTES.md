@@ -1,0 +1,97 @@
+# Pendientes (lo que va diciendo el usuario, en orden)
+
+1. **Líneas blancas verticales entre letras con filtro HUD bilineal** (texto "Loading successful. Press A Button to continue.").
+   Causa: bilineal muestrea el glifo vecino del atlas. Arreglo hecho en `gxcore.cpp` (UV medio texel hacia dentro en
+   cada rectángulo de glifo, también en draws GX_TRIANGLES de 6 vértices por letra). **Probado: ya no salen.**
+2. **Barra de título de los menús (OPTIONS, Main Menu, todos) tarda ~3 s en verse extendida en 16:9.**
+   Causa: `s_moving_tex` (regla de textura en movimiento, 3 s) tras entrar deslizándose. Arreglo hecho: se libera cuando
+   queda quieta 3 frames (`MovingTex.stable`). **Probado en captura 16:9 (Main Menu y OPTIONS a 1,3 s): OK.**
+3. **Título del hexágono PC:** usar la fuente del juego, texto "PC Settings", sin cursiva.
+   Hecho: en el arranque se leen los títulos del propio disco (`advertise/<E|F|S>/adv_option.one`, PRS + TXD C4)
+   y se recortan P, C, "Setting" y s de "Paramètres", "Configurar", "Audio Setting" y "Datos"; se dibuja con la
+   misma escala de texel que el título del juego. Si el disco no cuadra, cae a Arial sin cursiva. **Probado.**
+4. **Píxel negro arriba a la izquierda en todos los menús** (desaparece mientras rota la transición).
+   Es un draw 4x4 f4 (RGB565) en x[-1.038,-1.019] y[0.963,0.988]: fuera del área 4:3, en panorámico entra en pantalla.
+   Arreglo hecho en `wide_2d_map`: draws diminutos (<0.1 NDC) completamente fuera de [-1,1] se anclan al borde
+   (siguen fuera). **Probado en captura 16:9: ya no sale.**
+5. **Audio Room:** el filtro azul tarda en salir (misma regla 3 s, ver 2) y la textura de cubos (panel azul con
+   cuadrícula y "MAIN THEME") está estirada en el borde derecho. Debe quedar como en la izquierda: sin extender, nada
+   estirado. Hecho: (a) la última casilla de la fila (x 0.79–0.99) contaba como "toca el borde" (umbral 0.98) y se
+   estiraba hasta el borde; ahora piezas estrechas (<0.25 NDC) solo cuentan si llegan de verdad (0.999). (b) La banda
+   azul usa la misma textura 4x4 que el píxel suelto, así que la regla de textura en movimiento la dejaba 3 s sin
+   extender; los rellenos sólidos (texturas ≤8x8) ya no entran en esa regla. **Probado en captura 16:9.**
+6. (Anterior) Subtítulos con HUD 16:9: arreglo de agrupado por filas, esperando prueba del usuario.
+7. **Ojo de Espio negro:** en la selección de equipo, la pupila amarilla de Espio salía negra. **Hecho y probado.**
+   Causa: el renderer usaba `draw.texture` (última textura cargada: mancha de brillo 64x64) en vez de la textura del
+   texmap que lee el TEV (atlas del ojo). Arreglo en `gxcore.cpp`: si el draw usa un solo texmap, se toma
+   `draw.textures[slot]`. Resto de personajes sin cambios.
+8. **Logos del inicio demasiado grandes en 16:9.** **Hecho y probado.** Imágenes 640x480 (plano HUD en perspectiva) ya no
+   se amplían: tamaño 4:3 centrado y columnas del borde continuadas hasta el borde de ventana (sin bandas blancas).
+9. **Pantalla de resultados (MISSION CLEAR) con HUD 16:9:** paneles partidos (fondos, marcos y columna central separados).
+   Causa: el HUD 16:9 anclaba al borde las piezas laterales y dejaba centradas las del medio. Arreglo: si hay paneles
+   grandes en ambas mitades (resultados), todo el layout queda 4:3 centrado. Nivel y pausa probados sin cambios;
+   **resultados esperando prueba del usuario** (no se llega en prueba automática).
+10. **Crash al pulsar F1 > Gráficos** (pantalla completa) — ARREGLADO. Dump de Windows (CrashDumps): violación de
+    acceso en webgpu_dawn.dll dentro de `Buffer::Unmap`, llamado por `imgui::add_texture` al subir la foto de ejemplo
+    de la opción desde `pcmenu::draw`. La subida mapeaba/desmapeaba un buffer en el hilo principal mientras el render
+    worker usaba el device de Dawn (carrera). Ahora toda la subida va al render worker (`Queue::WriteTexture`).
+    El log no lo guardó porque el crash era dentro de Dawn; el dump sí.
+11. **Título: Sonic, Tails y Knuckles** — HECHO. Ya no se estiran. Tails conserva su sitio 4:3 (encima de Knuckles,
+    no pegado al borde), Sonic anclado a la izquierda un 8 % más grande (llega más al centro, sin mostrar el corte),
+    Knuckles a 0,6 del camino al borde derecho (más al centro) y dibujado detrás de Sonic (se retiene el draw de
+    Sonic hasta después del de Knuckles). Verificado con captura.
+12. **Capturas del menú F1** — HECHO. Borrada la captura mientras se juega (y la carpeta previews/). 37 fotos reales del
+    juego en `custom/options_screenshots/<clave>.jpg` (todas las opciones y valores; sonido = pantalla de audio del
+    juego, idioma = pantalla de idioma del juego, ventana = captura real de la ventana). Sin dibujos. Hook de test
+    SH_SETAT. Además: "Vídeos y menús en 4:3" no hacía nada (los FMV son 1024x512): ahora vídeo 4:3 con bandas negras.
+13. **Fuente HD a veces no carga** — HECHO. Era el diálogo "Carga completada" (y los demás de partida) en español:
+    el juego dibuja las letras de cada diálogo en un atlas 512x512 C8 (celdas 24x24) y el pack HD solo trae los atlas
+    del juego en inglés. Ahora, si el pack tiene atlas hermanos (mismo tamaño/formato/paleta) pero no ese, se monta en
+    HD: cada celda se empareja con las letras HD del pack (`custom/hd_font_glyphs.png`, creado de tu pack con
+    `tools/make_hd_font.py`) y las tildes se rehacen nítidas sobre la letra HD; cada letra con tilde montada
+    se guarda en `custom/hd_font_accents.png` y se carga al arrancar. Letras que el pack no tiene: suavizado 4x.
+14. **HUD parpadea al entrar al nivel** — HECHO. Reproducido con ráfaga (alternaba 4:3/16:9 cada frame ~0,3 s): los
+    emblemas del overlay de carga contaban como "paneles de resultados" y centraban el HUD. Excluidos. 2 pasadas OK.
+15. **PC Settings (hexágono)** — HECHO. Icono nuevo gira (1 vuelta / 2,5 s, sin deformar), centrado y +3 %; mano quieta;
+    título HD 4x a partir de las letras del pack HD (pc_settings_title_hd.png). Verificado con capturas.
+16. **Logo de opciones gira mal** — HECHO. Tu textura 1:1 (`custom/pc_settings_icon.png`, y `custom/settings_logo_hd.png`
+    con mods) se estiraba al quad 5:4 del juego: los círculos se volvían óvalos al girar y el recentrado por bordes
+    movía el pivote. Ahora el arte cuadrado se usa tal cual (gira sobre el centro del archivo), relleno a 5:4, y el HD
+    con mipmaps (trilineal). Medido: centro del logo se mueve ≤3 px (antes ~20) y forma constante; logo +30 % (escala 1.3 sobre el quad, cabe girando).
+17. **Título HD "Configurar vibración" más bajo** — HECHO. El juego coloca los títulos por su borde de arriba y esa
+    textura (332x36, sitio para tildes) tiene un texel más de margen bajo las letras que las de 34 de alto: se sube
+    1 texel. Medido: misma altura que "Configurar audio" (±1 px).
+18. **Cursor en PC Settings anima el hexágono Rumble** — HECHO. Ese hexágono lleva 2 iconos (rayas de vibración y
+    mano); solo se congelaba el primero y la mano seguía temblando. Ahora cada icono se dibuja en reposo (geometría,
+    matrices y proyección de un fotograma sin selección). Medido: 0 píxeles cambian con PC elegido.
+19. **Textos sobrantes del menú Opciones PC** — HECHO. Quitados el pie (controles y "Los cambios se aplican...")
+    y el subtítulo "Sonic Heroes Recomp" de la cabecera (`pc_menu.cpp`). Verificado con captura.
+20. **R1/RB nuevos dentro del exe + sombra del Team Blast** — HECHO. Tus PNG de R1 (PlayStation) y RB (Xbox) van
+    embebidos (`runtime/src/button_art_default.inc`); `custom/buttons/` sigue mandando si existe. Las dos pills que
+    parpadean detrás (brillo blanco y sombra oscura, 32x16) toman la silueta del botón en uso con su color y opacidad.
+    Verificado con capturas (PlayStation, arte embebido). Xbox no probado en partida.
+21. **Petardazo blanco al entrar a P1 Play Story / personajes invisibles o por partes** — HECHO. Reproducido con
+    caché de pipelines vacía (primera vez o tras actualizar): ~20 frames solo con personajes sobre blanco. Los draws
+    cuyo pipeline aún compila se saltaban. Ahora, si un frame tiene draws saltados, se mantiene la imagen anterior
+    (máx. 2 s) en vez de mostrar el frame con huecos. Verificado en frío: personajes salen completos de golpe.
+22. **HUD 16:9: diálogos y resultados separados los primeros frames** — misma causa que 21 (pieza central sin
+    pipeline compilado la primera vez): cubierto por ese arreglo, sin probar en diálogo/resultados reales (no se
+    llega en prueba automática). **Línea en medio de los resultados al juntarse: PENDIENTE**, no reproducida; el
+    mapeo de las dos mitades es idéntico en código. Hace falta captura del usuario.
+23. **Arte propio fuera del exe** — HECHO. `SonicHeroes.pak` junto al exe (PNG ofuscados, `tools/make_pak.py` desde
+    `assets/pak/`): logo de ajustes nuevo + HD, título PC Settings HD, botones R1/RB y demás iconos de botones.
+    Quitado `button_art_default.inc` del exe. `custom/` sigue mandando. Título normal se corta del disco (no va en
+    el pak). Verificado con `SH_NO_CUSTOM=1`: logo nuevo sale solo desde el pak. Zip lleva el .pak.
+24. **Lista de mods en Opciones PC** — HECHO. Pestaña "Mods": "Usar mods" + un interruptor por carpeta (incluidas
+    las desactivadas con "_"). Packs de texturas se aplican al momento; archivos del disco / códigos Gecko muestran
+    aviso rojo "Reinicia el juego para aplicar los cambios de mods". Guardado en `mods_disabled` del .ini.
+    Verificado: activar pack HD en vivo carga sus texturas sin crash.
+25. **Mod HD Textures desactivado** — HECHO (`mods_disabled = Sonic Heroes AI HD Textures (DDS)`), carpeta intacta.
+    Con él apagado, el título PC Settings HD no se usa (solo con un pack de texturas activo).
+26. **Fotos del launcher en pak aparte** — HECHO. `Launcher.pak` (background.jpg, title, character1-3) desde
+    `assets/launcher/`; `launcher\` manda si tiene archivo; sin ninguno, placeholder como antes. Verificado con
+    `SH_NO_CUSTOM=1 --launcher`: las 5 cargan del pak. Zip 47 MB con los dos .pak.
+27. **Título: orden de capas como antes** — HECHO. Sonic vuelve a dibujarse detrás de Knuckles (orden del juego;
+    quitada la retención del draw de Sonic). Posiciones sin cambios. Verificado con captura.
+28. **Título: Sonic más al centro** — HECHO. Anclado al borde izquierdo (sin mostrar su corte) y escala 1.14
+    (antes 1.04): llega más al centro. Detrás de Knuckles. Verificado con captura.

@@ -1,0 +1,1078 @@
+#include <cstdio>
+#include <cstdlib>
+#include "gxcore_draw.hpp"
+#include "texture_replacement.hpp"
+
+#include "../webgpu/gpu.hpp"
+#include "../gx/gx.hpp" // UseReversedZ + set_logical_viewport (substrate glue)
+#include "texture.hpp"
+#include "tex_copy_conv.hpp" // EFB-copy format conversion (63/S16)
+
+#include <gxruntime/gxcore/gxcore.hpp> // EfbCopyCommand
+#include <gxruntime/gxcore/texture_decode.hpp>
+
+#include <absl/container/flat_hash_map.h>
+
+#include <algorithm>
+#include <cstring>
+#include <array>
+#include <chrono>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
+
+namespace aurora::gfx {
+extern uint64_t g_frameCounter;
+}
+namespace aurora::gfx::gxcore {
+
+namespace gxc = gxruntime::gxcore;
+
+using webgpu::g_device;
+using webgpu::g_graphicsConfig;
+
+static Module Log("aurora::gfx::gxcore");
+
+// Bytes of one GX texture level (tiled, padded to whole tiles).
+static uint32_t gx_level_size(uint32_t format, uint32_t w, uint32_t h) {
+  uint32_t bw = 4, bh = 4, tile = 32;
+  switch (format) {
+  case 0x0: case 0x8: case 0xE: bw = 8; bh = 8; break;  // I4, C4, CMPR
+  case 0x1: case 0x2: case 0x9: bw = 8; bh = 4; break;  // I8, IA4, C8
+  case 0x6: tile = 64; break;                            // RGBA8
+  default: break;                                        // IA8, 565, 5A3, C14X2
+  }
+  return ((w + bw - 1) / bw) * ((h + bh - 1) / bh) * tile;
+}
+
+namespace {
+
+wgpu::CompareFunction to_compare(gxc::CompareMode func) {
+  // GC compare flipped for the substrate's reversed-Z (gx/gx.cpp:526 shape).
+  switch (func) {
+  case gxc::CompareMode::Never:
+    return wgpu::CompareFunction::Never;
+  case gxc::CompareMode::Less:
+    return gx::UseReversedZ ? wgpu::CompareFunction::Greater
+                            : wgpu::CompareFunction::Less;
+  case gxc::CompareMode::Equal:
+    return wgpu::CompareFunction::Equal;
+  case gxc::CompareMode::LEqual:
+    return gx::UseReversedZ ? wgpu::CompareFunction::GreaterEqual
+                            : wgpu::CompareFunction::LessEqual;
+  case gxc::CompareMode::Greater:
+    return gx::UseReversedZ ? wgpu::CompareFunction::Less
+                            : wgpu::CompareFunction::Greater;
+  case gxc::CompareMode::NEqual:
+    return wgpu::CompareFunction::NotEqual;
+  case gxc::CompareMode::GEqual:
+    return gx::UseReversedZ ? wgpu::CompareFunction::LessEqual
+                            : wgpu::CompareFunction::GreaterEqual;
+  case gxc::CompareMode::Always:
+  default:
+    return wgpu::CompareFunction::Always;
+  }
+}
+
+wgpu::BlendFactor to_blend_factor_src(gxc::SrcBlendFactor factor) {
+  switch (factor) {
+  case gxc::SrcBlendFactor::Zero:
+    return wgpu::BlendFactor::Zero;
+  case gxc::SrcBlendFactor::One:
+    return wgpu::BlendFactor::One;
+  case gxc::SrcBlendFactor::DstClr:
+    return wgpu::BlendFactor::Dst;
+  case gxc::SrcBlendFactor::InvDstClr:
+    return wgpu::BlendFactor::OneMinusDst;
+  case gxc::SrcBlendFactor::SrcAlpha:
+    return wgpu::BlendFactor::SrcAlpha;
+  case gxc::SrcBlendFactor::InvSrcAlpha:
+    return wgpu::BlendFactor::OneMinusSrcAlpha;
+  case gxc::SrcBlendFactor::DstAlpha:
+    return wgpu::BlendFactor::DstAlpha;
+  case gxc::SrcBlendFactor::InvDstAlpha:
+  default:
+    return wgpu::BlendFactor::OneMinusDstAlpha;
+  }
+}
+
+wgpu::BlendFactor to_blend_factor_dst(gxc::DstBlendFactor factor) {
+  switch (factor) {
+  case gxc::DstBlendFactor::Zero:
+    return wgpu::BlendFactor::Zero;
+  case gxc::DstBlendFactor::One:
+    return wgpu::BlendFactor::One;
+  case gxc::DstBlendFactor::SrcClr:
+    return wgpu::BlendFactor::Src;
+  case gxc::DstBlendFactor::InvSrcClr:
+    return wgpu::BlendFactor::OneMinusSrc;
+  case gxc::DstBlendFactor::SrcAlpha:
+    return wgpu::BlendFactor::SrcAlpha;
+  case gxc::DstBlendFactor::InvSrcAlpha:
+    return wgpu::BlendFactor::OneMinusSrcAlpha;
+  case gxc::DstBlendFactor::DstAlpha:
+    return wgpu::BlendFactor::DstAlpha;
+  case gxc::DstBlendFactor::InvDstAlpha:
+  default:
+    return wgpu::BlendFactor::OneMinusDstAlpha;
+  }
+}
+
+// Texture bind group layout for a used-texmap set (63/Mfin multi-texmap): texmap
+// t occupies binding 2t (texture) + 2t+1 (sampler), matching the WGSL. Cached per
+// mask; used_mask=1 (texmap 0 only) reproduces the pre-Mfin single-texmap layout.
+wgpu::BindGroupLayout texture_bind_group_layout(uint32_t used_mask = 1u) {
+  static absl::flat_hash_map<uint32_t, wgpu::BindGroupLayout> cache;
+  auto it = cache.find(used_mask);
+  if (it != cache.end())
+    return it->second;
+  std::vector<wgpu::BindGroupLayoutEntry> entries;
+  for (uint32_t t = 0; t < 8u; ++t) {
+    if ((used_mask & (1u << t)) == 0u)
+      continue;
+    entries.push_back(wgpu::BindGroupLayoutEntry{
+        .binding = 2u * t,
+        .visibility = wgpu::ShaderStage::Fragment,
+        .texture =
+            wgpu::TextureBindingLayout{
+                .sampleType = wgpu::TextureSampleType::Float,
+                .viewDimension = wgpu::TextureViewDimension::e2D,
+            },
+    });
+    entries.push_back(wgpu::BindGroupLayoutEntry{
+        .binding = 2u * t + 1u,
+        .visibility = wgpu::ShaderStage::Fragment,
+        .sampler =
+            wgpu::SamplerBindingLayout{
+                .type = wgpu::SamplerBindingType::Filtering,
+            },
+    });
+  }
+  const wgpu::BindGroupLayoutDescriptor descriptor{
+      .label = "GXCore Texture Bind Group Layout",
+      .entryCount = entries.size(),
+      .entries = entries.data(),
+  };
+  auto layout = g_device.CreateBindGroupLayout(&descriptor);
+  cache.emplace(used_mask, layout);
+  return layout;
+}
+
+// Guest-identity texture cache (S13 A3). Keyed by the texture's guest identity
+// AND the TLUT identity it indexes: the same CI image bytes re-palettized to a
+// different TLUT decode to different pixels, so the palette address/format/
+// entries are part of the key. 63/Mfin adds `content_hash` (xxh3 of the actual
+// source texels + TLUT): the live game reuses one guest texture-buffer address
+// for different images across screens (stadium select overwrites the captain
+// art) and streams movie frames through a single buffer, so identity alone would
+// bind the stale decode. Hashing the content makes a content change under an
+// unchanged identity a distinct entry (Dolphin/Aurora texel-hash model). Static
+// replay fixtures never rewrite an address, so the no-reconvert property holds.
+struct TextureKey {
+  uint32_t address;
+  uint32_t size;
+  uint32_t format;
+  uint32_t width;
+  uint32_t height;
+  uint32_t tlut_address;
+  uint32_t tlut_format;
+  uint32_t tlut_entries;
+  uint64_t content_hash;
+  bool operator==(const TextureKey&) const = default;
+  template <typename H>
+  friend H AbslHashValue(H h, const TextureKey& key) {
+    return H::combine(std::move(h), key.address, key.size, key.format,
+                      key.width, key.height, key.tlut_address, key.tlut_format,
+                      key.tlut_entries, key.content_hash);
+  }
+};
+
+absl::flat_hash_map<TextureKey, TextureHandle> g_textureCache;
+// address -> the key currently cached at that guest address. When new content
+// arrives at an address (movie streaming, screen transitions), the prior entry
+// for that address is evicted so the content-hashed cache stays bounded to one
+// live entry per buffer instead of accumulating every historical frame.
+absl::flat_hash_map<uint32_t, TextureKey> g_textureAddrKey;
+TextureCacheStats g_textureCacheStats;
+
+// EFB copy-to-texture destinations (63/S16): dest guest address -> resolved EFB
+// texture. A draw binding a texture at one of these addresses samples the copied
+// EFB content instead of the (stale, never-written-by-us) guest memory there.
+// Mirrors aurora lib/gx GXState::copyTextures. Copies key by dest address only
+// (a re-copy to the same address updates in place, matching the live path).
+absl::flat_hash_map<uint32_t, TextureHandle> g_efbCopyTextures;
+
+} // namespace
+
+wgpu::RenderPipeline create_pipeline(const PipelineConfig& config) {
+  const gxc::PipelineKey& key = config.key;
+  const std::string wgsl = gxc::generate_wgsl(key.shader);
+  wgpu::ShaderSourceWGSL sourceDescriptor{};
+  sourceDescriptor.code = wgsl.c_str();
+  const wgpu::ShaderModuleDescriptor moduleDescriptor{
+      .nextInChain = &sourceDescriptor,
+      .label = "GXCore Shader Module",
+  };
+  const auto module = g_device.CreateShaderModule(&moduleDescriptor);
+
+  // Group 0 keeps the pass preamble's static bind group compatible (the shader
+  // never references it); 1 = shared dynamic VS uniform. On the TEV path (S14)
+  // 2 = shared dynamic PS uniform and 3 = texture; else 2 = texture. Putting
+  // the PS uniform before the texture keeps an untextured TEV draw gap-free.
+  const bool tev = key.shader.tev_valid != 0;
+  const bool textured = key.shader.textured != 0;
+  // Multi-texmap: the texture group's layout matches the set of texmaps the WGSL
+  // declares (derived identically from the shader key), so pipeline and bind
+  // group agree. Untextured draws never use the texture group (layoutCount below).
+  const uint32_t tex_mask = textured ? gxc::used_texmap_mask(key.shader) : 1u;
+  std::array<wgpu::BindGroupLayout, 4> bindGroupLayouts{
+      g_staticBindGroupLayout,
+      g_uniformBindGroupLayout,
+      tev ? g_uniformBindGroupLayout : texture_bind_group_layout(tex_mask),
+      texture_bind_group_layout(tex_mask),
+  };
+  const size_t layoutCount = tev ? (textured ? 4 : 3) : (textured ? 3 : 2);
+  const wgpu::PipelineLayoutDescriptor layoutDescriptor{
+      .label = "GXCore Pipeline Layout",
+      .bindGroupLayoutCount = layoutCount,
+      .bindGroupLayouts = bindGroupLayouts.data(),
+  };
+  const auto pipelineLayout = g_device.CreatePipelineLayout(&layoutDescriptor);
+
+  // Fixed decoded-vertex layout (gxruntime/gxcore/shader.hpp). The normal
+  // (location 8) is only declared by the lit shader, so add it to the pipeline
+  // only when the key is lit — WGSL requires the vertex layout to satisfy every
+  // shader input.
+  std::vector<wgpu::VertexAttribute> attributes{
+      wgpu::VertexAttribute{
+          .format = wgpu::VertexFormat::Float32x3,
+          .offset = gxc::kVertexPosOffset,
+          .shaderLocation = 0,
+      },
+      wgpu::VertexAttribute{
+          .format = wgpu::VertexFormat::Uint32,
+          .offset = gxc::kVertexPosMtxOffset,
+          .shaderLocation = 1,
+      },
+      wgpu::VertexAttribute{
+          .format = wgpu::VertexFormat::Float32x4,
+          .offset = gxc::kVertexColor0Offset,
+          .shaderLocation = 2,
+      },
+      wgpu::VertexAttribute{
+          .format = wgpu::VertexFormat::Float32x4,
+          .offset = gxc::kVertexColor1Offset,
+          .shaderLocation = 3,
+      },
+      wgpu::VertexAttribute{
+          .format = wgpu::VertexFormat::Float32x2,
+          .offset = gxc::kVertexUvOffset,
+          .shaderLocation = 4,
+      },
+      wgpu::VertexAttribute{
+          .format = wgpu::VertexFormat::Float32x2,
+          .offset = gxc::kVertexUvOffset + 8,
+          .shaderLocation = 5,
+      },
+      wgpu::VertexAttribute{
+          .format = wgpu::VertexFormat::Float32x2,
+          .offset = gxc::kVertexUvOffset + 16,
+          .shaderLocation = 6,
+      },
+      wgpu::VertexAttribute{
+          .format = wgpu::VertexFormat::Float32x2,
+          .offset = gxc::kVertexUvOffset + 24,
+          .shaderLocation = 7,
+      },
+  };
+  // Item-5 texgen inputs must mirror the generator's VertexIn: emboss needs the
+  // NBT normal/binormal/tangent + light dir; a Color1/emboss key that is unlit
+  // still declares the normal (location 8). Detect emboss demand from the key.
+  bool has_emboss = false;
+  for (std::uint32_t i = 0; i < key.shader.num_tex_gens; ++i) {
+    if (static_cast<gxc::TexGenType>(key.shader.tex_gens[i].texgentype) ==
+        gxc::TexGenType::EmbossMap)
+      has_emboss = true;
+  }
+  // Mirror the generator exactly: locations 8/10/11 are declared only when the
+  // vertex FORMAT carries that attribute. A lit/emboss draw whose format omits
+  // it reads the cached fallback from the uniform instead (I_CACHED_NORMAL), so
+  // the shader does not declare the input and the layout must not provide it.
+  if ((key.shader.lit_valid != 0 || has_emboss) &&
+      key.shader.has_vertex_normal != 0) {
+    attributes.push_back(wgpu::VertexAttribute{
+        .format = wgpu::VertexFormat::Float32x3,
+        .offset = gxc::kVertexNormalOffset,
+        .shaderLocation = 8,
+    });
+  }
+  if (key.shader.has_tex_mtx_idx != 0) {
+    attributes.push_back(wgpu::VertexAttribute{
+        .format = wgpu::VertexFormat::Uint32,
+        .offset = gxc::kVertexTexMtxIdxOffset,
+        .shaderLocation = 9,
+    });
+  }
+  if (has_emboss && key.shader.has_vertex_binormal != 0) {
+    attributes.push_back(wgpu::VertexAttribute{
+        .format = wgpu::VertexFormat::Float32x3,
+        .offset = gxc::kVertexBinormalOffset,
+        .shaderLocation = 10,
+    });
+  }
+  if (has_emboss && key.shader.has_vertex_tangent != 0) {
+    attributes.push_back(wgpu::VertexAttribute{
+        .format = wgpu::VertexFormat::Float32x3,
+        .offset = gxc::kVertexTangentOffset,
+        .shaderLocation = 11,
+    });
+  }
+  const wgpu::VertexBufferLayout vertexLayout{
+      .stepMode = wgpu::VertexStepMode::Vertex,
+      .arrayStride = gxc::kVertexStrideBytes,
+      .attributeCount = attributes.size(),
+      .attributes = attributes.data(),
+  };
+
+  const bool depthCompare = key.depth_test != 0;
+  const wgpu::DepthStencilState depthStencil{
+      .format = g_graphicsConfig.depthFormat,
+      .depthWriteEnabled = depthCompare && key.depth_update != 0,
+      .depthCompare =
+          depthCompare ? to_compare(static_cast<gxc::CompareMode>(
+                             key.depth_func))
+                       : wgpu::CompareFunction::Always,
+  };
+
+  // GC subtract mode forces ONE/ONE with dst - src (Dolphin RenderState).
+  wgpu::BlendState blendState{};
+  if (key.blend_subtract != 0) {
+    blendState.color = {
+        .operation = wgpu::BlendOperation::ReverseSubtract,
+        .srcFactor = wgpu::BlendFactor::One,
+        .dstFactor = wgpu::BlendFactor::One,
+    };
+    blendState.alpha = blendState.color;
+  } else {
+    blendState.color = {
+        .operation = wgpu::BlendOperation::Add,
+        .srcFactor = to_blend_factor_src(
+            static_cast<gxc::SrcBlendFactor>(key.src_factor)),
+        .dstFactor = to_blend_factor_dst(
+            static_cast<gxc::DstBlendFactor>(key.dst_factor)),
+    };
+    blendState.alpha = blendState.color;
+  }
+  auto writeMask = wgpu::ColorWriteMask::None;
+  if (key.color_update != 0) {
+    writeMask |= wgpu::ColorWriteMask::Red | wgpu::ColorWriteMask::Green |
+                 wgpu::ColorWriteMask::Blue;
+  }
+  if (key.alpha_update != 0)
+    writeMask |= wgpu::ColorWriteMask::Alpha;
+  const bool blending =
+      key.blend_enable != 0 || key.blend_subtract != 0;
+  const wgpu::ColorTargetState colorTarget{
+      .format = g_graphicsConfig.surfaceConfiguration.format,
+      .blend = blending ? &blendState : nullptr,
+      .writeMask = writeMask,
+  };
+  const wgpu::FragmentState fragmentState{
+      .module = module,
+      .entryPoint = "fs_main",
+      .targetCount = 1,
+      .targets = &colorTarget,
+  };
+
+  auto cullMode = wgpu::CullMode::None;
+  switch (static_cast<gxc::CullMode>(key.cull_mode)) {
+  case gxc::CullMode::Back:
+    cullMode = wgpu::CullMode::Back;
+    break;
+  case gxc::CullMode::Front:
+    cullMode = wgpu::CullMode::Front;
+    break;
+  default:
+    break; // None here; All was skipped at plan time
+  }
+
+  const wgpu::RenderPipelineDescriptor descriptor{
+      .label = "GXCore Pipeline",
+      .layout = pipelineLayout,
+      .vertex =
+          wgpu::VertexState{
+              .module = module,
+              .entryPoint = "vs_main",
+              .bufferCount = 1,
+              .buffers = &vertexLayout,
+          },
+      .primitive =
+          wgpu::PrimitiveState{
+              .topology = wgpu::PrimitiveTopology::TriangleList,
+              // Substrate winding convention (gx/gx.cpp to_primitive_state).
+              .frontFace = wgpu::FrontFace::CW,
+              .cullMode = cullMode,
+          },
+      .depthStencil = &depthStencil,
+      .multisample =
+          wgpu::MultisampleState{
+              .count = config.msaaSamples,
+          },
+      .fragment = &fragmentState,
+  };
+  return g_device.CreateRenderPipeline(&descriptor);
+}
+
+void render(const DrawData& data, const wgpu::RenderPassEncoder& pass) {
+  if (!bind_pipeline(data.pipeline, pass)) {
+    return;
+  }
+  const std::array vsOffsets{data.uniformRange.offset};
+  pass.SetBindGroup(1, g_uniformBindGroup, vsOffsets.size(), vsOffsets.data());
+  if (data.tev) {
+    // group 2 = PS uniform (same dynamic-uniform bind group, its own offset);
+    // group 3 = texture.
+    const std::array psOffsets{data.pixelUniformRange.offset};
+    pass.SetBindGroup(2, g_uniformBindGroup, psOffsets.size(),
+                      psOffsets.data());
+    if (data.textureBindGroup != 0) {
+      pass.SetBindGroup(3, find_bind_group(data.textureBindGroup));
+    }
+  } else if (data.textureBindGroup != 0) {
+    pass.SetBindGroup(2, find_bind_group(data.textureBindGroup));
+  }
+  pass.SetVertexBuffer(0, g_vertexBuffer, data.vertRange.offset,
+                       data.vertRange.size);
+  pass.SetIndexBuffer(g_indexBuffer, wgpu::IndexFormat::Uint16,
+                      data.idxRange.offset, data.idxRange.size);
+  pass.DrawIndexed(data.indexCount);
+}
+
+void reset_texture_cache() {
+  g_textureCache.clear();
+  g_textureAddrKey.clear();
+  g_efbCopyTextures.clear();
+  g_textureCacheStats = {};
+}
+
+const TextureCacheStats& texture_cache_stats() { return g_textureCacheStats; }
+
+// Resolve the current EFB region into a texture the guest-identity path can bind
+// later, keyed by the copy's destination address (63/S16). Mirrors aurora
+// lib/dolphin/gx/GXFrameBuffer.cpp copy_tex on the same substrate: map the EFB
+// source rect through the logical->render scaling, allocate (or reuse) a resolve
+// target, then gfx::resolve_pass — which converts per format (tex_copy_conv,
+// incl. depth targets) and optionally clears the EFB to the game's copy-clear
+// color/Z afterwards. The bound draw's geometry is already in the pass (the
+// sink flushed the pending draw before firing this).
+void copy_efb_to_texture(const gxc::EfbCopyCommand& cmd) {
+  // Mirror the copy-clear color/Z (BP 0x4F-0x51 at this copy) into the gx
+  // state GXSetCopyClear would have written: begin_frame's pass-0 EFB clear
+  // reads g_gxState.clearColor/clearDepth, and in gxcore mode the live gx
+  // layer that normally maintains them is bypassed. Without this every frame
+  // cleared to the default alpha=1 and e.g. the Strikers shadow-grab alpha
+  // background inverted (glxSwap display-copy clears to {0,0,0,0}).
+  gx::g_gxState.clearColor = {
+      static_cast<float>(cmd.clear_r) / 255.f,
+      static_cast<float>(cmd.clear_g) / 255.f,
+      static_cast<float>(cmd.clear_b) / 255.f,
+      static_cast<float>(cmd.clear_a) / 255.f,
+  };
+  gx::g_gxState.clearDepth = cmd.clear_z;
+  static const bool s_dispLog = std::getenv("SH_TEV_DUMP") != nullptr;
+  if (s_dispLog && cmd.format == 0xFu) {
+    static uint32_t s_last = 0xFFFFFFFFu;
+    const uint32_t rgba = cmd.clear_r << 24 | cmd.clear_g << 16 | cmd.clear_b << 8 | cmd.clear_a;
+    if (rgba != s_last) {
+      s_last = rgba;
+      if (FILE* f = std::fopen("displog.txt", "a")) {
+        std::fprintf(f, "dispcopy clear%d rgba %08X z%06X\n", cmd.clear, rgba, cmd.clear_z);
+        std::fclose(f);
+      }
+    }
+  }
+  if (cmd.format == 0xFu) {
+    // Display copy (GXCopyDisp): no texture destination; its requested clear
+    // becomes the next frame's EFB clear via the state mirrored above.
+    return;
+  }
+  const auto fmt = static_cast<GXTexFmt>(cmd.format);
+  static const bool s_efbLog = std::getenv("SH_TEV_DUMP") != nullptr;
+  if (s_efbLog) {
+    static int s_logged = 0;
+    if (s_logged < 400) {
+      ++s_logged;
+      static FILE* s_f = std::fopen("efblog.txt", "w");
+      if (s_f) std::fprintf(s_f, "efbcopy dst%08X fmt%02X src %u,%u %ux%u clear%d rgba %u %u %u %u z%06X upd%d%d%d\n",
+                   cmd.dest_address, cmd.format, cmd.src_x, cmd.src_y, cmd.width, cmd.height, cmd.clear,
+                   cmd.clear_r, cmd.clear_g, cmd.clear_b, cmd.clear_a, cmd.clear_z, cmd.color_update,
+                   cmd.alpha_update, cmd.depth_update);
+      if (s_f) std::fflush(s_f);
+    }
+  }
+  const gfx::ClipRect srcRect = gx::map_logical_scissor(gfx::ClipRect{
+      .x = static_cast<int32_t>(cmd.src_x),
+      .y = static_cast<int32_t>(cmd.src_y),
+      .width = static_cast<int32_t>(cmd.width),
+      .height = static_cast<int32_t>(cmd.height),
+  });
+  const uint32_t dstWidth = static_cast<uint32_t>(std::max(srcRect.width, 1));
+  const uint32_t dstHeight = static_cast<uint32_t>(std::max(srcRect.height, 1));
+
+  auto it = g_efbCopyTextures.find(cmd.dest_address);
+  if (it == g_efbCopyTextures.end() || !it->second) {
+    TextureHandle handle;
+    if (gfx::tex_copy_conv::needs_conversion(fmt)) {
+      handle = gfx::new_conv_texture(dstWidth, dstHeight, fmt, "GXCore Copy Conv");
+    } else {
+      handle = gfx::new_render_texture(dstWidth, dstHeight, GX_TF_RGBA8,
+                                       "GXCore Copy");
+    }
+    it = g_efbCopyTextures.insert_or_assign(cmd.dest_address, handle).first;
+  }
+  if (!it->second) {
+    return;
+  }
+  float clearDepthValue = static_cast<float>(cmd.clear_z) / 16777215.f;
+  if (gx::UseReversedZ) {
+    clearDepthValue = 1.f - clearDepthValue;
+  }
+  gfx::resolve_pass(it->second, srcRect, cmd.clear && cmd.color_update,
+                    cmd.clear && cmd.alpha_update,
+                    cmd.clear && cmd.depth_update,
+                    Vec4<float>{static_cast<float>(cmd.clear_r) / 255.f,
+                                static_cast<float>(cmd.clear_g) / 255.f,
+                                static_cast<float>(cmd.clear_b) / 255.f,
+                                static_cast<float>(cmd.clear_a) / 255.f},
+                    clearDepthValue, fmt);
+}
+
+bool submit_draw_plan(const gxc::DrawPlan& plan) {
+  if (!plan.ok || plan.vertex_count == 0 || plan.indices.empty()) {
+    return false;
+  }
+
+  if (plan.viewport_valid) {
+    // Raw XF viewport -> logical viewport, the raw path's own formula
+    // (gx/command_processor.cpp XF 0x1A case).
+    const float sx = plan.viewport[0];
+    const float sy = plan.viewport[1];
+    const float sz = plan.viewport[2];
+    const float ox = plan.viewport[3];
+    const float oy = plan.viewport[4];
+    const float oz = plan.viewport[5];
+    const float width = sx * 2.0f;
+    const float height = -sy * 2.0f;
+    // Upscaled rendering samples sub-pixels the console never does: the game's
+    // 2D starts half a pixel in (RenderWare style), which at 1x still covers
+    // pixel 0 but leaves the first upscaled row/column empty. Shift by
+    // 0.5 - 0.5/scale so the first render pixel center lands on that edge
+    // (zero at native 640x480).
+    float shiftX = 0.f, shiftY = 0.f;
+    {
+      const auto [lw, lh] = gx::logical_fb_size();
+      const auto [tw, th] = gfx::get_render_target_size();
+      if (lw != 0 && lh != 0 && tw > lw && th > lh) {
+        shiftX = 0.5f - 0.5f * static_cast<float>(lw) / static_cast<float>(tw);
+        shiftY = 0.5f - 0.5f * static_cast<float>(lh) / static_cast<float>(th);
+      }
+    }
+    // Stretch (not shift) only viewports flush with the framebuffer's top/left
+    // edge: the right/bottom edges stay put, so nothing opens on the far side.
+    float vl = ox - 342.0f - width / 2.0f;
+    float vt = oy - 342.0f - height / 2.0f;
+    float vw = width, vh = height;
+    if (std::fabs(vl) < 1.0f) { vl -= shiftX; vw += shiftX; }
+    if (std::fabs(vt) < 1.0f) { vt -= shiftY; vh += shiftY; }
+    gx::set_logical_viewport({
+        .left = vl,
+        .top = vt,
+        .width = vw,
+        .height = vh,
+        .znear = (oz - sz) / 1.6777215e7f,
+        .zfar = oz / 1.6777215e7f,
+    });
+  }
+
+  if (plan.scissor_valid) {
+    const gfx::ClipRect sc{.x = plan.scissor[0], .y = plan.scissor[1], .width = plan.scissor[2],
+                           .height = plan.scissor[3]};
+    static const bool s_log = std::getenv("SH_TEV_DUMP") != nullptr;
+    if (s_log && !(sc == gx::g_gxState.logicalScissor)) {
+      static FILE* s_f = std::fopen("scissorlog.txt", "w");
+      static int s_n = 0;
+      if (s_f && s_n++ < 400) {
+        std::fprintf(s_f, "scissor %d,%d %dx%d vp %.1f %.1f %.1f %.1f\n", sc.x, sc.y, sc.width, sc.height,
+                     plan.viewport[0], plan.viewport[1], plan.viewport[3], plan.viewport[4]);
+        std::fflush(s_f);
+      }
+    }
+    gx::set_logical_scissor(sc);
+  }
+
+  // Resolve one texmap's texture to a GPU handle: EFB-copy shadow first, else the
+  // guest-identity + content-hash decode cache. Shared by the single-texmap fast
+  // path and the multi-texmap path (63/Mfin, e.g. THP YUV Y/U/V on texmap 0/1/2).
+  // Mip levels the game stores: only when the min filter uses mipmaps.
+  auto mip_levels = [](uint32_t mode0, uint32_t mode1) -> uint32_t {
+    const uint32_t minf = (mode0 >> 5) & 7u;
+    if (!(minf == 1u || minf == 2u || minf == 5u || minf == 6u))
+      return 1u;
+    return std::min(((mode1 >> 8) & 0xFFu) / 16u + 1u, 11u);
+  };
+  auto resolve_texture_handle =
+      [&](uint32_t address, uint32_t tsize, uint32_t format, uint32_t width,
+          uint32_t height, const void* data, uint32_t available, bool has_tlut,
+          uint32_t tlut_address, uint32_t tlut_format, uint32_t tlut_entries,
+          const void* tlut_data, uint32_t tlut_available,
+          uint32_t levels) -> TextureHandle {
+    auto efbIt = g_efbCopyTextures.find(address);
+    if (efbIt != g_efbCopyTextures.end() && efbIt->second) {
+      ++g_textureCacheStats.hits;
+      return efbIt->second;
+    }
+    if (data == nullptr)
+      return TextureHandle{};
+    const auto* bytes = static_cast<const uint8_t*>(data);
+    // Mip chain: levels stored back to back after level 0; keep only the
+    // levels that are fully readable.
+    uint32_t level_count = 1;
+    uint32_t level_bytes[11]{};
+    level_bytes[0] = std::min(tsize, available);
+    {
+      uint32_t total = gx_level_size(format, width, height);
+      for (uint32_t l = 1; l < levels && l < 11u; ++l) {
+        const uint32_t lw = std::max(width >> l, 1u), lh = std::max(height >> l, 1u);
+        if (lw == 1u && lh == 1u && (width >> l) == 0u && (height >> l) == 0u)
+          break;
+        const uint32_t ls = gx_level_size(format, lw, lh);
+        if (total + ls > available)
+          break;
+        level_bytes[l] = ls;
+        total += ls;
+        level_count = l + 1u;
+      }
+      if (level_count > 1u)
+        tsize = total;
+    }
+    const uint32_t size = std::min(tsize, available);
+    // Replacement set changed (e.g. button style): drop every cached decode.
+    static unsigned s_replace_gen = 0;
+    if (s_replace_gen != gxc::g_texture_replace_generation) {
+      s_replace_gen = gxc::g_texture_replace_generation;
+      g_textureCache.clear();
+      g_textureAddrKey.clear();
+    }
+    // Hash the actual source texels (+ TLUT for CI) so a content change under an
+    // unchanged guest identity is a distinct cache entry — see TextureKey.
+    // Texels are hashed once per frame per (address, size, format): a texture is typically
+    // bound by many draws in the same frame.
+    struct HashMemo {
+      uint64_t frame;
+      uint64_t hash;
+    };
+    static absl::flat_hash_map<uint64_t, HashMemo> s_hashMemo;
+    const uint64_t memoKey =
+        (uint64_t)address << 32 ^ (uint64_t)size << 4 ^ (uint64_t)format;
+    uint64_t content_hash;
+    auto& memo = s_hashMemo[memoKey];
+    if (memo.frame == g_frameCounter && g_frameCounter != 0) {
+      content_hash = memo.hash;
+    } else {
+      content_hash = XXH3_64bits(bytes, size);
+      memo = {g_frameCounter, content_hash};
+    }
+    if (s_hashMemo.size() > 65536)
+      s_hashMemo.clear();
+    const uint64_t texel_hash = content_hash;  // texels only (palette excluded)
+    for (unsigned i = 0; i < gxc::g_watch_count; ++i)
+      if (gxc::g_watch_hash[i] == texel_hash)
+        gxc::g_watch_seen[i] = gxc::g_hud_frame;
+    // Debug: SH_TEX_LOG=<from_s>,<to_s> lists the texel hashes of 2D/HUD draws (tex_log.txt).
+    static const char* s_tl = std::getenv("SH_TEX_LOG");
+    if (s_tl != nullptr && plan.ui_2d) {
+      static const auto t0 = std::chrono::steady_clock::now();
+      static const double from = std::atof(s_tl),
+                          to = std::strchr(s_tl, ',') ? std::atof(std::strchr(s_tl, ',') + 1) : 1e9;
+      static std::unordered_set<uint64_t> s_logged;
+      static FILE* tf = std::fopen("tex_log.txt", "w");
+      const double t = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+      if (tf != nullptr && t >= from && t <= to && s_logged.insert(texel_hash).second) {
+        std::fprintf(tf, "t=%.2f hash=%016llx %ux%u f%u addr=%08X\n", t, (unsigned long long)texel_hash, width,
+                     height, format, address);
+        std::fflush(tf);
+      }
+    }
+    // Small single-level colour textures of 2D/HUD draws get the 4x smoothing upscale:
+    // a separate cache identity (the same texels may also be used by 3D draws).
+    const bool smooth = gxc::g_ui_smooth && plan.ui_2d && levels <= 1u && width >= 16u &&
+                        height >= 16u && width <= 256u && height <= 256u &&
+                        width * height <= 32768u && format != 0u && format != 1u &&
+                        format != 2u;
+    // Bilinear HUD filter: colour bled into cut-out texels (no dark stair-stepped fringe).
+    const bool bleed = !smooth && gxc::g_ui_filter == 1 && plan.ui_2d && levels <= 1u &&
+                       width * height <= 262144u;
+    if (smooth)
+      content_hash ^= 0x5a17e0d5c0ffee11ull;
+    else if (bleed)
+      content_hash ^= 0x0b1eed0b1eed5a17ull;
+    if (gxc::is_ci_format(format) && has_tlut && tlut_data != nullptr)
+      content_hash = XXH3_64bits_withSeed(
+          tlut_data, std::min<uint32_t>(tlut_available, tlut_entries * 2u),
+          content_hash);
+    const TextureKey key{address,     tsize,        format,      width,
+                         height,      tlut_address, tlut_format, tlut_entries,
+                         content_hash};
+    auto it = g_textureCache.find(key);
+    if (it != g_textureCache.end()) {
+      ++g_textureCacheStats.hits;
+      return it->second;
+    }
+    // New content for this identity: evict any prior entry cached at the same
+    // guest address (its buffer was overwritten) to keep the cache bounded.
+    const uint32_t addr_slot = address | (smooth ? 1u : bleed ? 2u : 0u);  // addresses are aligned
+    auto addrIt = g_textureAddrKey.find(addr_slot);
+    if (addrIt != g_textureAddrKey.end())
+      g_textureCache.erase(addrIt->second);
+    // gxcore owns the decode for every format: produce tightly-packed RGBA8 and
+    // upload it as a pre-decoded PC texture (no substrate re-conversion).
+    std::vector<uint8_t> decoded;
+    uint32_t level_offset = 0;
+    for (uint32_t l = 0; l < level_count; ++l) {
+      const uint32_t lw = std::max(width >> l, 1u), lh = std::max(height >> l, 1u);
+      const uint32_t lsize = l == 0 ? std::min(gx_level_size(format, width, height), size)
+                                    : level_bytes[l];
+      std::vector<uint8_t> level;
+      if (gxc::is_ci_format(format)) {
+        if (has_tlut && tlut_data != nullptr)
+          level = gxc::decode_ci(format, lw, lh, bytes + level_offset, lsize,
+                                 tlut_format, tlut_entries,
+                                 static_cast<const uint8_t*>(tlut_data),
+                                 tlut_available);
+      } else {
+        level = gxc::decode_texture(format, lw, lh, bytes + level_offset, lsize);
+      }
+      if (level.empty()) {
+        if (l == 0)
+          decoded.clear();
+        level_count = l;
+        break;
+      }
+      decoded.insert(decoded.end(), level.begin(), level.end());
+      level_offset += lsize;
+    }
+    TextureHandle handle;
+    if (!decoded.empty()) {
+      if ((width == 512u || width == 1024u) && height == 512u && format == 6u)  // FMV frame
+        ++gxc::g_movie_draw_count;
+      // Debug: SH_TEX_DUMP=<dir> writes every distinct decoded texture (level 0) as TGA.
+      static const char* s_dump_dir = std::getenv("SH_TEX_DUMP");
+      if (s_dump_dir != nullptr) {
+        static absl::flat_hash_map<uint64_t, bool> s_dumped;
+        if (s_dumped.emplace(content_hash ^ (uint64_t(address) * 0x9E3779B97F4A7C15ull), true).second) {
+          char path[512];
+          std::snprintf(path, sizeof path, "%s/%016llx_%ux%u_f%u_t%016llx_a%08X.tga", s_dump_dir,
+                        (unsigned long long)content_hash, width, height, format,
+                        (unsigned long long)texel_hash, address);
+          if (FILE* f = std::fopen(path, "wb")) {
+            const uint8_t hdr[18] = {0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                                     (uint8_t)width, (uint8_t)(width >> 8),
+                                     (uint8_t)height, (uint8_t)(height >> 8), 32, 0x28};
+            std::fwrite(hdr, 1, sizeof hdr, f);
+            std::vector<uint8_t> bgra(size_t(width) * height * 4);
+            for (size_t i = 0; i < size_t(width) * height; ++i) {
+              bgra[i * 4 + 0] = decoded[i * 4 + 2];
+              bgra[i * 4 + 1] = decoded[i * 4 + 1];
+              bgra[i * 4 + 2] = decoded[i * 4 + 0];
+              bgra[i * 4 + 3] = decoded[i * 4 + 3];
+            }
+            std::fwrite(bgra.data(), 1, bgra.size(), f);
+            std::fclose(f);
+          }
+        }
+      }
+      uint32_t up_w = width, up_h = height;
+      bool own_replacement = false;  // our button art wins over texture packs
+      if (gxc::g_texture_draw_scale != nullptr)
+      {
+        float shift_x = 0.f;
+        const float scale = gxc::g_texture_draw_scale(texel_hash, &shift_x);
+        gxc::set_ui_draw_scale(address, scale, shift_x);
+      }
+      if (gxc::g_texture_replace != nullptr) {
+        std::vector<uint8_t> repl;
+        uint32_t rw = 0, rh = 0;
+        if (gxc::g_texture_replace(texel_hash, width, height, decoded.data(), repl, rw, rh) &&
+            rw != 0u && rh != 0u && repl.size() == size_t(rw) * rh * 4u) {
+          decoded = std::move(repl);
+          own_replacement = true;
+          up_w = rw;
+          up_h = rh;
+          level_count = 1;  // UI art: single level
+        } else if (smooth && level_count == 1u) {
+          decoded = gxc::upscale_ui_4x(decoded.data(), width, height);
+          up_w = width * 4u;
+          up_h = height * 4u;
+        } else if (bleed && level_count == 1u) {
+          gxc::bleed_transparent(decoded, width, height, 2);
+        }
+      } else if (smooth && level_count == 1u) {
+        decoded = gxc::upscale_ui_4x(decoded.data(), width, height);
+        up_w = width * 4u;
+        up_h = height * 4u;
+      } else if (bleed && level_count == 1u) {
+        gxc::bleed_transparent(decoded, width, height, 2);
+      }
+      // Texture packs (mods/, Dolphin "tex1_" names): keyed by the guest texels as Dolphin does.
+      std::optional<TextureHandle> pack;
+      bool pack_family_miss = false;
+      if (!own_replacement && texture_replacement::has_source_replacements())
+        pack = texture_replacement::find_replacement_raw(
+            width, height, format, bytes, std::min(gx_level_size(format, width, height), size),
+            tlut_data, has_tlut ? std::min<uint32_t>(tlut_available, tlut_entries * 2u) : 0u,
+            &pack_family_miss);
+      if (pack.has_value() && *pack) {
+        handle = *pack;
+        ++gxc::g_pack_texture_hits;
+      } else {
+        if (pack_family_miss && up_w == width && up_h == height &&
+            decoded.size() >= size_t(width) * height * 4u) {
+          // The pack has this texture's siblings but not it (dialog texts baked in the pack's
+          // language; ours is another one): smooth 4x (level 0) with the pack's HD letters.
+          const std::vector<uint8_t> lo(decoded.begin(), decoded.begin() + size_t(width) * height * 4u);
+          decoded = gxc::upscale_ui_4x(lo.data(), width, height);
+          if (gxc::g_hd_text_cells != nullptr)
+            gxc::g_hd_text_cells(lo.data(), width, height, decoded.data());
+          level_count = 1;
+          up_w = width * 4u;
+          up_h = height * 4u;
+        }
+        handle = new_static_texture_2d(
+            up_w, up_h, std::max(level_count, 1u), GX_TF_RGBA8_PC,
+            ArrayRef<uint8_t>{decoded.data(), decoded.size()}, false,
+            "GXCore Texture");
+      }
+      ++g_textureCacheStats.uploads;
+      if (gxc::is_ci_format(format))
+        ++g_textureCacheStats.ci_uploads;
+    } else {
+      // CI without a resolved palette, or a format gxcore does not decode: upload
+      // the raw GX bytes under the original format (old behavior).
+      handle = new_static_texture_2d(width, height, 1, format,
+                                     ArrayRef<uint8_t>{bytes, level_bytes[0]}, false,
+                                     "GXCore Texture");
+      ++g_textureCacheStats.uploads;
+      ++g_textureCacheStats.raw_fallback;
+    }
+    g_textureCache.emplace(key, handle);
+    g_textureAddrKey[addr_slot] = key;
+    return handle;
+  };
+
+  BindGroupRef textureBindGroup = 0;
+  if (plan.pipeline.shader.textured != 0) {
+    // GX TX_SETMODE0 -> WebGPU sampler (wrap 0 clamp / 1 repeat / 2 mirror;
+    // mag bit 4 linear; min 0-2 nearest, 4-6 linear).
+    auto make_sampler_uncached = [](uint32_t mode0, uint32_t mode1, uint32_t width, uint32_t height,
+                                    bool linear) {
+      // GX only repeats/mirrors power-of-two sizes; other sizes always clamp.
+      auto pow2 = [](uint32_t v) { return v != 0u && (v & (v - 1u)) == 0u; };
+      if (!pow2(width))
+        mode0 &= ~3u;
+      if (!pow2(height))
+        mode0 &= ~0xCu;
+      static const bool s_force_clamp = std::getenv("SH_FORCE_CLAMP") != nullptr;
+      if (s_force_clamp)
+        mode0 &= ~0xFu;
+      auto wrap = [](uint32_t w) {
+        return w == 0u ? wgpu::AddressMode::ClampToEdge
+               : w == 2u ? wgpu::AddressMode::MirrorRepeat
+                         : wgpu::AddressMode::Repeat;
+      };
+      const uint32_t minf = (mode0 >> 5) & 7u;
+      const bool mipped = !(minf == 0u || minf == 4u);
+      if (linear) {
+        // Smooth: bilinear/trilinear (+ anisotropic) regardless of the game's
+        // point-sampling, which turns blocky when rendered above 640x480.
+        const uint16_t aniso =
+            mipped ? (uint16_t)std::max(1u, gxc::g_texture_anisotropy) : (uint16_t)1;
+        const wgpu::SamplerDescriptor smooth{
+            .label = "GXCore Sampler",
+            .addressModeU = wrap(mode0 & 3u),
+            .addressModeV = wrap((mode0 >> 2) & 3u),
+            .magFilter = wgpu::FilterMode::Linear,
+            .minFilter = wgpu::FilterMode::Linear,
+            .mipmapFilter = wgpu::MipmapFilterMode::Linear,
+            .lodMinClamp = float(mode1 & 0xFFu) / 16.f,
+            .lodMaxClamp = mipped ? float((mode1 >> 8) & 0xFFu) / 16.f : 0.f,
+            .maxAnisotropy = aniso,
+        };
+        return sampler_ref(smooth);
+      }
+      const wgpu::SamplerDescriptor samplerDescriptor{
+          .label = "GXCore Sampler",
+          .addressModeU = wrap(mode0 & 3u),
+          .addressModeV = wrap((mode0 >> 2) & 3u),
+          .magFilter = (mode0 & 0x10u) ? wgpu::FilterMode::Linear
+                                       : wgpu::FilterMode::Nearest,
+          .minFilter = minf >= 4u ? wgpu::FilterMode::Linear
+                                  : wgpu::FilterMode::Nearest,
+          .mipmapFilter = (minf == 2u || minf == 6u) ? wgpu::MipmapFilterMode::Linear
+                                                     : wgpu::MipmapFilterMode::Nearest,
+          .lodMinClamp = float(mode1 & 0xFFu) / 16.f,
+          .lodMaxClamp = (minf == 0u || minf == 4u) ? 0.f
+                                                   : float((mode1 >> 8) & 0xFFu) / 16.f,
+      };
+      return sampler_ref(samplerDescriptor);
+    };
+    // Per-thread memo in front of sampler_ref (which hashes the descriptor and
+    // takes a lock): a frame binds thousands of textures with a handful of modes.
+    // HUD/menu draws follow the HUD filter option; everything else texture_filter.
+    const bool lin = plan.ui_2d && gxc::g_ui_filter != 0 ? true
+                     : plan.ui_2d                       ? false
+                                                        : gxc::g_texture_smooth;
+    auto make_sampler = [&](uint32_t mode0, uint32_t mode1, uint32_t width, uint32_t height) {
+      thread_local std::unordered_map<uint64_t, wgpu::Sampler> t_memo;
+      auto pow2 = [](uint32_t v) { return v != 0u && (v & (v - 1u)) == 0u; };
+      const uint64_t key = uint64_t(mode0 & 0xFFu) | uint64_t(mode1 & 0xFFFFu) << 8 |
+                           uint64_t(pow2(width)) << 24 | uint64_t(pow2(height)) << 25 |
+                           uint64_t(lin) << 26 |
+                           uint64_t(std::min(gxc::g_texture_anisotropy, 255u)) << 27;
+      if (const auto it = t_memo.find(key); it != t_memo.end())
+        return it->second;
+      wgpu::Sampler made = make_sampler_uncached(mode0, mode1, width, height, lin);
+      t_memo.emplace(key, made);
+      return made;
+    };
+    if (plan.texmap_mask == 0u) {
+      // Single-texmap fast path: primary texture at binding 0/1 (unchanged).
+      if (plan.has_texture) {
+        const auto sampler = make_sampler(
+            plan.tex_uv_unit && lin ? plan.tex_mode0 & ~0xFu : plan.tex_mode0, plan.tex_mode1,
+            plan.tex_width, plan.tex_height);
+        TextureHandle bound = resolve_texture_handle(
+            plan.tex_address, plan.tex_size, plan.tex_format, plan.tex_width,
+            plan.tex_height, plan.tex_data, plan.tex_available, plan.has_tlut,
+            plan.tlut_address, plan.tlut_format, plan.tlut_entries,
+            plan.tlut_data, plan.tlut_available, mip_levels(plan.tex_mode0, plan.tex_mode1));
+        if (bound) {
+          const std::array entries{
+              WGPUBindGroupEntry{.binding = 0,
+                                 .textureView =
+                                     bound->sampleTextureView.Get()},
+              WGPUBindGroupEntry{.binding = 1, .sampler = sampler.Get()},
+          };
+          const WGPUBindGroupDescriptor descriptor{
+              .label = {"GXCore Texture Bind Group", WGPU_STRLEN},
+              .layout = texture_bind_group_layout(1u).Get(),
+              .entryCount = entries.size(),
+              .entries = entries.data(),
+          };
+          textureBindGroup = bind_group_ref(descriptor);
+        }
+      }
+    } else {
+      // Multi-texmap: bind each used texmap at 2t (texture) / 2t+1 (sampler),
+      // matching the WGSL declarations. If any referenced texmap fails to
+      // resolve the draw is not drawable (avoids a missing-bind-group error).
+      std::array<TextureHandle, 8> held;
+      std::array<wgpu::Sampler, 8> heldSamplers;
+      std::array<WGPUBindGroupEntry, 16> entries{};
+      uint32_t heldCount = 0, entryCount = 0;
+      bool complete = true;
+      for (uint32_t t = 0; t < 8u; ++t) {
+        if ((plan.texmap_mask & (1u << t)) == 0u)
+          continue;
+        const gxc::PlanTexture& pt = plan.textures[t];
+        TextureHandle bound;
+        if (pt.valid)
+          bound = resolve_texture_handle(
+              pt.address, pt.size, pt.format, pt.width, pt.height, pt.data,
+              pt.available, pt.has_tlut, pt.tlut_address, pt.tlut_format,
+              pt.tlut_entries, pt.tlut_data, pt.tlut_available,
+              mip_levels(pt.mode0, pt.mode1));
+        if (!bound) {
+          complete = false;
+          break;
+        }
+        held[heldCount] = bound;
+        heldSamplers[heldCount] = make_sampler(pt.mode0, pt.mode1, pt.width, pt.height);
+        entries[entryCount++] = WGPUBindGroupEntry{
+            .binding = 2u * t, .textureView = bound->sampleTextureView.Get()};
+        entries[entryCount++] = WGPUBindGroupEntry{.binding = 2u * t + 1u,
+                                                   .sampler = heldSamplers[heldCount].Get()};
+        ++heldCount;
+      }
+      if (!complete)
+        return false;
+      const WGPUBindGroupDescriptor descriptor{
+          .label = {"GXCore Texture Bind Group", WGPU_STRLEN},
+          .layout = texture_bind_group_layout(plan.texmap_mask).Get(),
+          .entryCount = entryCount,
+          .entries = entries.data(),
+      };
+      textureBindGroup = bind_group_ref(descriptor);
+    }
+  }
+
+  const auto vertRange = push_verts(
+      reinterpret_cast<const uint8_t*>(plan.vertices.data()),
+      plan.vertices.size() * sizeof(float), 4);
+  const auto idxRange = push_indices(
+      reinterpret_cast<const uint8_t*>(plan.indices.data()),
+      plan.indices.size() * sizeof(uint16_t), 4);
+  // Consecutive draws of one model mostly share their constants: reuse the last
+  // uploaded range when the bytes match (per frame; ranges are frame-local).
+  // Consecutive draws of one model mostly share their constants: reuse the last
+  // uploaded range when the bytes match (per frame; ranges are frame-local). The
+  // uniform buffer is GPU-mapped (write-combined), so compare against a CPU copy.
+  static uint64_t s_constFrame = ~0ull;
+  static gxc::VertexShaderConstants s_lastVs;
+  static gxc::PixelShaderConstants s_lastPs;
+  static Range s_lastVsRange{}, s_lastPsRange{};
+  static bool s_haveVs = false, s_havePs = false;
+  if (s_constFrame != g_frameCounter) {
+    s_constFrame = g_frameCounter;
+    s_haveVs = s_havePs = false;
+  }
+  Range uniformRange;
+  if (s_haveVs && std::memcmp(&s_lastVs, &plan.constants, sizeof(plan.constants)) == 0) {
+    uniformRange = s_lastVsRange;
+  } else {
+    uniformRange = push_uniform(reinterpret_cast<const uint8_t*>(&plan.constants), sizeof(plan.constants));
+    std::memcpy(&s_lastVs, &plan.constants, sizeof(plan.constants));
+    s_lastVsRange = uniformRange;
+    s_haveVs = true;
+  }
+  const bool tev = plan.pipeline.shader.tev_valid != 0;
+  Range pixelUniformRange{};
+  if (tev) {
+    if (s_havePs && std::memcmp(&s_lastPs, &plan.pixel_constants, sizeof(plan.pixel_constants)) == 0) {
+      pixelUniformRange = s_lastPsRange;
+    } else {
+      pixelUniformRange = push_uniform(reinterpret_cast<const uint8_t*>(&plan.pixel_constants),
+                                       sizeof(plan.pixel_constants));
+      std::memcpy(&s_lastPs, &plan.pixel_constants, sizeof(plan.pixel_constants));
+      s_lastPsRange = pixelUniformRange;
+      s_havePs = true;
+    }
+  }
+
+  push_draw_command(DrawData{
+      .pipeline = pipeline_ref(PipelineConfig{
+          .version = GXCorePipelineConfigVersion,
+          .key = plan.pipeline,
+          .msaaSamples = get_sample_count(),
+      }),
+      .vertRange = vertRange,
+      .idxRange = idxRange,
+      .uniformRange = uniformRange,
+      .pixelUniformRange = pixelUniformRange,
+      .indexCount = static_cast<uint32_t>(plan.indices.size()),
+      .textureBindGroup = textureBindGroup,
+      .tev = tev,
+  });
+  return true;
+}
+
+} // namespace aurora::gfx::gxcore

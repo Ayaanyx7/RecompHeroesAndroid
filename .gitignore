@@ -1,0 +1,33 @@
+# Game data and anything derived from it: never committed (users bring their own disc)
+/game/
+/game.partial/
+/ppc/
+/extraido/
+/capturas/
+*.iso
+*.rvz
+*.ciso
+*.gcm
+*.gcz
+*.wia
+*.dol
+*.rel
+
+# Launcher art: may contain official artwork, kept local (packed into Launcher.pak by tools/package.ps1)
+/assets/launcher/
+
+# Build output and packaged releases
+/build/
+/dist/
+*.pak
+*.zip
+
+# External sources, fetched separately (see README > Building)
+/lib/SDL/
+/lib/DolRecomp/
+
+# Logs and debug dumps
+*.log
+/*.txt
+SonicHeroes.ini
+saves/

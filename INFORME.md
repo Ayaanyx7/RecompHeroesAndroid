@@ -1,0 +1,381 @@
+# Sonic Heroes – recompilación estática nativa para PC: informe de estado
+
+Fecha: 2026-11-27 · Objetivo: G9SE8P (GameCube, USA)
+
+## Qué funciona
+
+**Recompilación estática a C++**
+- `heroesrecomp` traduce `main.dol` y los 18 REL de niveles, menús y vídeo a C++. Genera 64 unidades en `ppc/`.
+- Los REL se recompilan con reubicaciones resueltas en tiempo de ejecución, enlazadas con el hook de `OSLink`.
+- Nada del juego se incluye en el ejecutable. Todo se lee de la carpeta `game/`, exportada desde el disco del usuario.
+
+**Instalador integrado**
+- Si falta `game/`, `SonicHeroes.exe` pide la imagen (ISO, RVZ, CISO, GCM, GCZ, WIA o nkit.iso).
+- Comprueba que sea G9SE8P y la exporta a `game/` con barra de progreso y opción de cancelar.
+
+**Arranque completo**
+- Funcionan los subsistemas de arranque: SO, DVD, VI, GX, ARAM, AI/AX, DSP, CARD y PAD.
+- El juego llega al título, los menús, la selección de equipo, el vídeo de introducción y el gameplay del primer nivel. Este último renderiza correctamente con HUD.
+
+**Render (WebGPU, vía Aurora)**
+- `aspect = 4:3`: imagen original con bandas laterales.
+- `aspect = 16:9` o `auto`: panorámico real con campo de visión horizontal ampliado (hor+). El HUD conserva su proporción 4:3 en el centro. Vídeos y menús 2D se muestran en 4:3 (`pillarbox_2d`).
+- Los samplers respetan el wrap (clamp, repeat o mirror) y el filtro de cada textura.
+- `internal_resolution`: `native` (píxeles de la ventana) o un múltiplo de 640×480 (1, 2, 3, 4…).
+- También se configuran `msaa`, `fullscreen`, tamaño de ventana y `vsync`.
+- La presentación por defecto es sin bloqueo y sin tearing (modo mailbox). El ritmo lo marca el VI emulado a 60 Hz.
+- La configuración está en `SonicHeroes.ini`, junto al exe. Se crea con valores por defecto y comentarios en español.
+
+**Tarjeta de memoria**
+- Emulada en hardware: EXI, ranura A, 59 bloques, guardada en `saves/MemoryCardA.raw`.
+- El juego la formatea y crea su partida normalmente.
+
+**Audio (HLE del microcódigo AX)**
+- Procesa la lista de comandos del DSP y los bloques de parámetros de las voces.
+- Decodifica ADPCM, PCM16 y PCM8 desde ARAM, con remuestreo, envolvente, volúmenes, rampas, bucles y actualizaciones por milisegundo.
+- Mezcla en estéreo hacia el AI.
+
+**Entrada**
+- Teclado: WASD = stick, J = A, K = B, U = X, I = Y, Enter = Start, Q/E/R = Z/L/R.
+- Mandos vía SDL.
+
+**Eficiencia**
+- Cuando no hay hilos ejecutables, el bucle ocioso del SO duerme hasta el siguiente evento. Uso de CPU en menús: de ~1,0 a ~0,6 núcleos.
+
+**Launcher (primer arranque, `runtime/src/installer.cpp`)**
+- Sale si falta `game/sys/main.dol`. Es una ventana Win32 con GDI+, sin bordes y escalada por DPI.
+- Izquierda: título y tres personajes flotando. Usa `launcher/background.png`, `title.png` y `character1-3.png` junto al exe; si faltan, los escribe ahi como PNG editables (cajas PLACEHOLDER a 2x; fondo = degradado por defecto) y los carga. Si `background.png` sigue identico al generado (comparacion de pixeles), se pinta el fondo animado. Acepta `.png`, `.jpg` o `.jpeg` por nombre (`_old` y otros se ignoran). Layout: logo arriba (`kTitleBox`), character1 izquierda, character2 centro delante, character3 derecha (`kCharBox`). Fondo propio = estatico (cubre la ventana). Logo fijo; personajes flotan solo en vertical, Sonic encima. Arte reescalado una vez al tamano en pixeles (CachedBitmap); mientras solo se mueven los personajes se repinta solo la zona izquierda (~12% de un nucleo a 60 fps). `SonicHeroes.exe --launcher` abre el launcher aunque el juego este instalado; al cerrarlo arranca el juego. No se incluye arte del juego.
+- Derecha:
+  - Idioma: en, de, fr, es o it. Por defecto el de Windows.
+  - Imagen del disco: ISO, RVZ, CISO, GCM, GCZ, WIA o nkit.iso. Se comprueba que sea G9SE8P.
+  - Flechas de idioma y ✕ sin caja (icono, brillo al pasar). Examinar = icono carpeta.
+  - Pantalla completa: boton junto a la ✕ (o F11; Esc sale). Layout escalado al monitor y centrado, fondo cubre toda la pantalla.
+  - Botón "Empezar" (rectangulo redondeado, margen 28 como el resto): exporta en un hilo con barra de progreso y botón Cancelar.
+  - Verificación SHA-1 de `main.dol` y de los 18 REL. Si todo cuadra, renombra `game.partial` a `game/` y arranca el juego.
+- Exporta y verifica en unos 22 s.
+
+**Idioma**
+- `language` en el ini (o `auto`) y en el menú F1 (sección Idioma). Se aplica al reiniciar.
+- Se guarda en el byte 0x12 de la SRAM del IPL, que es lo que lee el juego.
+
+**Tarjeta de memoria**
+- Antes, cada borrado o escritura de página reescribía los 512 KB del `.raw` en el hilo del juego. Al formatear el juego se atascaba y sonaba un petardazo.
+- Ahora solo se marca como modificada. El archivo se escribe en segundo plano tras 0,25 s sin actividad (escritura atómica `.tmp` + rename) y se fuerza al salir o reiniciar.
+
+**Tamaño del exe**
+- El 97 % del exe es el código traducido del juego (sección `.text`).
+- Los accesos `d(r1)`, `d(r2)` y `d(r13)` (pila y datos pequeños, siempre en RAM) usan `ppc_ldN_ram`/`ppc_stN_ram`, sin la comprobación MMIO en línea. Es un ~30 % de los accesos.
+- Resultado: exe de 117,2 a 103,8 MB, con CPU igual o algo menor (team select 1,00 núcleos, gameplay 0,89).
+- Probado y descartado `/O1`: −8 % de tamaño a cambio de +50 % de CPU.
+
+**HUD 16:9 en los bordes**
+- Solo actúa mientras hay un REL `stageNND` cargado (dentro de un nivel).
+- Los menús (team select, etc.) usan la misma técnica de HUD plano y se descolocaban.
+
+## Pendiente o con fallos conocidos
+
+1. **Rendimiento: resuelto.** El gameplay iba a 30 fps.
+   - El perfilador (`SH_PROFILE=inicio:duración`) mostró que la mayor parte del tiempo se iba en hashear paletas CI con su tamaño de región completo.
+   - Se corrigió y se añadió un memo por frame del hash de texels.
+   - Ahora va a 60 fps estables, con ~2200 draws por frame. Hilo de render separado: hecho (punto 7).
+2. **Vídeos Sofdec: resuelto.** Se ven con color y brillo correctos. El oscurecimiento venía del hash de texturas, ya corregido.
+3. **Marco de los diálogos: resuelto.**
+   - El sampler ignoraba `TX_SETMODE0` y usaba siempre repeat/linear.
+   - Ahora aplica, por cada texmap, el wrap (clamp, repeat o mirror) y el filtro (nearest o linear) del juego.
+   - Para inspeccionar la configuración TEV: `SH_TEV_DUMP=1` escribe `tevdump.txt`.
+4. **16:9 en pantallas 2D: resuelto.**
+   - Los fotogramas sin mundo 3D (sin draws en perspectiva a ancho completo que escriban Z) se muestran en 4:3 con barras: vídeos, título y menús.
+   - El gameplay sigue en panorámico hor+. El cambio usa histéresis para no parpadear.
+   - Se controla con `pillarbox_2d = true/false` en `SonicHeroes.ini`.
+5. **Fidelidad gráfica (sesión 3).** Resuelto:
+   - Brillo de los modelos y los anillos: los texgens con origen en normal, binormal o tangente estaban sin implementar. Se activa y desactiva con `model_shine`.
+   - Límite de texgens: subido de 4 a 8. El resaltado de los menús usaba 7.
+   - Mipmaps completos con LOD (`TX_SETMODE1`): el agua y la hierba lejanas ya no muestran moiré.
+   - Filtrado: `texture_filter = smooth` (por defecto, bilineal o trilineal más `anisotropy`) u `original`.
+   - Contador de FPS arriba a la izquierda (`show_fps`).
+   - Ventana centrada y dentro del escritorio, ya arrastrable.
+   - Mando: círculo = X (cambiar de líder) y cuadrado = B (acción), como en el mando de GameCube.
+   - Crash al salir de un nivel: un REL descargado se llamaba después de `OSUnlink`. Su código sigue invocable hasta que otro módulo lo sobrescribe.
+
+   - Texturizado indirecto: comandos IND por etapa, matrices estáticas y dinámicas, escalas, IREF, wrap y addprev. El agua ya ondula.
+
+   - Menú de la recomp (F1), un overlay sobre el juego:
+     - Opciones: aspecto, resolución interna, pantalla completa, escenas 2D en 4:3, brillo de modelos, filtrado suave, anisotropía y FPS.
+     - Los cambios se aplican en vivo.
+     - "Guardar" reescribe `SonicHeroes.ini` conservando los comentarios.
+
+   - Sombra estirada al infinito desde los pies: resuelto.
+     - El viewport usaba un offset de 340 en vez de 342 (GX), así que toda la imagen se desplazaba 2 px.
+     - El mapa de sombra de 128×128 (dibujado en 2,2 con 124×124 y borde negro) tocaba el borde, y el clamp lo estiraba.
+     - Además se implementó el scissor de GX (BP 0x20/0x21/0x59), antes ignorado.
+     - Los 2 px sin dibujar a la izquierda y arriba también desaparecen; probablemente eran las bandas rosas.
+   - HUD 16:9 (`hud_16_9`, también en el menú F1): en panorámico, los elementos del HUD de los tercios izquierdo y derecho se anclan a los bordes de la ventana.
+     - El HUD del juego se reconoce como draws en perspectiva sobre un plano fijo (z = -3, z-func ALWAYS).
+     - Los overlays de pantalla completa, como los fundidos, cubren toda la ventana.
+     - Subtítulos y pistas se dibujan glifo a glifo, y los glifos laterales se iban a los bordes. Ahora se agrupan.
+       - Fila = mismo formato de textura y mismo rango y, con extensión x y número de draws del frame anterior.
+       - Si una fila tiene ≥ 3 draws y llega al tercio central, la línea entera queda centrada.
+       - Contador de frames: `g_hud_frame` (en `GxCoreSink::flush_frame`).
+       - Sin verificar en captura: la prueba automática no llega a ningún subtítulo.
+   - Facilidades de uso:
+     - Al arrancar aparece durante 10 s el aviso "F1: opciones   F11: pantalla completa".
+     - F11 o Alt+Enter alternan la pantalla completa.
+     - El menú F1 añade vsync, volumen (0–100, `volume` en el ini) y una sección "Controles" con el mapeo de teclado y mando.
+   - Logos SEGA y Sonic Team en negro: resuelto.
+     - Los registros de dirección de textura y TLUT traían bits altos que no forman parte de la dirección (el campo es de 21 bits).
+     - La paleta no se resolvía y las texturas C4/C8 salían sin color. Ahora se enmascara igual que en el hardware.
+     - Además, al escribir el registro TLUT se vuelve a resolver la textura, porque GXLoadTexObj lo escribe después de IMAGE3.
+   - Línea blanca de 1 px arriba y a la izquierda (logos e intro): resuelta.
+     - Causa real: el 2D del juego empieza medio píxel lógico hacia dentro. A 1x cubre el píxel 0, pero a resolución interna mayor la primera fila/columna quedaba sin dibujar y mostraba el color de clear del EFB (blanco).
+     - Arreglo (`gxcore_draw.cpp`, `submit_draw_plan`): los viewports pegados al borde izquierdo/superior se estiran `0,5 − 0,5·lógico/render` píxeles lógicos hacia fuera. El borde derecho/inferior no se mueve. A 640×480 nativo no cambia nada.
+     - Verificado con 49 capturas entre 1 y 13 s a 1280×960: ningún borde difiere de su vecino interior más que el propio contenido.
+     - Antes ya se había añadido: clamp si las UV del draw están en [0,1] con filtrado suave, y clamp siempre en texturas que no son potencia de 2 (como GX).
+7. **Optimización y consumo: resuelto (selección de equipo a 60 fps).**
+   - Esa pantalla tiene 12 modelos y unos 6440 draws por frame (~44 000 vértices).
+   - **Hilo GX separado** (`lib/GXRuntime/backends/aurora/aurora_gx_thread.cpp`):
+     - El hilo del juego solo encola bytes FIFO en bloques (publica cada 48 KB y en cada `GXCopyDisp`).
+     - El hilo principal (ventana, SDL, WebGPU) parsea frontend → gxcore → Aurora y presenta.
+     - Como máximo 1 frame en vuelo. `SH_GX_SINGLE_THREAD=1` vuelve al modo de un hilo.
+     - `GXDrawDone`/`GXSetDrawSync` son vallas asíncronas: se completan cuando el render consume todo lo anterior, y la interrupción PE se entrega en el hilo del juego. Sin retardos artificiales ni modelo de coste GPU.
+     - El frontend admite como máximo 32768 eventos por flush, así que la FIFO se le pasa en trozos de 1 KB. Antes se perdían draws, que salían como personajes ausentes.
+   - **Microoptimizaciones del render:**
+     - Caché del layout de vértices y de pipelines listos.
+     - Samplers memoizados.
+     - Arrays indexados resueltos una vez por draw y no por vértice; escala de punto fijo precalculada.
+     - Las 63 filas de matrices XF se copian en 2 bloques.
+     - `ConsumedDraw` (struct grande) se rellena en su sitio, sin copia temporal.
+     - GXRuntime se compila con `/arch:AVX2`.
+     - Ojo: el buffer de uniforms es memoria GPU mapeada (write-combined). Leerla con `memcmp` hundía la selección a 7 fps, así que se compara contra una copia en CPU.
+   - **Consumo medido** (RTX 3070, ventana 1280×960, resolución nativa, msaa 1):
+
+     | Escena | CPU (núcleos) | GPU 3D | RAM |
+     |---|---|---|---|
+     | Logos | 0,2 | 3 % | 567 MB |
+     | Selección de equipo (60 fps) | 1,0 | 14 % | 574 MB |
+     | Gameplay nivel 1 (60 fps) | 1,0 | 10 % | 593 MB |
+
+     - En la selección, el CPU se reparte en 3 hilos: render ~0,45, juego ~0,3 (ocioso ~70 %) y un tercero ~0,2 (trabajador de Dawn o driver).
+   - Siguiente paso posible para bajar más: decodificar los vértices directamente al buffer de subida. Hoy son 152 B por vértice y 3 copias. También compactar el formato de vértice.
+   - Herramientas:
+     - `tools\auto-test.ps1 -Pad "13:S;15:S;19:A" -Shots "30,40" [-TracePc] [-Profile ini:dur]`: mando interno (`SH_AUTOINPUT`) y capturas con PrintWindow.
+     - `tools\measure-cpu.ps1 -Pad ... -Windows "40:46,125:135"`: núcleos, GPU 3D y RAM por ventana de tiempo.
+     - `SH_PROFILE=ini:dur` con `SH_PROFILE_THREAD=game|render`: perfil por hilo; `build/prof.sh` lo simboliza.
+9. **Giro de los anillos (acelera, frena y cambia de sentido): comportamiento original, no es un fallo.**
+   - El Exec de cada anillo (`stage01D` `fn_3_8FF0`, recompilado como `sub_908090E4`) hace en cada frame `angX += 0x40` y `spin += 7.0 · sin(angX)`. Solo el tipo 4 usa `spin += 1.0`.
+   - La velocidad oscila entre +7° y −7° por frame, con un periodo de 65536/64 = 1024 frames (~17 s).
+   - Se instrumentó en tiempo de ejecución: velocidad 0 → 6,97 → 0 → −3,7 °/frame, un Exec por frame presentado, periodo idéntico.
+   - Tiempo de juego verificado: el reloj del HUD avanza 2 s cada 2 s reales, a 60 frames de lógica por segundo.
+   - `tools\auto-test.ps1` admite ráfagas (`-BurstAt s -BurstCount n -BurstMs ms`) para ver movimiento rápido.
+8. **120/144/180 Hz: pendiente (opcional, aplazado por prioridad del usuario).**
+   - Objetivo del usuario: 120 Hz NATIVO sin que el juego se acelere.
+   - Plan: lógica a 60 Hz (VI intacto) y render a la frecuencia del monitor, interpolando matrices de modelo/cámara entre los dos últimos frames del juego (render thread repitiendo la lista de draws con transformaciones interpoladas). Alternativa: parchear el delta de tiempo del juego por escena.
+   - La lógica del juego va ligada al retrace de 60 Hz. Subirlo aceleraría el juego.
+   - A 120 y 180 Hz, cada frame se repite 2 o 3 veces de forma uniforme: con `vsync = true` se ve fluido.
+   - A 144 Hz hay judder (144/60 = 2,4) salvo con VRR (G-Sync/FreeSync).
+   - Más de 60 fps reales requerirían interpolar frames o parchear la lógica del juego por escena. Es trabajo futuro.
+6. **Audio auxiliar.**
+   - Buses aux A/B implementados: envíos por voz con rampas y comandos MIX_AUXA/B, que suben el bus al callback del juego y mezclan el retorno.
+   - En el primer nivel el juego no registra callbacks aux, así que no hay reverb que procesar.
+   - El filtro paso bajo de voz sigue sin emular.
+6. Falta verificar el resto de niveles, los guardados al reabrir, el modo de 2 jugadores y la ranura B.
+
+**Iconos de botones (hecho):** `buttons = auto|gamecube|xbox|playstation` en `SonicHeroes.ini` o en el menú F1 > Mando.
+En `auto` se usa el tipo de mando del puerto 1. Los iconos se generan en tiempo de ejecución (GDI+, a 4x de resolución) y
+sustituyen por hash de texels a las texturas de los prompts (`runtime/src/button_icons.cpp`). No se distribuye ningún asset.
+Z del Team Blast (`sfa_011` en `game_disp.one/GAME_DISP.TXD`) se muestra como RB (Xbox) o R1 (PS).
+Mapeo físico: Z de GameCube = RB / R1 (teclado: Q).
+Falta: mapear más prompts (menús de pausa y tutoriales).
+- Team Blast (Z = R1/RB): arte por defecto embebido en el exe (`button_art_default.inc`, PNG del autor), sobrescribible
+  con `custom/buttons/<estilo>_21a880eda0fe8354.png`. Las pills de brillo/sombra detrás (hash de texels 3b7e3de870fe60f2 y
+  6af5870b36c742a3) se rehacen con la silueta de ese arte (`ShoulderBack`).
+
+Ayudas de prueba: `SH_FULL_BLAST=1` mantiene llena la barra de Team Blast (float en `0x80303D94`,
++1.0 por anillo). `SH_MEMDUMP_DIR=<dir>` y `SH_MEMDUMP="s1,s2"` vuelcan MEM1 (24 MB) en esos segundos.
+
+### 16:9 sin bandas
+- Menús, partidas guardadas y selección de equipo: el 2D se mapea por draw. Lo que toca un borde del área 4:3 se
+  extiende hasta el borde de la ventana (fondos, barras); el resto conserva sus proporciones, centrado (texto, botones).
+- Lo que sobresale de un borde (tarjetas de guardado) mantiene proporción, y la ventana ancha muestra más.
+- Draws con piezas separadas (huecos entre triángulos) mantienen la disposición 4:3, centrada.
+- Arte 640x480 (título) y vídeos FMV (textura 512x512 RGBA8): zoom para llenar 16:9 sin deformar (recorte arriba/abajo).
+  No se puede detectar un vídeo con fiabilidad: los menús también suben un fondo animado 512x512 a 30 fps.
+- Niveles y su pantalla de carga (con HUD 16:9): lo lateral se ancla al borde sin estirar.
+- Pantalla de carga de nivel: sin anclajes, todo 4:3 centrado (emblemas animados sin saltos). Paneles que tocan un
+  borde se continúan hasta el borde de la ventana con su última columna de texels (tira extra de 2 triángulos), sin
+  estirar dientes. Se detecta por: etapa activa + sin draws de mundo 300 ms; texturas vistas ahí mantienen el modo
+  mientras el nivel se revela detrás.
+- Elementos que se mueven más allá de un borde (texto "SONIC HEROES" del menú) quedan proporcionales 3 s: sin saltos.
+- Culling 16:9: hook `fn_80199E98` (tras construir frustum RW en `fn_8019C9DC`) ensancha planos izquierdo/derecho
+  (cámara+0x94, índices 2/4) y esquinas (cámara+0x124) por 1/xs. Objetos en los laterales ya no desaparecen.
+  `SH_CULL_LOG=1` registra la detección.
+
+### Filtro de HUD y menús (`hud_filter`, por defecto `bilinear`)
+- `hud_filter = bilinear | scale2x | original`; combo "Filtro de HUD y menus" en el menú F1. La antigua clave
+  `hud_smooth` se sigue leyendo (`true` pasa a `bilinear`).
+- `bilinear`: draws 2D (`DrawPlan::ui_2d`) con sampler lineal aunque el juego pida nearest e independiente de
+  `texture_filter`. Los iconos de equipo ya pedían lineal (64x64 CI8, mode0 0x95). El escalón venía de la paleta:
+  los texels transparentes son negros y el bilineal los mezclaba en el borde (halo oscuro escalonado).
+  - Arreglo: `bleed_transparent` (texture_decode.cpp) copia el color de los vecinos opacos a los texels con alfa 0
+    (2 anillos, alfa intacto). Solo en draws `ui_2d` con una textura de 1 nivel (≤ 512x512).
+  - Usa entrada de caché aparte (`content_hash ^ 0x0b1eed…`, `addr_slot | 2`).
+  - Comprobado en captura: borde naranja limpio, sin halo.
+- `original`: el muestreo que pide el juego (nearest, pixelado).
+- `scale2x`: modo anterior, abajo; deja escalones en arte redondo.
+- Selección del sampler: `lin` en `gxcore_draw.cpp` (bit 26 de la clave del memo); `gxc::g_ui_filter`.
+- Detalle del modo `scale2x`: texturas pequeñas (16-256 px, sin mipmaps, de color) usadas en draws 2D (ortográficos o el plano HUD en
+  perspectiva) se escalan 4x al subirlas: Scale2x tolerante dos veces, color extendido a los texels transparentes
+  y borde alfa suavizado solo hacia dentro. Quita los dientes de sierra de iconos, anillos de equipo y números a 2K.
+- Mismo texel en draws 3D: entrada de caché aparte, sin escalar. Se calcula una vez por textura (caché).
+- Código: `upscale_ui_4x` en `lib/GXRuntime/graphics/gxcore/src/texture_decode.cpp`; flag `DrawPlan::ui_2d`.
+
+### Sonido por categorías
+- `music_volume`, `sfx_volume`, `voice_volume` (0-100, sobre `volume`) en ini y menú de opciones.
+- Clasificación por voz AX: PCM16 en bucle con anillo ARAM de 4 KB = flujo ADX; estéreo con paneo duro L/R = música,
+  centrado = voces (`SH_VOICE_E.afs`); resto (ADPCM, PCM16 sin bucle) = efectos. `SH_AX_VLOG=1` registra voces.
+
+### Iconos de botones: tamaño
+- Cápsula de menú (61x38): interior oscuro en filas 3-33; glifo GC Y en x24-35, y5-32.
+  - Fallo anterior: el brillo azul claro del borde (filas 1/35 y extremos) pasaba el test de "texel claro". El
+    recuadro del glifo cubría toda la cápsula, se pintaba de gris ("se comía" la barra) y el botón crecía.
+  - Ahora el glifo es la mayor componente conexa (4-vecinos) compacta de texels claros: ≥ 4x4 y ≥ 30 % de su
+    recuadro.
+  - El recuadro (+1 texel) se repinta fila a fila con el texel de esa fila a la izquierda. El borde queda intacto.
+  - El interior es el tramo oscuro en esa columna. Botón centrado en él, diámetro mín(62 % glifo, 66 % interior).
+  - Verificado en captura: barra azul continua, sin restos del glifo. `SH_BTN_DUMP=<archivo>` vuelca el RGBA.
+- Cambio de equipo en partida (16x32): quad escalado 1.25x sobre su centro real (x_shift sumado, no restado)
+  (`g_texture_draw_scale` → `set_ui_draw_scale` por dirección de textura).
+
+### Icono del .exe
+- `runtime/res/icon.ico` (imagen aportada por el usuario) vía `runtime/res/app.rc`.
+
+### Herramientas de prueba
+- `tools/auto-test.ps1 -Hidden` y `tools/measure-cpu.ps1 -Hidden` lanzan el juego en un escritorio Win32 oculto
+  (`tools/hidden-desktop.ps1`), en silencio (`SH_MUTE=1`).
+- `SH_BURST_DIR=<dir>` y `SH_BURST="inicio_s:n[:cada],..."` capturan fotogramas sin coste apreciable;
+  se convierten con `python tools/burst2png.py <dir> --png`.
+- `SH_TEX_DUMP=<dir>` vuelca las texturas decodificadas (TGA, con hash de contenido y de texels).
+- Capturas a 2K en `capturas/`.
+
+### Opciones PC dentro de la pantalla Options del juego (hecho)
+- **Hexágono nativo:** la pantalla Options pasa de 2+3 a 3+3 hexágonos. El 6.º (arriba a la derecha) es "PC Settings".
+  - Se elige con el cursor del juego: derecha desde Rumble, o arriba desde Anti Flicker (la TV).
+  - Abajo vuelve a Anti Flicker; izquierda vuelve a Rumble.
+  - A abre el menú Opciones PC; B sale como siempre.
+  - Usa el sonido y el estilo del juego.
+- **Lógica:** `fn_1_BF80` (REL 1, 0x9000C06C) es la selección por fotograma de Options. Está en `config/recomp.ini [hle]` y
+  se sustituye por `hle_fn_1_BF80` (`runtime/src/options_hex.cpp`), la misma lógica con rejilla 3+3.
+  - El cursor del juego se queda en Rumble mientras el hexágono PC está elegido.
+    Para que Rumble no se anime, cada icono de ese hexágono (rayas + mano) se dibuja con la geometría, matrices y
+    proyección guardadas de un fotograma sin selección (`OptFrame::rest_icon[]`, `gxcore.cpp`).
+  - Títulos de hexágono de 36 texels de alto (p. ej. "Configurar vibración") se suben 1 texel: el juego los coloca por
+    arriba y llevan un texel más de margen bajo las letras que los de 34.
+  - Objeto: +0x94 id de opción, +0x2CC rejilla (+0x84 celda, +0x80 n.º).
+  - Ids: 0 Audio, 1 Rumble, 2 Game Data, 3 Language, 4 Anti Flicker.
+- **Dibujo** (`gxcore.cpp`, `opt_emit`):
+  - Hexágonos e iconos se desplazan −0.10 NDC.
+  - El hexágono PC es una copia del draw del hexágono del juego (arte normal o iluminado del propio disco).
+  - El icono (dos llaves) se dibuja con GDI+ al arrancar y se codifica en RGBA8 GX (`set_opt_texture`).
+  - Si `custom/pc_settings_icon.png` es cuadrado (logo del jugador, centrado en su archivo) se usa tal cual: gira sobre
+    el centro del archivo y se rellena a 5:4 (quad 80x64 del juego) para no estirarse (`PadToQuad`). Con mods,
+    `custom/settings_logo_hd.png` (cuadrado, mayor) va con cadena de mipmaps premultiplicada (`set_opt_texture_mipped`,
+    filtro trilineal forzado en `opt_set_custom`). Arte no cuadrado: recentrado por bordes (`CentreArt`) como antes.
+  - El título "PC Settings" usa la fuente de los títulos del juego: al arrancar se leen del disco del jugador
+    `advertise/{E,F,S}/adv_option.one` (archivo ONE → PRS → TXD GameCube C4 + paleta RGB5A3) y se recortan P
+    ("Paramètres"), C ("Configurar"), "Setting" ("Audio Setting") y s ("Datos"). Cada letra lleva su parte del contorno
+    (cada píxel del contorno va al relleno más cercano); se pegan contornos y luego rellenos, como en los títulos del
+    juego. Se dibuja con la misma escala de texel que el título original. Si el disco no cuadra, cae a Arial sin cursiva.
+- El `ppc/ppc_recomp.9.cpp` actual está parcheado a mano igual que lo generaría el recompilador con la entrada `[hle]`.
+- El menú Opciones PC (overlay con el estilo del juego) se sigue abriendo también con F1 / SELECT.
+  - El aviso "[SELECT] Opciones PC" en la pantalla Options se quitó.
+  - Sin pie de controles ni nota "Los cambios se aplican...", y sin subtítulo "Sonic Heroes Recomp" en la cabecera.
+  - Al abrir con A, esa pulsación no cambia ningún valor.
+- **Fotos de ejemplo** por opción: capturas reales del juego del jugador en `custom/options_screenshots/<clave>.jpg|png`
+  (fuera del paquete, editables). `runtime/src/pc_previews.cpp` solo las carga; ya no se hacen fotos mientras se juega.
+  - Claves: `aspect_0/1`, `res_0..6`, `fullscreen_0/1`, `vsync_0/1`, `pillar_0/1`, `fps_0/1`, `tex_0/1`, `aniso_0..4`,
+    `shine_0/1`, `hud_0/1`, `hudf_0..2`, `buttons_0..3`, `sound` (volúmenes), `language`. Sin foto: aviso, sin dibujos.
+- **Vídeos y menús en 4:3** (`pillarbox_2d`): los FMV (textura 1024x512 RGBA8) se ven 4:3 con bandas negras (overlay);
+  desactivado, zoom para llenar la ventana. Antes la opción no tenía efecto.
+- **HUD 16:9 al entrar al nivel**: el arte del overlay de carga ya no cuenta como panel de resultados (centraba el HUD
+  unos frames: parpadeo 4:3/16:9).
+- **Título 16:9**: arte grande que toca un solo lado y se sale por arriba/abajo nunca se estira. Estrecho que solo
+  llega al borde derecho (Tails): sitio 4:3. Cortado por la izquierda (Sonic): anclado, x1,08. Ancho cortado por la
+  derecha (Knuckles): 0,6 del camino al borde. `GxCoreSink` retiene el draw de Sonic y lo emite tras el de Knuckles
+  (queda delante); cualquier otro draw o copia EFB lo suelta antes.
+- **Texto HD en otros idiomas**: atlas de letras de diálogo (512x512 C8, celdas 24x24, paleta 6cdbb1c20b948e8b) que el
+  pack no trae pero sí sus hermanos: `find_replacement_raw` avisa (`familyMiss`), `gxcore_draw` lo escala 4x y
+  `runtime/src/hd_text.cpp` pega las letras HD de `custom/hd_font_glyphs.png` (generado del pack del jugador con
+  `tools/make_hd_font.py`; no se empaqueta). Tildes: letra base HD + acento bilineal con contraste; cada letra con tilde montada se guarda en
+  `custom/hd_font_accents.png` (`CustomReplace`) y se carga al arrancar. Log: `SH_PACK_LOG`
+  (`hd_text_log.txt`, "famy" en pack_log2).
+- **Fotos del menú F1 y Dawn**: `imgui::add_texture` sube los píxeles en el render worker (`Queue::WriteTexture`);
+  mapear un buffer en el hilo principal chocaba con el worker (crash en `Buffer::Unmap`).
+- **Depuración:**
+  - `SH_SETAT="t:clave=v,...;t:..."` cambia ajustes en el segundo t (reloj de SH_BURST): aspect, scale, fs, vsync, hud,
+    hudf, tex, aniso, shine, fps, pillar, btn.
+  - `SH_PACK_LOG=1` (búsquedas del pack HD), `SH_ORTHO_LOG=<t>`, `SH_FLAG_LOG=<t>` (flags del mapeo HUD).
+  - `SH_PCMENU="t:cat:fila"` abre el menú.
+  - `SH_BURST_UI=1`: el burst captura la superficie final con overlay.
+  - `SH_WATCH=<dir hex>[,len]`: punto de parada hardware de escritura; registra la función recompilada y la línea que escribe.
+  - `SH_MEMDUMP_DIR`/`SH_MEMDUMP`: volcados de MEM1.
+
+### Arreglos de menús en 16:9 y filtro bilineal (lista `PENDIENTES.md`)
+- **Líneas blancas entre letras con filtro bilineal:** las UV de cada rectángulo de glifo se meten medio texel hacia dentro
+  (draws GX_QUADS de 4 vértices por letra y GX_TRIANGLES de 6), solo en ejes que no cubren la textura entera.
+- **Barras de título de menús tardaban ~3 s en extenderse:** la regla de textura en movimiento se libera tras 3 fotogramas quietos.
+- **Píxel negro arriba a la izquierda:** draw 4x4 aparcado fuera del área 4:3; los draws diminutos fuera de [-1,1] se quedan fuera.
+- **Audio Room, banda al reproducir:** la última casilla de la fila ya no se estira hasta el borde (piezas estrechas <0.25 NDC
+  solo cuentan como "toca el borde" si llegan a 0.999), y la banda azul (relleno sólido 4x4) sale extendida desde el principio.
+- **Ojo de Espio negro (selección de equipo):** `draw.texture` era la última textura cargada (brillo 64x64), no la del texmap
+  que lee el TEV. Si el draw usa un solo texmap, ahora se toma `draw.textures[slot]` (atlas del ojo, iris amarillo).
+- **Logos del inicio (SEGA, Sonic Team, Sofdec/ADX) ampliados:** las imágenes 640x480 a pantalla completa ya no se
+  amplían: quedan a tamaño 4:3 centradas y sus columnas del borde se prolongan hasta el borde de la ventana
+  (`edge_fill = 2`, tira por cada lado); así no asoma el clear blanco del EFB.
+- **Pantalla de resultados con HUD 16:9:** con paneles grandes (>=0.6 de ancho, >=0.4 de alto) en ambas mitades
+  en el fotograma actual o el anterior, todo el HUD se dibuja 4:3 centrado (sin anclar al borde), como en los menús.
+
+**Pendiente:** caída a ~50 fps en pantalla completa 2K visible (en el escritorio oculto va a 60 fps).
+
+### Mods de GameCube (carpeta `mods\`)
+- **Lista en Opciones PC (pestaña Mods):** `mods.cpp` escanea cada carpeta (texturas tex1_, otros archivos,
+  .ini con [Gecko]). Apagar/encender guarda `mods_disabled = a|b` en el .ini (sin tocar la carpeta; una con "_" se
+  renombra al encenderla). Packs de texturas: `load_replacement_directory` / `unregister_replacements` en vivo.
+  Archivos del disco y Gecko: aviso de reinicio (`ModsNeedRestart`). `ModsEnabled()` lo usan dvd.cpp y Gecko.
+- **SonicHeroes.pak:** arte propio del recomp (logo ajustes + HD, título PC Settings HD, botones). Formato SHPK v1,
+  PNG con XOR xorshift32 por nombre; `tools/make_pak.py` desde `assets/pak/`, lo crea `package.ps1`. `CustomLoad`
+  lee custom\ y si no existe el pak. `SH_NO_CUSTOM=1` (tests) ignora custom\.
+- **Launcher.pak:** arte del launcher (mismo formato, desde `assets/launcher/`). Orden: launcher\<archivo> >
+  Launcher.pak > placeholder escrito en launcher\. `LauncherPakFile` en custom_assets.cpp.
+- **Pipelines en frío:** draws saltados mientras compila su pipeline (`bind_pipeline` falso) se cuentan; ese frame
+  no se presenta y queda la imagen anterior (máx. 120 frames). Quita el flash blanco del team select y personajes
+  a trozos la primera vez.
+- Una subcarpeta por mod junto al exe, tal cual se descomprime (GameBanana). `_` delante del nombre la desactiva;
+  `mods = false` en el .ini apaga todo. Orden alfabético: el último gana.
+- **Packs de texturas de Dolphin** (`tex1_WxH[_m]_hash[_tlut]_fmt.dds/.png`, cualquier estructura de carpetas):
+  `runtime/src/mods.cpp` registra cada pack con el registro de reemplazos de aurora (`load_replacement_directory`).
+  En la ruta gxcore (`gxcore_draw.cpp`, al decodificar una textura nueva) se calcula la clave de Dolphin: XXH64 del
+  nivel 0 y, en C4/C8/C14X2, XXH64 del tramo de paleta que usan los texeles (`find_replacement_raw`). Carga perezosa
+  de DDS (BC1/BC3/BC7 con mips) o PNG, caché LRU. Se ignoran carpetas de otros juegos (ID distinto de G9SE8P/G9S)
+  y las de botones Xbox/PlayStation; nuestros iconos de botones tienen prioridad sobre cualquier pack.
+- **Archivos del disco**: cualquier archivo del mod cuya ruta acabe como una del disco (`files\...`, `xiles\...` o
+  la ruta pelada) lo sustituye con cualquier tamaño: `DvdPrepare` (dvd.cpp) parchea la FST que ve el juego con un
+  offset nuevo tras el final del disco y `DvdRead` lee el archivo del mod. Probado con `adv_option.one` francés.
+  `main.dol` y `*.rel` son código recompilado: no se sustituyen (aviso en el log).
+- **Códigos Gecko** en .ini de Dolphin (`[Gecko]`, `[Gecko_Enabled]`; sin esa sección, todos): se ejecutan en cada
+  retrace en el hilo del juego. Soportados 00/02/04/06 (escrituras), 20-2E (condiciones), E0/E2, F0. Los que
+  escriben en el código del DOL o insertan ensamblador (C0/C2) se desactivan con aviso en el log.
+
+### Arte propio editable (carpeta `custom\`)
+- `runtime/src/custom_assets.cpp`: `CustomLoad`/`CustomSave` (PNG con GDI+). Si el PNG existe se usa (cualquier
+  tamaño); si no, se genera y se guarda ahí sin sobrescribir nunca. Título e icono PC (`options_hex.cpp`) e iconos
+  de botones por estilo y hash (`button_icons.cpp`, `ReplaceEditable`). Probado: título editado sale en el juego.
+  No va en el zip (el título se recorta del disco del jugador).
+
+## Cómo compilar y probar
+
+- `tools\configure.cmd`, luego `tools\build.cmd heroesrecomp SonicHeroes`.
+- Recompilar: `build\main\bin\heroesrecomp.exe game\sys\main.dol config\G9SE8P.map ppc config\recomp.ini`.
+- Ejecutar: `build\main\bin\SonicHeroes.exe`. Si no existe `game/`, abre el instalador.
+- Pruebas automáticas:
+  - `tools\drive-test.ps1 -Timeline "13:ENTER;15:ENTER;19:J;...;170:shot" [-TracePc]` pulsa teclas y hace capturas.
+  - Con `-TracePc`, el log incluye cada segundo el PC, los fps, los draws, el porcentaje ocioso y la pila de los hilos del SO.
+  - Variables de entorno: `SH_AX_LOG`, `SH_UNTEXTURED`, `SH_GFX_LOG`.

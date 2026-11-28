@@ -1,0 +1,608 @@
+// PC options as a native entry of the game's Options screen.
+//
+// The Options screen (REL module 1) lays out 5 hexagons (Audio, Rumble / Game Data, Language,
+// Movie) and moves its cursor with a 2+3 grid helper. fn_1_BF80 is its per-frame selection logic;
+// it is replaced here (config/recomp.ini [hle]) by the same logic on a 3+3 grid whose third upper
+// cell is the PC hexagon: the game's cursor stays on Rumble underneath while it is selected, and A
+// opens the PC options menu. gxcore lays the hexagons out 3+3 and draws the PC one with the game's
+// own hexagon art plus our icon (and our title while selected).
+//
+// Options object (r3): +0x2C state, +0x44/+0x48/+0x60..+0x6C submenu request, +0x94 option id,
+// +0x2CC cursor grid (ids[], +0x80 count, +0x84 cell, +0x88 wrap).
+#define NOMINMAX
+#include <windows.h>
+#include <objidl.h>
+#include <gdiplus.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <string>
+#include <cstdint>
+#include <vector>
+
+#include "ppc_recomp_shared.h"
+#include "runtime.h"
+
+extern "C" void aurora_pcmenu_request_open();
+namespace gxruntime::gxcore {
+extern std::uint32_t g_hud_frame;
+extern std::uint32_t g_opt_alive_frame;
+extern bool g_opt_pc_selected;
+void set_opt_texture(unsigned slot, std::uint32_t w, std::uint32_t h, const std::uint8_t* rgba);
+void set_opt_texture_scaled(unsigned slot, std::uint32_t w, std::uint32_t h, const std::uint8_t* rgba, float scale);
+void set_opt_texture_mipped(unsigned slot, std::uint32_t w, std::uint32_t h, const std::uint8_t* rgba);
+}  // namespace gxruntime::gxcore
+
+namespace {
+namespace gxc = gxruntime::gxcore;
+using namespace Gdiplus;
+
+constexpr uint32_t kPad = 0x80303EC8u;        // the game's pad reader
+constexpr uint32_t kSoundMan = 0x8042C388u;   // sound manager pointer
+constexpr uint32_t kSeCursor = 0xE007u, kSeDecide = 0xE008u;
+constexpr uint32_t kUp = 8, kDown = 4, kLeft = 1, kRight = 2;
+bool g_pc = false;  // PC hexagon selected
+
+// Guest call with the caller's LR slot left alone (our own small frame).
+struct Frame {
+    PPCContext& ctx;
+    uint32_t sp;
+    explicit Frame(PPCContext& c) : ctx(c), sp(c.r[1]) {
+        ctx.r[1] = sp - 0x20u;
+        sh::Write32(ctx.r[1], sp);
+    }
+    ~Frame() { ctx.r[1] = sp; }
+};
+
+bool Dir(PPCContext& ctx, uint8_t* base, uint32_t mask) {
+    ctx.r[3] = kPad, ctx.r[4] = mask, ctx.r[5] = 0;
+    sub_800A92E0(ctx, base);
+    return ctx.r[3] != 0;
+}
+void Sound(PPCContext& ctx, uint8_t* base, uint32_t se) {
+    const uint32_t s = sh::Read32(kSoundMan);
+    if (s == 0)
+        return;
+    ctx.r[3] = s, ctx.r[4] = se, ctx.r[5] = 0, ctx.r[6] = 0;
+    sub_800B52E8(ctx, base);
+}
+void SetOption(PPCContext& ctx, uint8_t* base, uint32_t obj, uint32_t id) {
+    Sound(ctx, base, kSeCursor);
+    sh::Write32(obj + 0x94u, id);
+    ctx.r[3] = obj, ctx.r[4] = g_rel_sec[1][5] + 0xF48u, ctx.r[5] = id;
+    sub_9000B128(ctx, base);  // title of the option
+}
+void Back(PPCContext& ctx, uint8_t* base, uint32_t obj) {
+    ctx.r[3] = 0x803E774Cu;
+    sub_80116B68(ctx, base);
+    const int32_t r = (int32_t)ctx.r[3];
+    if (r >= 0 && r < 0x63) {
+        sh::Write32(obj + 0x2Cu, 0xC);
+    } else {
+        sh::Write32(obj + 0x48u, 1);
+        sh::Write32(obj + 0x2Cu, 2);
+    }
+}
+
+// ---- Our art (drawn at run time, nothing shipped) ----
+
+void ToRgba(Bitmap& bmp, std::vector<uint8_t>& out) {
+    const UINT w = bmp.GetWidth(), h = bmp.GetHeight();
+    out.assign(size_t(w) * h * 4, 0);
+    BitmapData bd;
+    Rect all(0, 0, (INT)w, (INT)h);
+    if (bmp.LockBits(&all, ImageLockModeRead, PixelFormat32bppARGB, &bd) != Ok)
+        return;
+    for (UINT y = 0; y < h; y++) {
+        const auto* row = (const uint8_t*)bd.Scan0 + y * bd.Stride;
+        for (UINT x = 0; x < w; x++) {
+            uint8_t* d = &out[(size_t(y) * w + x) * 4];
+            d[0] = row[x * 4 + 2], d[1] = row[x * 4 + 1], d[2] = row[x * 4 + 0], d[3] = row[x * 4 + 3];
+        }
+    }
+    bmp.UnlockBits(&bd);
+}
+
+// A combination spanner along +x centred at the origin (drawn into the current transform).
+void Spanner(Graphics& g, Brush& fill, Brush& hole, float len, float shaft) {
+    const float half = len * 0.5f, head = shaft * 1.55f;
+    g.FillRectangle(&fill, -half + head * 0.6f, -shaft * 0.5f, len - head * 1.2f, shaft);
+    // Ring end (left): disc with a hole.
+    g.FillEllipse(&fill, -half - head * 0.1f, -head * 0.55f, head * 1.1f, head * 1.1f);
+    g.FillEllipse(&hole, -half + head * 0.13f, -head * 0.3f, head * 0.6f, head * 0.6f);
+    // Open end (right): disc with a jaw notch.
+    g.FillEllipse(&fill, half - head * 1.0f, -head * 0.55f, head * 1.1f, head * 1.1f);
+    PointF jaw[4] = {PointF(half - head * 0.45f, -head * 0.2f), PointF(half + head * 0.3f, -head * 0.42f),
+                     PointF(half + head * 0.3f, head * 0.42f), PointF(half - head * 0.45f, head * 0.2f)};
+    g.FillPolygon(&hole, jaw, 4);
+}
+
+void MakeIcon(std::vector<uint8_t>& rgba, uint32_t& w, uint32_t& h) {
+    w = 160, h = 128;  // 2x the game's 80x64 icon quads
+    Bitmap bmp((INT)w, (INT)h, PixelFormat32bppARGB);
+    Graphics g(&bmp);
+    g.SetSmoothingMode(SmoothingModeAntiAlias);
+    g.Clear(Color(0, 255, 239, 173));
+    SolidBrush orange(Color(255, 255, 107, 0));
+    SolidBrush cream(Color(255, 255, 239, 173));
+    const float len = 132.f, shaft = 17.f;
+    for (int k = 0; k < 2; k++) {
+        g.ResetTransform();
+        g.TranslateTransform(80.f, 64.f);
+        g.RotateTransform(k == 0 ? 38.f : -38.f);
+        if (k == 1)
+            g.ScaleTransform(-1.f, 1.f);  // mirrored: ring ends on opposite sides
+        Spanner(g, orange, cream, len, shaft);
+    }
+    // Cut-out background: the holes keep the cream colour, the rest is transparent.
+    ToRgba(bmp, rgba);
+    for (size_t i = 0; i < rgba.size(); i += 4)
+        if (rgba[i + 3] != 0 && rgba[i] == 255 && rgba[i + 1] == 239 && rgba[i + 2] == 173)
+            rgba[i + 3] = 255;
+}
+
+// Shift the visible part of an image (alpha > 20) to the middle of its canvas (same size).
+void CentreArt(std::vector<uint8_t>& rgba, uint32_t w, uint32_t h) {
+    int x0 = int(w), y0 = int(h), x1 = -1, y1 = -1;
+    for (uint32_t y = 0; y < h; y++)
+        for (uint32_t x = 0; x < w; x++)
+            if (rgba[(size_t(y) * w + x) * 4 + 3] > 20)
+                x0 = std::min(x0, int(x)), y0 = std::min(y0, int(y)), x1 = std::max(x1, int(x)),
+                y1 = std::max(y1, int(y));
+    if (x1 < 0)
+        return;
+    const int dx = (int(w) - 1 - x1 - x0) / 2, dy = (int(h) - 1 - y1 - y0) / 2;
+    if (dx == 0 && dy == 0)
+        return;
+    std::vector<uint8_t> out(rgba.size(), 0);
+    for (int y = 0; y < int(h); y++)
+        for (int x = 0; x < int(w); x++) {
+            const int sx = x - dx, sy = y - dy;
+            if (sx >= 0 && sy >= 0 && sx < int(w) && sy < int(h))
+                std::memcpy(&out[(size_t(y) * w + x) * 4], &rgba[(size_t(sy) * w + sx) * 4], 4);
+        }
+    rgba.swap(out);
+}
+
+// Square icon art (the player's own logo, centred in its file): kept as drawn, so it turns about
+// the file's centre, and padded to the game's 5:4 icon quad (80x64) so it is not stretched.
+void PadToQuad(std::vector<uint8_t>& rgba, uint32_t& w, uint32_t& h) {
+    const uint32_t side = w;
+    const uint32_t ch = (side + 3u) & ~3u, cw = (ch * 5u / 4u + 2u) / 4u * 4u;  // whole GX tiles
+    std::vector<uint8_t> out(size_t(cw) * ch * 4, 0);
+    const uint32_t ox = (cw - side) / 2, oy = (ch - side) / 2;
+    for (uint32_t y = 0; y < side; y++)
+        std::memcpy(&out[((size_t(y) + oy) * cw + ox) * 4], &rgba[size_t(y) * side * 4], size_t(side) * 4);
+    rgba.swap(out);
+    w = cw, h = ch;
+}
+
+// ---- "PC Settings" title built from the game's own Options title art ----
+// The titles are pre-rendered words (white fill, blue outline) in advertise/<lang>/adv_option.one
+// of the player's disc. The letters P, C, "Setting" and s are cut from those words at startup and
+// set side by side, so the title uses the game's font. Nothing of the disc is shipped.
+
+std::vector<uint8_t> ReadAll(const std::filesystem::path& p) {
+    std::vector<uint8_t> v;
+    if (FILE* f = _wfopen(p.c_str(), L"rb")) {
+        std::fseek(f, 0, SEEK_END);
+        const long n = std::ftell(f);
+        std::fseek(f, 0, SEEK_SET);
+        if (n > 0) {
+            v.resize(size_t(n));
+            if (std::fread(v.data(), 1, v.size(), f) != v.size())
+                v.clear();
+        }
+        std::fclose(f);
+    }
+    return v;
+}
+
+// SEGA PRS (LZ77) decompression.
+bool Prs(const uint8_t* s, size_t n, std::vector<uint8_t>& out) {
+    size_t i = 0;
+    uint32_t bits = 0;
+    int nb = 0;
+    bool bad = false;
+    auto byte = [&]() -> uint32_t {
+        if (i >= n) {
+            bad = true;
+            return 0;
+        }
+        return s[i++];
+    };
+    auto bit = [&]() -> uint32_t {
+        if (nb == 0)
+            bits = byte(), nb = 8;
+        const uint32_t b = bits & 1u;
+        bits >>= 1, --nb;
+        return b;
+    };
+    while (!bad) {
+        if (bit()) {
+            out.push_back(uint8_t(byte()));
+            continue;
+        }
+        int64_t off;
+        size_t len;
+        if (bit()) {
+            const uint32_t lo = byte();
+            const uint32_t hi = byte();
+            const uint32_t v = lo | (hi << 8);
+            if (v == 0)
+                return !bad;
+            off = int64_t(v >> 3) - 0x2000;
+            len = v & 7u;
+            len = len == 0 ? size_t(byte()) + 1 : len + 2;
+        } else {
+            const uint32_t b1 = bit();
+            const uint32_t b0 = bit();
+            len = ((b1 << 1) | b0) + 2;
+            off = int64_t(byte()) - 0x100;
+        }
+        if (-off > int64_t(out.size()))
+            return false;
+        for (size_t k = 0; k < len; ++k) {
+            const uint8_t c = out[size_t(int64_t(out.size()) + off)];
+            out.push_back(c);
+        }
+    }
+    return false;
+}
+
+uint32_t Le32(const uint8_t* p) { return p[0] | (p[1] << 8) | (p[2] << 16) | (uint32_t(p[3]) << 24); }
+uint32_t Be32(const uint8_t* p) { return (uint32_t(p[0]) << 24) | (p[1] << 16) | (p[2] << 8) | p[3]; }
+uint32_t Be16(const uint8_t* p) { return (p[0] << 8) | p[1]; }
+
+// One file of a Heroes .one archive (name table, then PRS-compressed entries).
+bool OneFile(const std::vector<uint8_t>& one, const char* name, std::vector<uint8_t>& out) {
+    if (one.size() < 0x18 || Le32(&one[0x0C]) != 1u)
+        return false;
+    const size_t names = Le32(&one[0x10]);
+    size_t p = 0x18 + names;
+    while (p + 12 <= one.size()) {
+        const uint32_t idx = Le32(&one[p]), size = Le32(&one[p + 4]);
+        p += 12;
+        if (p + size > one.size())
+            return false;
+        const size_t at = 0x18 + size_t(idx) * 64;
+        if (at + 64 <= 0x18 + names && _strnicmp((const char*)&one[at], name, 64) == 0)
+            return Prs(&one[p], size, out);
+        p += size;
+    }
+    return false;
+}
+
+struct Tex {
+    uint32_t w = 0, h = 0;
+    std::vector<uint8_t> rgba;
+};
+
+void Rgb5a3(uint32_t v, uint8_t* d) {
+    if (v & 0x8000u) {
+        d[0] = uint8_t(((v >> 10) & 31) * 255 / 31), d[1] = uint8_t(((v >> 5) & 31) * 255 / 31);
+        d[2] = uint8_t((v & 31) * 255 / 31), d[3] = 255;
+    } else {
+        d[0] = uint8_t(((v >> 8) & 15) * 17), d[1] = uint8_t(((v >> 4) & 15) * 17);
+        d[2] = uint8_t((v & 15) * 17), d[3] = uint8_t(((v >> 12) & 7) * 255 / 7);
+    }
+}
+
+// A C4/C8 texture by name from a RenderWare GameCube texture dictionary.
+bool TxdTexture(const std::vector<uint8_t>& t, const char* name, Tex& out) {
+    bool found = false;
+    auto walk = [&](auto&& self, size_t p, size_t end, int depth) -> void {
+        while (!found && p + 12 <= end) {
+            const uint32_t type = Le32(&t[p]), size = Le32(&t[p + 4]);
+            const size_t body = p + 12;
+            if (body + size > end)
+                return;
+            if (type == 0x16u || type == 0x15u) {
+                self(self, body, body + size, depth + 1);
+            } else if (type == 1u && depth == 2 && size > 0x6C && t[body + 3] == 6u &&
+                       _strnicmp((const char*)&t[body + 0x18], name, 32) == 0) {
+                const uint8_t* s = &t[body];
+                const uint32_t w = Be16(s + 0x5C), h = Be16(s + 0x5E), fmt = s[0x62];
+                const uint32_t colors = fmt == 8u ? 16u : fmt == 9u ? 256u : 0u;
+                const size_t q = 0x68 + size_t(colors) * 2;
+                if (colors == 0 || w == 0 || h == 0 || q + 4 > size)
+                    return;
+                const uint32_t dsz = Be32(s + q);
+                const uint32_t tw = 8, th = fmt == 8u ? 8u : 4u;
+                const uint32_t W = (w + tw - 1) / tw * tw, H = (h + th - 1) / th * th;
+                if (q + 4 + dsz > size || dsz < (fmt == 8u ? W * H / 2 : W * H))
+                    return;
+                uint8_t pal[256][4];
+                for (uint32_t i = 0; i < colors; i++)
+                    Rgb5a3(Be16(s + 0x68 + i * 2), pal[i]);
+                const uint8_t* d = s + q + 4;
+                out.w = w, out.h = h;
+                out.rgba.assign(size_t(w) * h * 4, 0);
+                uint32_t i = 0;
+                for (uint32_t ty = 0; ty < H; ty += th)
+                    for (uint32_t tx = 0; tx < W; tx += tw)
+                        for (uint32_t y = 0; y < th; y++)
+                            for (uint32_t x = 0; x < tw; x++, i++) {
+                                const uint32_t v = fmt == 8u ? ((i & 1) ? d[i / 2] & 15 : d[i / 2] >> 4) : d[i];
+                                const uint32_t X = tx + x, Y = ty + y;
+                                if (X < w && Y < h)
+                                    std::memcpy(&out.rgba[(size_t(Y) * w + X) * 4], pal[v], 4);
+                            }
+                found = true;
+                return;
+            }
+            p = body + size;
+        }
+    };
+    walk(walk, 0, t.size(), 0);
+    return found;
+}
+
+bool IsFill(const uint8_t* p) { return p[3] > 128 && std::min(p[0], p[1]) > 128; }
+
+// The letters whose white fill lies in columns [x0, x1) of a title, with their own share of the
+// outline (each outline pixel goes to the nearest letter fill).
+struct Glyph {
+    int w = 0, h = 0, fill_x = 0, fill_w = 0, top = 0;
+    std::vector<uint8_t> rgba;
+};
+bool Cut(const Tex& t, int x0, int x1, Glyph& g) {
+    const int w = int(t.w), h = int(t.h);
+    std::vector<uint8_t> lab(size_t(w) * h, 0);
+    std::vector<int> q;
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++)
+            if (IsFill(&t.rgba[(size_t(y) * w + x) * 4])) {
+                lab[size_t(y) * w + x] = x >= x0 && x < x1 ? 1 : 2;
+                q.push_back(y * w + x);
+            }
+    for (size_t k = 0; k < q.size(); k++) {
+        const int x = q[k] % w, y = q[k] / w;
+        for (int dy = -1; dy <= 1; dy++)
+            for (int dx = -1; dx <= 1; dx++) {
+                const int X = x + dx, Y = y + dy;
+                if (X < 0 || Y < 0 || X >= w || Y >= h || lab[size_t(Y) * w + X] != 0 ||
+                    t.rgba[(size_t(Y) * w + X) * 4 + 3] == 0)
+                    continue;
+                lab[size_t(Y) * w + X] = lab[size_t(y) * w + x];
+                q.push_back(Y * w + X);
+            }
+    }
+    int bx0 = w, by0 = h, bx1 = -1, by1 = -1;
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++)
+            if (lab[size_t(y) * w + x] == 1)
+                bx0 = std::min(bx0, x), by0 = std::min(by0, y), bx1 = std::max(bx1, x), by1 = std::max(by1, y);
+    if (bx1 < 0)
+        return false;
+    g.w = bx1 - bx0 + 1, g.h = by1 - by0 + 1;
+    g.fill_x = x0 - bx0, g.fill_w = x1 - x0, g.top = by0;
+    g.rgba.assign(size_t(g.w) * g.h * 4, 0);
+    for (int y = 0; y < g.h; y++)
+        for (int x = 0; x < g.w; x++)
+            if (lab[size_t(by0 + y) * w + bx0 + x] == 1)
+                std::memcpy(&g.rgba[(size_t(y) * g.w + x) * 4], &t.rgba[(size_t(by0 + y) * w + bx0 + x) * 4], 4);
+    return true;
+}
+
+void Over(uint8_t* d, const uint8_t* s) {
+    const float sa = s[3] / 255.f, da = d[3] / 255.f, oa = sa + da * (1.f - sa);
+    if (oa <= 0.f)
+        return;
+    for (int k = 0; k < 3; k++)
+        d[k] = uint8_t((s[k] * sa + d[k] * da * (1.f - sa)) / oa + 0.5f);
+    d[3] = uint8_t(oa * 255.f + 0.5f);
+}
+
+bool GameTitle(std::vector<uint8_t>& rgba, uint32_t& w, uint32_t& h) {
+    struct Part {
+        int lang;         // index into kLangs
+        const char* tex;  // nullptr: word space
+        uint32_t tw, th;  // expected texture size on this disc
+        int x0, x1;       // letter fill columns
+    };
+    static const char* const kLangs[3] = {"E", "F", "S"};
+    // P (French "Parametres"), C (Spanish "Configurar"), "Setting" (English "Audio Setting"),
+    // s (Spanish "Datos").
+    static const Part kParts[] = {
+        {1, "option_046", 314, 34, 4, 25},
+        {2, "option_046", 288, 34, 4, 25},
+        {0, nullptr, 0, 0, 0, 0},
+        {0, "option_037", 236, 32, 105, 232},
+        {2, "option_043", 256, 34, 86, 103},
+    };
+    std::vector<uint8_t> txd[3];
+    for (int i = 0; i < 3; i++) {
+        const auto one = ReadAll(sh::g_game_dir / "files" / "advertise" / kLangs[i] / "adv_option.one");
+        if (!OneFile(one, "ADV_OPTION.TXD", txd[i]))
+            return false;
+    }
+    std::vector<Glyph> glyphs;
+    std::vector<int> xs;
+    int x = 4;
+    for (const Part& p : kParts) {
+        if (p.tex == nullptr) {
+            x += 9;  // 11-pixel word gap (2 already added)
+            continue;
+        }
+        Tex t;
+        Glyph g;
+        if (!TxdTexture(txd[p.lang], p.tex, t) || t.w != p.tw || t.h != p.th || !Cut(t, p.x0, p.x1, g))
+            return false;
+        xs.push_back(x - g.fill_x);
+        x += g.fill_w + 2;
+        glyphs.push_back(std::move(g));
+    }
+    w = uint32_t(x - 2 + 4);
+    h = 0;
+    for (const Glyph& g : glyphs)
+        h = std::max(h, uint32_t(g.top + g.h + 1));
+    rgba.assign(size_t(w) * h * 4, 0);
+    // Outlines first, then every fill on top (letters meet outline to outline, like the game's).
+    for (int pass = 0; pass < 2; pass++)
+        for (size_t i = 0; i < glyphs.size(); i++) {
+            const Glyph& g = glyphs[i];
+            for (int y = 0; y < g.h; y++)
+                for (int gx = 0; gx < g.w; gx++) {
+                    const uint8_t* s = &g.rgba[(size_t(y) * g.w + gx) * 4];
+                    const int X = xs[i] + gx, Y = g.top + y;
+                    if (s[3] == 0 || X < 0 || X >= int(w) || Y >= int(h))
+                        continue;
+                    if (pass == 1 && !(s[3] > 128 && std::min(s[0], s[1]) > 64))
+                        continue;
+                    Over(&rgba[(size_t(Y) * w + X) * 4], s);
+                }
+        }
+    return true;
+}
+
+void MakeTitle(std::vector<uint8_t>& rgba, uint32_t& w, uint32_t& h) {
+    const wchar_t* text = L"PC Settings";
+    h = 64;  // 2x the game's 32-pixel titles
+    FontFamily fam(L"Arial Black");
+    const FontFamily* f = fam.IsAvailable() ? &fam : FontFamily::GenericSansSerif();
+    GraphicsPath path;
+    const float em = 50.f;
+    path.AddString(text, -1, f, FontStyleBold, em, PointF(0, 0), StringFormat::GenericTypographic());
+    RectF b;
+    path.GetBounds(&b);
+    const float outline = 7.f;
+    w = (uint32_t)std::ceil(b.Width + outline * 2.f + 4.f);
+    Matrix move(1.f, 0.f, 0.f, 1.f, -b.X + outline + 2.f, -b.Y + (h - b.Height) * 0.5f);
+    path.Transform(&move);
+    Bitmap bmp((INT)w, (INT)h, PixelFormat32bppARGB);
+    Graphics g(&bmp);
+    g.SetSmoothingMode(SmoothingModeAntiAlias);
+    g.Clear(Color(0, 0, 0, 255));
+    Pen blue(Color(255, 0, 0, 255), outline * 2.f);
+    blue.SetLineJoin(LineJoinRound);
+    g.DrawPath(&blue, &path);
+    SolidBrush white(Color(255, 255, 255, 255));
+    g.FillPath(&white, &path);
+    ToRgba(bmp, rgba);
+}
+
+}  // namespace
+
+namespace sh {
+void OptionsHexInit() {
+    // custom\pc_settings_icon.png / pc_settings_title.png: edited files win; else generated and saved there.
+    std::vector<uint8_t> rgba;
+    uint32_t w = 0, h = 0;
+    if (!CustomLoad("pc_settings_icon.png", rgba, w, h)) {
+        MakeIcon(rgba, w, h);
+        CustomSave("pc_settings_icon.png", rgba, w, h);
+    }
+    const uint32_t side = w;
+    std::vector<uint8_t> hd;
+    uint32_t hw = 0, hh = 0;
+    if (w == h) {
+        // settings_logo_hd.png: HD version of a square icon (mipmapped: drawn smaller than its size).
+        if (CustomLoad("settings_logo_hd.png", hd, hw, hh) && hw == hh && hw > side) {
+            PadToQuad(hd, hw, hh);
+            gxc::set_opt_texture_mipped(0, hw, hh, hd.data());
+            Log("custom: settings_logo_hd.png (%ux%u)", hw, hh);
+        } else {
+            PadToQuad(rgba, w, h);
+            gxc::set_opt_texture(0, w, h, rgba.data());
+        }
+    } else {
+        CentreArt(rgba, w, h);  // generated / non-square art: centred on the hexagon whatever its margins
+        gxc::set_opt_texture(0, w, h, rgba.data());
+    }
+    if (!CustomLoad("pc_settings_title.png", rgba, w, h)) {
+        if (!GameTitle(rgba, w, h))
+            MakeTitle(rgba, w, h);  // disc layout not recognised: plain font
+        CustomSave("pc_settings_title.png", rgba, w, h);
+    }
+    // pc_settings_title_hd.png: same title at a multiple of that size (an HD texture pack's titles are
+    // 4x), used while a texture pack is on (next to the pack's HD titles); drawn over the same area.
+    if (ModsTexturePacksLoaded() > 0 && CustomLoad("pc_settings_title_hd.png", hd, hw, hh) && hw > w && hh > h) {
+        gxc::set_opt_texture_scaled(1, hw, hh, hd.data(), float(hw) / float(w));
+        Log("custom: pc_settings_title_hd.png (%ux%u)", hw, hh);
+    } else {
+        gxc::set_opt_texture(1, w, h, rgba.data());
+    }
+}
+}  // namespace sh
+
+// fn_1_BF80: Options screen selection, 3+3 grid with the PC hexagon (upper right).
+void hle_fn_1_BF80(PPCContext& ctx, uint8_t* base) {
+    const uint32_t lr = ctx.lr;
+    const uint32_t obj = ctx.r[3];
+    Frame frame(ctx);
+    gxc::g_opt_alive_frame = gxc::g_hud_frame != 0 ? gxc::g_hud_frame : 1;
+    ctx.r[3] = obj;
+    sub_800A8120(ctx, base);
+    const uint32_t grid = obj + 0x2CCu;
+    const uint32_t cell = sh::Read32(grid + 0x84u);
+    if (!g_pc) {
+        // Upper right of the 3+3 grid: right from Rumble, up from Movie.
+        const bool fromRumble = cell == 1 && Dir(ctx, base, kRight);
+        const bool fromMovie = cell == 4 && Dir(ctx, base, kUp);
+        if (fromRumble || fromMovie) {
+            g_pc = true;
+            if (fromMovie) {
+                sh::Write32(grid + 0x84u, 1);
+                SetOption(ctx, base, obj, 1);  // the game's cursor waits on Rumble
+            } else {
+                Sound(ctx, base, kSeCursor);
+            }
+        } else {
+            ctx.r[3] = grid, ctx.r[4] = 2, ctx.r[5] = 3, ctx.r[6] = 0xFFFFFFFFu;
+            sub_90011B94(ctx, base);
+            const int32_t id = (int32_t)ctx.r[3];
+            if (id != -1 && (uint32_t)id != sh::Read32(obj + 0x94u))
+                SetOption(ctx, base, obj, (uint32_t)id);
+        }
+    } else if (Dir(ctx, base, kLeft)) {
+        g_pc = false;  // back to Rumble
+        Sound(ctx, base, kSeCursor);
+    } else if (Dir(ctx, base, kDown)) {
+        g_pc = false;  // down-left: Movie
+        sh::Write32(grid + 0x84u, 4);
+        SetOption(ctx, base, obj, 4);
+    }
+    gxc::g_opt_pc_selected = g_pc;
+
+    ctx.r[3] = kPad, ctx.r[4] = 0xFFFFFFFFu;
+    sub_800A9398(ctx, base);
+    const uint32_t button = ctx.r[3];  // 1 back, 2 decide, 3 help
+    const uint32_t id = sh::Read32(obj + 0x94u);
+    if (button == 1) {
+        g_pc = false;
+        gxc::g_opt_pc_selected = false;
+        Back(ctx, base, obj);
+    } else if (button == 2) {
+        Sound(ctx, base, kSeDecide);
+        if (g_pc) {
+            aurora_pcmenu_request_open();
+        } else if (id == 0 || id == 1 || id == 3) {
+            sh::Write32(obj + 0x2Cu, 1);
+            sh::Write32(obj + 0x60u, id + 7);
+            sh::Write32(obj + 0x6Cu, 1);
+            ctx.r[3] = obj + 0x64u, ctx.r[4] = g_rel_sec[1][5] + 0xF70u + id * 8u;
+            sub_90007C10(ctx, base);
+        } else if (id == 2) {
+            sh::Write32(obj + 0x2Cu, 1);
+            sh::Write32(obj + 0x60u, 2);
+            sh::Write32(obj + 0x64u, 0x22);
+            sh::Write32(obj + 0x68u, 0x23);
+            sh::Write32(obj + 0x44u, 8);
+        } else if (id == 4) {
+            sh::Write32(obj + 0x2Cu, 1);
+            sh::Write32(obj + 0x60u, 0xB);
+            sh::Write32(obj + 0x64u, 0x22);
+            sh::Write32(obj + 0x68u, 0x23);
+        } else if (id == 5) {
+            Back(ctx, base, obj);
+        }
+    } else if (button == 3 && !g_pc) {
+        ctx.r[3] = obj, ctx.r[4] = sh::Read32(g_rel_sec[1][5] + 0x1018u + id * 4u);
+        sub_800A8174(ctx, base);
+    }
+    ctx.lr = lr;
+}

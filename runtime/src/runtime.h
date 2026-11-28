@@ -1,0 +1,158 @@
+// Sonic Heroes native runtime - shared internals.
+#pragma once
+
+#include "ppc_context.h"
+
+#include <csetjmp>
+#include <cstdarg>
+#include <cstdint>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+namespace sh {
+
+// ---- memory.cpp ----
+constexpr uint32_t kMem1Size = 0x01800000u;
+constexpr uint32_t kLockedCacheSize = 0x4000u;
+extern uint8_t* g_base;  // 4 GB reservation; MEM1 lives at g_base + 0x80000000
+bool MemoryInit();
+// Host pointer for a guest virtual (0x8/0xC) or physical (< 0x01800000) address, or nullptr.
+uint8_t* GuestPtr(uint32_t address, uint32_t size = 1);
+inline uint32_t Read32(uint32_t ea) { return ppc_ld32(g_base, ea); }
+inline uint16_t Read16(uint32_t ea) { return ppc_ld16(g_base, ea); }
+inline void Write32(uint32_t ea, uint32_t v) { ppc_st32(g_base, ea, v); }
+inline void Write16(uint32_t ea, uint16_t v) { ppc_st16(g_base, ea, v); }
+std::string ReadCString(uint32_t ea, size_t max = 1024);
+uint8_t* LockedCache();
+
+// ---- machine.cpp ----
+extern PPCContext g_ctx;
+constexpr uint64_t kTimebaseHz = 40500000ull;
+uint64_t TimebaseNow();
+uint64_t HostTicksToTimebase(uint64_t host_ticks);
+void MachineInit();
+void RaiseIrq();  // something became pending: check at the next safe point
+// Deliver an exception (4 external, 8 decrementer) through the guest OS handler table.
+void DeliverException(PPCContext& ctx, uint32_t exc, uint32_t resume_pc);
+void FuncTableInit();
+PPCFunc* LookupFunc(uint32_t address);
+void CallGuest(PPCContext& ctx, uint32_t address);
+const char* SymbolName(uint32_t address);
+
+// ---- threads.cpp ----
+void ThreadsInit();
+void DebugWatchInit();                // SH_WATCH (debug): hardware write watch on a guest address
+void DebugWatchFrame(bool options);
+void OptionsHexInit();                // PC hexagon art for the game's Options screen
+void hle_OSSaveContextImpl(PPCContext& ctx);
+void hle_OSLoadContextImpl(PPCContext& ctx);
+// Per-fiber interrupt delivery frames (setjmp based).
+struct DeliveryFrame {
+    jmp_buf jb;
+    uint32_t guest_context;
+    DeliveryFrame* prev;
+};
+[[noreturn]] void ReturnFromDelivery(DeliveryFrame* frame);
+DeliveryFrame* CurrentDelivery();
+void PushDelivery(DeliveryFrame* frame);
+void PopDelivery(DeliveryFrame* frame);
+void BindContextToCurrentFiber(uint32_t guest_context);
+
+// ---- devices.cpp ----
+void SetMemoryCardPath(const std::filesystem::path& path);  // before DevicesInit
+void MemoryCardFlush();
+void ApplyHudMode();
+bool MovieLoaded();
+void ButtonIconsUpdate();  // button_icons.cpp: apply style (and auto-detect)  // HUD-at-edges only while a level (stage REL) is loaded  // write pending card changes now (exit)
+void DevicesInit();
+void DevicesUpdate(uint64_t now_tb);  // fire due timed events
+bool ExternalInterruptPending();
+uint64_t NextDeviceDeadline();  // timebase ticks, UINT64_MAX if none
+void SignalPeFinish();
+void SignalPeToken(uint16_t token);
+void GpuFenceDone(bool is_token, uint16_t token);  // any thread: GX consumed up to the fence
+void PollPeAsync();                                     // game thread: raise due PE interrupts
+void VideoRetraceTick();
+
+// ---- dvd.cpp ----
+// Before SetupBoot: reads the FST and patches in disc file mods from mods_dir (if mods).
+bool DvdPrepare(const std::filesystem::path& game_dir, const std::filesystem::path& mods_dir, bool mods);
+const std::vector<uint8_t>& DvdFst();
+bool DvdInit(const std::filesystem::path& game_dir);
+extern std::filesystem::path g_game_dir;  // the exported disc (game\)
+bool DvdRead(uint64_t disc_offset, void* out, uint32_t length);
+
+// ---- dsp.cpp ----
+void DspInit();
+uint16_t DspRead16(uint32_t offset);
+void DspWrite16(uint32_t offset, uint16_t value);
+void DspUpdate(uint64_t now_tb);
+uint64_t DspNextDeadline();
+bool DspInterruptPending();
+
+// ---- profiler.cpp ----
+void StartProfiler(const char* tag = "game");  // SH_PROFILE=start:duration; SH_PROFILE_THREAD=game|render
+
+// ---- installer.cpp ----
+bool RunInstaller(const std::filesystem::path& game_dir);  // false: user cancelled
+
+// ---- settings.cpp ----
+enum class Aspect { Standard4x3, Wide16x9, Auto };
+struct Settings {
+    Aspect aspect = Aspect::Standard4x3;
+    float internal_scale = 0.f;  // 0 = native window pixels, else multiple of 640x480
+    unsigned window_width = 0, window_height = 0;
+    bool fullscreen = false;
+    bool vsync = false;
+    bool hud_wide = false;
+    int music_volume = 100;    // per-category volumes 0..100 (times the master volume)
+    int sfx_volume = 100;
+    int voice_volume = 100;
+    int volume = 100;          // master volume 0..100     // 16:9: anchor HUD elements to the window edges
+    bool pillarbox_2d = true;  // 16:9: show 2D-only frames as 4:3
+    bool model_shine = true;   // environment-map shine on models
+    bool show_fps = true;      // FPS counter, top-left
+    int hud_filter = 1;         // HUD/menu art: 0 original, 1 bilinear, 2 scale2x 4x upscale
+    bool texture_smooth = true;  // bilinear/trilinear instead of the game's point sampling
+    unsigned anisotropy = 8;
+    unsigned msaa = 1;
+    int language = 0;  // game language (IPL SRAM): 0 en, 1 de, 2 fr, 3 es, 4 it
+    int button_style = 0;  // button icons: 0 auto (by controller), 1 GameCube, 2 Xbox, 3 PlayStation
+    bool mods = true;      // load mods/ (texture packs, disc file replacements)
+    std::string mods_disabled;  // mod folders turned off in the options menu, '|'-separated
+};
+extern Settings g_settings;
+void SettingsLoad(const std::filesystem::path& path);
+void SettingsApplyRenderer();  // after the renderer exists (also re-applies live changes)
+void SettingsSave();           // write current settings back to SonicHeroes.ini
+void SettingsUpdateFrame();    // once per presented frame
+
+// ---- mods (mods.cpp) ----
+// Mod folders that load: not starting with '_' or '.', not turned off in the ini; name order.
+std::vector<std::filesystem::path> ModsEnabled(const std::filesystem::path& mods_dir);
+// Options menu list (render thread).
+void ModsMenuInit(const std::filesystem::path& mods_dir);
+int ModsCount();
+const char* ModsName(int i);
+const char* ModsDesc(int i);
+int ModsGet(int i);
+void ModsSet(int i, int on);
+int ModsNeedRestart();
+int ModsTexturePacksLoaded();
+void ModsLoadTextures(const std::filesystem::path& mods_dir);  // after the renderer exists
+void ModsLoadCheats(const std::filesystem::path& mods_dir, const std::vector<uint8_t>& dol);
+void ModsCheatsTick();  // once per retrace, game thread
+
+// ---- custom\ art (custom_assets.cpp): editable PNGs next to the exe ----
+bool CustomLoad(const std::string& name, std::vector<uint8_t>& rgba, uint32_t& w, uint32_t& h);
+void CustomSave(const std::string& name, const std::vector<uint8_t>& rgba, uint32_t w, uint32_t h);  // if missing
+void CustomReplace(const std::string& name, const std::vector<uint8_t>& rgba, uint32_t w, uint32_t h);  // overwrite
+// Launcher.pak next to the exe: the launcher's default art (encoded PNG / JPEG bytes by file name).
+bool LauncherPakFile(const std::string& name, std::vector<uint8_t>& bytes);
+
+// ---- log ----
+void Log(const char* fmt, ...);
+[[noreturn]] void Fatal(const char* fmt, ...);
+
+}  // namespace sh
