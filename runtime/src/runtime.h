@@ -69,6 +69,8 @@ void DevicesInit();
 void DevicesUpdate(uint64_t now_tb);  // fire due timed events
 bool ExternalInterruptPending();
 uint64_t NextDeviceDeadline();  // timebase ticks, UINT64_MAX if none
+void RequestEarlyRetrace();     // next VI retrace fires now (frames the game did not draw)
+void NoteFrameDrawn();          // GXCopyDisp: this game frame produced a picture
 void SignalPeFinish();
 void SignalPeToken(uint16_t token);
 void GpuFenceDone(bool is_token, uint16_t token);  // any thread: GX consumed up to the fence
@@ -138,6 +140,9 @@ bool DebugToolsStart();           // write current settings back to SonicHeroes.
 void SettingsUpdateFrame();    // once per presented frame
 void PerfGameFrame();          // perf.log: game thread frame (GXCopyDisp)
 void PerfPresent();            // perf.log: presented frame (render thread)
+void PerfMenuMs(double ms);
+bool PerfStallCheck();
+void PerfText(const char* text);
 void PerfRel(const char* what, const char* name);
 
 // ---- mods (mods.cpp) ----

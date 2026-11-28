@@ -356,6 +356,27 @@ void ppc_interrupt_check(PPCContext& ctx, uint8_t*, uint32_t resume_pc) {
     // The OS idle loop (no runnable thread): sleep until the next device or decrementer event
     // instead of spinning.
     if (resume_pc - SH_SYM_SelectThread < 0x228u) {
+        if (PerfStallCheck()) {
+            // perf.log: no guest frame for 30 ms and every guest thread asleep: who waits on what.
+            uint32_t th = Read32(0x800000DCu);
+            for (int i = 0; th && i < 32; i++) {
+                std::string chain;
+                uint32_t sp = Read32(th + 0x4);
+                for (int k = 0; k < 8 && sp >= 0x80000000u && sp < 0x81800000u; k++) {
+                    const uint32_t next = Read32(sp);
+                    if (!next || next < 0x80000000u || next >= 0x81800000u)
+                        break;
+                    chain += " <- ";
+                    chain += SymbolName(Read32(next + 4));
+                    sp = next;
+                }
+                char line[1024];
+                std::snprintf(line, sizeof line, "espera: hilo %08X estado %u prio %d cola %08X%s", th, Read16(th + 0x2C8),
+                              (int)Read32(th + 0x2D0), Read32(th + 0x2DC), chain.c_str());
+                PerfText(line);
+                th = Read32(th + 0x2FC);
+            }
+        }
         const uint64_t t = TimebaseNow();
         uint64_t deadline = NextDeviceDeadline();
         if (g_dec_armed && g_dec_deadline < deadline)

@@ -189,6 +189,9 @@ struct TextureKey {
 };
 
 absl::flat_hash_map<TextureKey, TextureHandle> g_textureCache;
+// perf.log breakdown of new-texture cost (render thread): decode, replacement/upscale, GPU upload.
+double g_texPerfMs[3] = {};
+uint32_t g_texPerfCount = 0;
 // address -> the key currently cached at that guest address. When new content
 // arrives at an address (movie streaming, screen transitions), the prior entry
 // for that address is evicted so the content-hashed cache stays bounded to one
@@ -780,6 +783,9 @@ bool submit_draw_plan(const gxc::DrawPlan& plan) {
       g_textureCache.erase(addrIt->second);
     // gxcore owns the decode for every format: produce tightly-packed RGBA8 and
     // upload it as a pre-decoded PC texture (no substrate re-conversion).
+    using PerfClock = std::chrono::steady_clock;
+    const auto perf_t0 = PerfClock::now();
+    ++g_texPerfCount;
     std::vector<uint8_t> decoded;
     uint32_t level_offset = 0;
     for (uint32_t l = 0; l < level_count; ++l) {
@@ -805,6 +811,9 @@ bool submit_draw_plan(const gxc::DrawPlan& plan) {
       decoded.insert(decoded.end(), level.begin(), level.end());
       level_offset += lsize;
     }
+    const auto perf_t1 = PerfClock::now();
+    g_texPerfMs[0] += std::chrono::duration<double, std::milli>(perf_t1 - perf_t0).count();
+    auto perf_t2 = perf_t1;
     TextureHandle handle;
     if (!decoded.empty()) {
       if ((width == 512u || width == 1024u) && height == 512u && format == 6u)  // FMV frame
@@ -877,6 +886,8 @@ bool submit_draw_plan(const gxc::DrawPlan& plan) {
       } else if (bleed && level_count == 1u) {
         gxc::bleed_transparent(decoded, width, height, 2);
       }
+      perf_t2 = PerfClock::now();
+      g_texPerfMs[1] += std::chrono::duration<double, std::milli>(perf_t2 - perf_t1).count();
       // Texture packs (mods/, Dolphin "tex1_" names): keyed by the guest texels as Dolphin does.
       std::optional<TextureHandle> pack;
       bool pack_family_miss = false;
@@ -918,6 +929,7 @@ bool submit_draw_plan(const gxc::DrawPlan& plan) {
       ++g_textureCacheStats.uploads;
       ++g_textureCacheStats.raw_fallback;
     }
+    g_texPerfMs[2] += std::chrono::duration<double, std::milli>(PerfClock::now() - perf_t2).count();
     g_textureCache.emplace(key, handle);
     g_textureAddrKey[addr_slot] = key;
     return handle;
@@ -1130,3 +1142,13 @@ bool submit_draw_plan(const gxc::DrawPlan& plan) {
 }
 
 } // namespace aurora::gfx::gxcore
+
+// perf.log: new textures since last call and their cost (ms) split decode / replace+upscale / upload.
+extern "C" void sh_texture_perf_take(unsigned* count, double ms[3]) {
+  *count = aurora::gfx::gxcore::g_texPerfCount;
+  for (int i = 0; i < 3; ++i) {
+    ms[i] = aurora::gfx::gxcore::g_texPerfMs[i];
+    aurora::gfx::gxcore::g_texPerfMs[i] = 0.0;
+  }
+  aurora::gfx::gxcore::g_texPerfCount = 0;
+}

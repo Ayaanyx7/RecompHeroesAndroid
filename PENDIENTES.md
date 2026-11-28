@@ -114,6 +114,13 @@
     `hook_GXCopyDisp`. Verificado con victoria forzada: la barra crece continua desde el centro.
 34. **Pantalla negra al volver al título tras salir de un nivel** (60 FPS, sin errores de render). Log: Seaside Hill
     → autosave → Grand Metropolis → opciones PC → salir → advertiseD → negro. Pendiente: reproducir
-    (debugHeroes `SH_DBG_EXIT_FRAMES`).
+    (debugHeroes `SH_DBG_EXIT_FRAMES`). CAUSA: el parser GX (aurora_gx_thread) dejaba de procesar para siempre
+    tras un FIFO rechazado. ARREGLADO: se recupera cada frame y apunta motivo en `renderer_errors.log`.
+35. **Tirones / cargas simuladas** (`perf.log` en dist: cada frame >25 ms con desglose). Hecho: los frames sin
+    dibujo del bucle de menús ya no esperan vsync (título->menú 66->27 ms, selección partida 66->26, selección
+    equipo 85->53). Pendiente: (a) pop de modelos en selección de equipo = pipelines compilando en segundo plano
+    -> semilla `initial_pipeline_cache.db` precompilada al arrancar; (b) 53 ms restantes en selección de equipo
+    (CPU, perfilar); (c) arranque 470 ms (espera al servidor de archivos CRI `adxm_fs_proc`, 1 trozo/vsync;
+    acelerarlo con retraces adelantados midió peor); (d) tirones de 50-110 ms al cargar nivel.
 33. **Menú de opciones PC: nada de modal gigante.** Debe ser nativo y funcionar como las opciones de Sonic Heroes:
     los rombos se van, queda el rombo a la izquierda y las opciones a la derecha. Quitar las fotos (previews).

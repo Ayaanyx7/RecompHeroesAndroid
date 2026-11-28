@@ -57,6 +57,8 @@ bool g_game_done = false;
 std::atomic<bool> g_active{false};
 std::thread::id g_render_thread;
 void (*g_present_callback)() = nullptr;
+// perf.log: render-thread time split: GX parse+draw (feed), present (aurora end frame + swap).
+double g_perf_ms[2] = {};
 
 std::unique_ptr<GxChunk> take_free_locked() {
     if (!g_free.empty()) {
@@ -106,16 +108,26 @@ void feed_piece(const std::uint8_t* p, std::size_t n) {
     }
 }
 
+using PerfClock = std::chrono::steady_clock;
+double ms_since(PerfClock::time_point t) { return std::chrono::duration<double, std::milli>(PerfClock::now() - t).count(); }
+
 void process(GxChunk& c) {
     std::size_t pos = 0;
     for (const GxEvent& ev : c.events) {
-        feed(c.fifo.data() + pos, ev.fifo_offset - pos);
+        {
+            const auto t = PerfClock::now();
+            feed(c.fifo.data() + pos, ev.fifo_offset - pos);
+            g_perf_ms[0] += ms_since(t);
+        }
         pos = ev.fifo_offset;
         switch (ev.type) {
-        case GxEventType::Present:
+        case GxEventType::Present: {
+            const auto t = PerfClock::now();
             aurora_backend_present_impl();
+            g_perf_ms[1] += ms_since(t);
             if (g_present_callback)
                 g_present_callback();
+        }
             {
                 std::lock_guard lk(g_mutex);
                 --g_frames_in_flight;
@@ -139,7 +151,9 @@ void process(GxChunk& c) {
             break;
         }
     }
+    const auto t = PerfClock::now();
     feed(c.fifo.data() + pos, c.fifo.size() - pos);
+    g_perf_ms[0] += ms_since(t);
 }
 
 }  // namespace
@@ -205,6 +219,13 @@ void dol_aurora_gx_fence(void (*callback)(unsigned), unsigned arg) {
 }
 
 void dol_aurora_set_present_callback(void (*callback)(void)) { gx_aurora::g_present_callback = callback; }
+
+void dol_aurora_perf_take(double ms[2]) {
+    for (int i = 0; i < 2; ++i) {
+        ms[i] = gx_aurora::g_perf_ms[i];
+        gx_aurora::g_perf_ms[i] = 0.0;
+    }
+}
 
 bool dol_aurora_gx_threaded(void) { return gx_aurora::gx_thread_active(); }
 

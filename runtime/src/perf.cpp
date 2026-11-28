@@ -12,6 +12,8 @@
 
 struct AuroraStatsPerf { uint32_t queued, created, draws, merged, vert, uni, idx, stor, tex; };
 extern "C" const AuroraStatsPerf* aurora_get_stats();
+extern "C" void sh_texture_perf_take(unsigned* count, double ms[3]);
+extern "C" void dol_aurora_perf_take(double ms[2]);
 
 namespace sh {
 namespace {
@@ -22,6 +24,7 @@ std::mutex g_mu;
 FILE* g_file = nullptr;
 std::atomic<uint32_t> g_last_created{0};
 char g_rel[32] = "-";
+double g_menu_ms = 0;  // SettingsUpdateFrame (PC menu, previews) of the previous present
 
 double Now() { return std::chrono::duration<double>(Clock::now() - g_t0).count(); }
 
@@ -78,6 +81,19 @@ void PerfRel(const char* what, const char* name) {
     Line("%8.2f ---- %s %s", Now(), what, name);
 }
 
+double g_game_last = 0;
+bool g_stall_dumped = false;
+
+// Game thread idle loop: true once per stall when no guest frame for 30 ms (dump who waits).
+bool PerfStallCheck() {
+    if (g_game_last == 0 || g_stall_dumped || Now() - g_game_last < 0.030)
+        return false;
+    g_stall_dumped = true;
+    return true;
+}
+
+void PerfText(const char* text) { Line("%8.2f        %s", Now(), text); }
+
 // Game thread, once per guest frame (GXCopyDisp).
 void PerfGameFrame() {
     static double last = 0;
@@ -85,15 +101,24 @@ void PerfGameFrame() {
     const double t = Now();
     if (last != 0) {
         const double ms = (t - last) * 1000.0;
+        // VI retraceCount (r13-0x60E4, bumped by the VI interrupt): a long frame spanning several
+        // retraces with no GXCopyDisp = the game waiting on VI itself (VIWaitForRetrace loops).
+        const uint32_t retrace = Read32(0x80432D60u - 0x60E4u);
+        static uint32_t last_retrace = 0;
         if (ms > kSpikeMs) {
             const uint32_t ms_ptr = Read32(0x8042C180u);
-            Line("%8.2f juego  %6.1f ms | %s modo %u action %u", t, ms, g_rel, ms_ptr ? Read32(ms_ptr + 0x38u) : 99u,
-                 Read32(0x8029C31Cu));
+            Line("%8.2f juego  %6.1f ms | retraces %u | %s modo %u action %u", t, ms, retrace - last_retrace, g_rel,
+                 ms_ptr ? Read32(ms_ptr + 0x38u) : 99u, Read32(0x8029C31Cu));
         }
+        last_retrace = retrace;
         Track(sec, "juego ", t, ms, 0);
     }
     last = t;
+    g_game_last = t;
+    g_stall_dumped = false;
 }
+
+void PerfMenuMs(double ms) { g_menu_ms += ms; }
 
 // Render thread, once per presented frame.
 void PerfPresent() {
@@ -103,11 +128,19 @@ void PerfPresent() {
     const AuroraStatsPerf* st = aurora_get_stats();
     const uint32_t created = st ? st->created : 0;
     const uint32_t pipes = created - g_last_created.exchange(created);
+    unsigned ntex = 0;
+    double tms[3] = {};
+    sh_texture_perf_take(&ntex, tms);
+    double rms[2] = {};
+    dol_aurora_perf_take(rms);
+    const double menu = g_menu_ms;
+    g_menu_ms = 0;
     if (last != 0) {
         const double ms = (t - last) * 1000.0;
         if (ms > kSpikeMs)
-            Line("%8.2f render %6.1f ms | pipes=%u (%u) tex=%uKB draws=%u | %s", t, ms, pipes, st ? st->queued : 0,
-                 st ? st->tex / 1024u : 0, st ? st->draws : 0, g_rel);
+            Line("%8.2f render %6.1f ms | pipes=%u (%u) tex=%uKB draws=%u | texnuevas=%u decode %.1f repl %.1f subida %.1f | parse %.1f present %.1f menu %.1f ms | %s",
+                 t, ms, pipes, st ? st->queued : 0, st ? st->tex / 1024u : 0, st ? st->draws : 0, ntex, tms[0], tms[1],
+                 tms[2], rms[0], rms[1], menu, g_rel);
         Track(sec, "render", t, ms, pipes);
     }
     last = t;

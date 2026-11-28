@@ -6,6 +6,7 @@ extern "C" {
 #include "gxruntime/platform.h"
 }
 
+#include <atomic>
 #include <cstdlib>
 #include <vector>
 #include <chrono>
@@ -253,6 +254,7 @@ void hook_fn_80199E98(PPCContext& ctx, uint8_t* base) {
 uint32_t g_present_count = 0;
 void hook_GXCopyDisp(PPCContext& ctx, uint8_t* base) {
     sh::PerfGameFrame();
+    sh::NoteFrameDrawn();
     sh::SyncGameLanguage();
     sh::ApplyHudMode();  // every frame: the goal / results screen switches the HUD to plain 4:3
 #ifdef SH_DEBUG_TOOLS
@@ -319,7 +321,47 @@ void hook_OSUnlink(PPCContext& ctx, uint8_t*) { sh::RelUnlinked(ctx.r[3]); }
 
 #include <set>
 // Diagnostics (SH_TRACE_PC): who goes to sleep, and alarms being armed.
+namespace {
+std::atomic<uint64_t> g_last_draw_tb{0};
+bool g_drawn_since_tick = true;
+}
+void sh::NoteFrameDrawn() {
+    g_last_draw_tb.store(sh::TimebaseNow(), std::memory_order_relaxed);
+    g_drawn_since_tick = true;
+}
+
+// Loading without a picture: menu loads advance one step per game frame, and the game's
+// per-frame tick (fn_8001D718: perf, VIWaitForRetrace, pads) waits a VI retrace even when the
+// frame drew nothing, so on PC, with instant disc reads, title -> menus, file select and team
+// select froze 4-6 frames (~66-85 ms). A tick that follows an undrawn frame makes the next
+// retrace fire at once; drawn frames keep the real 60 Hz. (Also speeding CRI's file server,
+// adxm_fs_proc, measured worse.) SH_REAL_LOAD_PACING=1 keeps the console pacing.
+static void FastUndrawnFrame(PPCContext& ctx) {
+    static const bool off = std::getenv("SH_REAL_LOAD_PACING") != nullptr;
+    constexpr uint32_t kRetraceQueue = 0x8042CC84u;  // VI retrace queue (VIWaitForRetrace)
+    constexpr uint32_t kFrameTickRet = 0x8001D738u;  // fn_8001D718 -> VIWaitForRetrace return address
+    if (off || ctx.r[3] != kRetraceQueue)
+        return;
+    const uint32_t vi_frame = Read32(ctx.r[1]);  // VIWaitForRetrace's frame -> its caller's return address
+    if (vi_frame < 0x80000000u || vi_frame >= 0x81800000u)
+        return;
+    const uint32_t caller = Read32(vi_frame + 4u);
+    bool fast = false;
+    if (caller == kFrameTickRet) {
+        fast = !g_drawn_since_tick;
+        g_drawn_since_tick = false;
+    }
+    static unsigned s_run = 0;  // consecutive early retraces, bounded
+    if (fast && s_run < 600u) {
+        ++s_run;
+        sh::RequestEarlyRetrace();
+    } else if (!fast) {
+        s_run = 0;
+    }
+}
+
 void hook_OSSleepThread(PPCContext& ctx, uint8_t*) {
+    FastUndrawnFrame(ctx);
     static bool trace = std::getenv("SH_TRACE_PC") != nullptr;
     static std::set<uint64_t> seen;
     if (trace && seen.insert((uint64_t)ctx.lr << 32 | ctx.r[3]).second) {

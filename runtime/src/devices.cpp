@@ -717,6 +717,12 @@ void DevicesInit() {
     DspInit();
 }
 
+void RequestEarlyRetrace() {
+    const uint64_t now = TimebaseNow();
+    if (g_next_retrace > now)
+        g_next_retrace = now;
+}
+
 void VideoRetraceTick() {
     ModsCheatsTick();
     dol_interrupts_assert_vi_retrace(&g_irq);

@@ -2,6 +2,7 @@
 //
 // Boots the recompiled main.dol against the game data exported from the user's own disc into
 // game/ (next to the executable), the way the console's IPL and apploader would.
+#include <chrono>
 #include <cstdlib>
 #include "runtime.h"
 
@@ -379,7 +380,12 @@ static int RunGameImpl() {
     // this thread (window/WebGPU owner) parses, renders and presents in parallel.
     // SH_GX_SINGLE_THREAD=1 keeps the old single-thread path.
     if (GetEnvironmentVariableA("SH_GX_SINGLE_THREAD", nullptr, 0) == 0) {
-        dol_aurora_set_present_callback([] { PerfPresent(); SettingsUpdateFrame(); });
+        dol_aurora_set_present_callback([] {
+            PerfPresent();
+            const auto t = std::chrono::steady_clock::now();
+            SettingsUpdateFrame();
+            PerfMenuMs(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count());
+        });
         StartProfiler("render");  // this thread renders from here on
         dol_aurora_run_threaded(
             [](void*) -> int {
