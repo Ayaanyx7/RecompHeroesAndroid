@@ -207,6 +207,19 @@ absl::flat_hash_map<uint32_t, TextureHandle> g_efbCopyTextures;
 wgpu::RenderPipeline create_pipeline(const PipelineConfig& config) {
   const gxc::PipelineKey& key = config.key;
   const std::string wgsl = gxc::generate_wgsl(key.shader);
+  // Debug: SH_PIPE_DUMP=1 keeps the WGSL of the pipeline being created in last_pipeline.wgsl, so
+  // the one a backend rejects (fatal WebGPU error, abort) is left on disk.
+  static const bool s_pipe_dump = std::getenv("SH_PIPE_DUMP") != nullptr;
+  if (s_pipe_dump) {
+    if (FILE* f = std::fopen("last_pipeline.wgsl", "wb")) {
+      std::fprintf(f, "// blend=%u sub=%u src=%u dst=%u color=%u alpha=%u cull=%u msaa=%u\n",
+                   unsigned(key.blend_enable), unsigned(key.blend_subtract), unsigned(key.src_factor),
+                   unsigned(key.dst_factor), unsigned(key.color_update), unsigned(key.alpha_update),
+                   unsigned(key.cull_mode), unsigned(config.msaaSamples));
+      std::fwrite(wgsl.data(), 1, wgsl.size(), f);
+      std::fclose(f);
+    }
+  }
   wgpu::ShaderSourceWGSL sourceDescriptor{};
   sourceDescriptor.code = wgsl.c_str();
   const wgpu::ShaderModuleDescriptor moduleDescriptor{
@@ -298,7 +311,7 @@ wgpu::RenderPipeline create_pipeline(const PipelineConfig& config) {
   // vertex FORMAT carries that attribute. A lit/emboss draw whose format omits
   // it reads the cached fallback from the uniform instead (I_CACHED_NORMAL), so
   // the shader does not declare the input and the layout must not provide it.
-  if ((key.shader.lit_valid != 0 || has_emboss) &&
+  if ((key.shader.lit_valid != 0 || has_emboss || gxc::shader_texgen_uses_row(key.shader, 1u)) &&
       key.shader.has_vertex_normal != 0) {
     attributes.push_back(wgpu::VertexAttribute{
         .format = wgpu::VertexFormat::Float32x3,
@@ -313,14 +326,14 @@ wgpu::RenderPipeline create_pipeline(const PipelineConfig& config) {
         .shaderLocation = 9,
     });
   }
-  if (has_emboss && key.shader.has_vertex_binormal != 0) {
+  if ((has_emboss || gxc::shader_texgen_uses_row(key.shader, 4u)) && key.shader.has_vertex_binormal != 0) {
     attributes.push_back(wgpu::VertexAttribute{
         .format = wgpu::VertexFormat::Float32x3,
         .offset = gxc::kVertexBinormalOffset,
         .shaderLocation = 10,
     });
   }
-  if (has_emboss && key.shader.has_vertex_tangent != 0) {
+  if ((has_emboss || gxc::shader_texgen_uses_row(key.shader, 3u)) && key.shader.has_vertex_tangent != 0) {
     attributes.push_back(wgpu::VertexAttribute{
         .format = wgpu::VertexFormat::Float32x3,
         .offset = gxc::kVertexTangentOffset,

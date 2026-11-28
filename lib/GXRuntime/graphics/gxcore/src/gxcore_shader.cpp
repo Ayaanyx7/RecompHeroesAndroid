@@ -612,6 +612,10 @@ void emit_lighting_chan(std::string& out, const ShaderKey& key,
 // though MatSource::Register decodes to 0 — there is no material to apply.
 } // namespace
 
+// Vertex inputs the generated VertexIn declares for texgen source rows: the pipeline's vertex
+// layout must provide exactly those (a declared input it lacks fails PSO creation on D3D12).
+bool shader_texgen_uses_row(const ShaderKey& key, std::uint8_t row) { return texgen_uses_row(key, row); }
+
 bool channel_lit_path(const ShaderKey& k, unsigned j) {
   if ((k.chan_captured_mask & (1u << j)) == 0u)
     return false;

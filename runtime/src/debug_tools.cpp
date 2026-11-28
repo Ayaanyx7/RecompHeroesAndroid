@@ -187,7 +187,8 @@ void HintCycler(PPCContext& ctx) {
 
 // Every frame (hook_GXCopyDisp). Boot: once the title/main menu runs, the stage and team picked at
 // start are set up like the game's own debug stage select does (fn_800C7E34) and the menu exits
-// into Action. In a stage: F5 = stage clear, F6/F7 = previous/next hint line, F8 = same line again.
+// into Action. F9 = pick another team / stage (any time). In a stage: F5 = stage clear, F6/F7 =
+// previous/next hint line, F8 = same line again.
 // SH_DBG_HINTS=all cycles through every hint line (HintCycler); SH_DBG_CLEAR_FRAMES=<n> clears the
 // stage n frames after it starts.
 void DebugToolsFrame(PPCContext& ctx) {
@@ -206,6 +207,21 @@ void DebugToolsFrame(PPCContext& ctx) {
             lastStage = cur;
             lastMode = mode;
         }
+    }
+    // F9: pick another team / stage at any time. In a stage, Action is sent to its exit mode (8);
+    // back in the menus the boot above runs again with the new choice.
+    if (KeyPressed(VK_F9)) {
+        int team = g_team, stage = g_stage;
+        if (DebugPicker(&team, &stage)) {
+            g_team = team;
+            g_stage = stage;
+            booted = false;
+            menuFrames = 0;
+            if (mode == 2u && state >= 2u)
+                Write32(kManager + 0x0Cu, 8u);
+            Log("dbg: F9 -> team %d stage %d (mode %u action %u)", g_team, g_stage, mode, state);
+        }
+        return;
     }
     if (!booted && g_stage > 0) {
         menuFrames = (mode == 0 || mode == 1 || mode == 4) ? menuFrames + 1 : 0;

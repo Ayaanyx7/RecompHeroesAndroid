@@ -131,6 +131,14 @@ void log_callback(AuroraLogLevel level, const char* module, const char* message,
     }
     std::fprintf(level >= LOG_ERROR ? stderr : stdout, "[aurora:%s:%s] %s\n",
                  level_name, module ? module : "core", message ? message : "");
+    if (level >= LOG_ERROR) {
+        // A GUI build has no stderr: keep renderer errors in a file next to the executable.
+        static FILE* err = std::fopen("renderer_errors.log", "a");
+        if (err != nullptr) {
+            std::fprintf(err, "[%s:%s] %s\n", level_name, module ? module : "core", message ? message : "");
+            std::fflush(err);
+        }
+    }
     if (level == LOG_FATAL)
         std::abort();
 }

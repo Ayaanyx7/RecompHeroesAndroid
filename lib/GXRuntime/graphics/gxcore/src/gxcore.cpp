@@ -1529,6 +1529,12 @@ DrawPlan GxCoreState::build_draw_plan(const ar::ConsumedDraw& draw,
             text_line = r.n >= 3u && r.lo < 0.3f && r.hi > -0.3f &&
                         r.hi - r.lo > 2.f * (ndc_max - ndc_min);
           }
+          // Glyphs from the game's text atlas (subtitles, hints, dialogue: C8 square 256/512, the
+          // sheet hd_font redraws) always keep the 4:3 layout. The row history above misses the
+          // first frames of a line (and every frame while it animates in), which split it apart.
+          if (draw.texture.format == 9u && draw.texture.width == draw.texture.height &&
+              (draw.texture.width == 512u || draw.texture.width == 256u))
+            text_line = true;
         }
         // Results screen (MISSION CLEAR): big translucent panels on both halves of the 4:3 area.
         // Anchoring its side elements to the window edges would pull each panel apart from its

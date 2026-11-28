@@ -58,9 +58,6 @@ LRESULT CALLBACK PickerProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_CLOSE:
             DestroyWindow(w);
             return 0;
-        case WM_DESTROY:
-            PostQuitMessage(0);
-            return 0;
     }
     return DefWindowProcW(w, msg, wp, lp);
 }
@@ -82,10 +79,14 @@ bool DebugPicker(int* team, int* stage) {
     wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
     wc.hIcon = LoadIconW(inst, MAKEINTRESOURCEW(1));
     wc.lpszClassName = L"debugHeroesPicker";
-    RegisterClassW(&wc);
+    static bool registered = false;
+    if (!registered)
+        registered = RegisterClassW(&wc) != 0;
 
     const int W = 520, H = 460;
-    HWND w = CreateWindowExW(0, wc.lpszClassName, L"debugHeroes - equipo y mapa",
+    // Topmost: F9 opens it over the running game. No WM_QUIT: the loop below ends with the window,
+    // so the game's own message loop on this thread is untouched.
+    HWND w = CreateWindowExW(WS_EX_TOPMOST, wc.lpszClassName, L"debugHeroes - equipo y mapa",
                              WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU, (GetSystemMetrics(SM_CXSCREEN) - W) / 2,
                              (GetSystemMetrics(SM_CYSCREEN) - H) / 2, W, H, nullptr, nullptr, inst, nullptr);
     PickerState st;
@@ -119,7 +120,7 @@ bool DebugPicker(int* team, int* stage) {
     SetFocus(st.stage);
 
     MSG m;
-    while (GetMessageW(&m, nullptr, 0, 0) > 0) {
+    while (IsWindow(w) && GetMessageW(&m, nullptr, 0, 0) > 0) {
         if (IsDialogMessageW(w, &m))
             continue;
         TranslateMessage(&m);

@@ -362,6 +362,10 @@ inline std::uint32_t texmap_popcount(std::uint32_t v) {
   return n;
 }
 
+// True when a Regular texgen reads source row `row` (1 normal, 3 tangent, 4 binormal); see
+// gxcore_shader.cpp. Pipelines use it to match the generated VertexIn.
+bool shader_texgen_uses_row(const ShaderKey& key, std::uint8_t row);
+
 // Bit t set => an enabled TEV stage samples texmap t. Non-TEV textured draws use
 // texmap 0. A result with <=1 bit is the single-texmap fast path.
 inline std::uint32_t used_texmap_mask(const ShaderKey& key) {

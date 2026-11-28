@@ -208,7 +208,12 @@ bool MovieLoaded() {
 // flat-plane HUD technique and would be pulled apart.
 void ApplyHudMode() {
     gxruntime::gxcore::g_stage_active = StageLoaded();
-    gxruntime::gxcore::g_hud_widescreen = g_settings.hud_wide && gxruntime::gxcore::g_stage_active;
+    // Goal sequence and results screen (ACTION 0x8029C310 mode 12, MODESWITCH mode 2 = Action):
+    // the whole layout stays 4:3, centred, so its panels never split towards the window edges.
+    const uint32_t ms = Read32(0x8042C180u);
+    const uint32_t action = Read32(0x8029C31Cu);
+    const bool results = ms != 0u && Read32(ms + 0x38u) == 2u && action >= 12u && action <= 0x11u;
+    gxruntime::gxcore::g_hud_widescreen = g_settings.hud_wide && gxruntime::gxcore::g_stage_active && !results;
 }
 
 void CallGuest(PPCContext& ctx, uint32_t address) { ppc_call_indirect(ctx, g_base, address); }
