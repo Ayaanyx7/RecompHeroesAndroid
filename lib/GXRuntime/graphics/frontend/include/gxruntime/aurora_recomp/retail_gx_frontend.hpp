@@ -49,6 +49,9 @@ public:
   explicit RetailGxFrontend(const DolGuestAddressResolver& resolver);
 
   void reset(const DolGuestAddressResolver* resolver = nullptr);
+  // After a parse error: drop the buffered (misaligned) FIFO bytes and the error, keep the
+  // GX register state, so parsing resumes at the next command boundary (frame start).
+  void discard_pending();
 
   bool set_vertex_layout(std::uint8_t vtx_fmt, std::uint32_t vertex_size);
   bool set_indexed_attr(std::uint8_t vtx_fmt, std::uint8_t attr,

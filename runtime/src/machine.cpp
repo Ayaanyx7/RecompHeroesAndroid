@@ -173,6 +173,7 @@ void RelLinked(uint32_t header, uint32_t bss) {
         });
         g_active_rels.push_back({header, text, m, count});
         Log("OSLink: %s (id %u) code at %08X, bss %08X", m->name, id, g_rel_sec[id][m->text_section], bss);
+        PerfRel("link", m->name);
         ApplyHudMode();
         return;
     }
@@ -184,6 +185,7 @@ void RelUnlinked(uint32_t header) {
         if (r.header == header && !r.stale) {
             r.stale = true;
             Log("OSUnlink: %s", r.module->name);
+            PerfRel("unlink", r.module->name);
         }
     ApplyHudMode();
 }

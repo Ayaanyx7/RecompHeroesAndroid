@@ -602,6 +602,25 @@ void aurora_backend_present_impl(void) {
 #if GXRUNTIME_HAS_AURORA_RECOMP
     if (gx_aurora::g_gx_core_enabled && !gx_aurora::g_shadow_frontend_failed)
         gx_aurora::g_core_sink.flush_frame();
+    if (gx_aurora::g_shadow_frontend_failed) {
+        // A rejected FIFO/display list used to stop all GX parsing for good (every later frame
+        // black, presents still running). Note why, drop the bad bytes and resume next frame.
+        static unsigned s_failures = 0;
+        if (++s_failures <= 50u) {
+            static FILE* err = std::fopen("renderer_errors.log", "a");
+            if (err != nullptr) {
+                const char* why = gx_aurora::g_shadow_frontend.last_error();
+                std::fprintf(err, "[gx-frontend] present %llu: rejected (%s, opcode 0x%02X offset %llu, sink %s); recovered\n",
+                             static_cast<unsigned long long>(gx_aurora::g_present_count), why != nullptr ? why : "metadata",
+                             static_cast<unsigned>(gx_aurora::g_shadow_frontend.last_error_opcode()),
+                             static_cast<unsigned long long>(gx_aurora::g_shadow_frontend.last_error_offset()),
+                             gx_aurora::g_core_sink.failure_reason() != nullptr ? gx_aurora::g_core_sink.failure_reason() : "ok");
+                std::fflush(err);
+            }
+        }
+        gx_aurora::g_shadow_frontend.discard_pending();
+        gx_aurora::g_shadow_frontend_failed = false;
+    }
     if (gx_aurora::g_gx_core_enabled) {
         static int s_cutscene_diag = -1;
         if (s_cutscene_diag < 0)

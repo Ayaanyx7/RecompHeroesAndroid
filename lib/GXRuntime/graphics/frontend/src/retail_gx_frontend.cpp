@@ -318,6 +318,14 @@ void RetailGxFrontend::reset(const DolGuestAddressResolver* resolver) {
   last_error_d_ = 0u;
 }
 
+void RetailGxFrontend::discard_pending() {
+  fifo_buffer_.clear();
+  last_error_ = nullptr;
+  last_error_offset_ = 0u;
+  last_error_opcode_ = 0u;
+  last_error_a_ = last_error_b_ = last_error_c_ = last_error_d_ = 0u;
+}
+
 bool RetailGxFrontend::set_vertex_layout(std::uint8_t vtx_fmt,
                                          std::uint32_t vertex_size) {
   return dol_gx_recomp_set_vertex_layout(&state_, vtx_fmt, vertex_size);

@@ -379,7 +379,7 @@ static int RunGameImpl() {
     // this thread (window/WebGPU owner) parses, renders and presents in parallel.
     // SH_GX_SINGLE_THREAD=1 keeps the old single-thread path.
     if (GetEnvironmentVariableA("SH_GX_SINGLE_THREAD", nullptr, 0) == 0) {
-        dol_aurora_set_present_callback([] { SettingsUpdateFrame(); });
+        dol_aurora_set_present_callback([] { PerfPresent(); SettingsUpdateFrame(); });
         StartProfiler("render");  // this thread renders from here on
         dol_aurora_run_threaded(
             [](void*) -> int {

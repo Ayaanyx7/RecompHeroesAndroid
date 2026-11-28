@@ -252,6 +252,7 @@ void hook_fn_80199E98(PPCContext& ctx, uint8_t* base) {
 // GXCopyDisp: everything drawn for this frame is in the EFB; show it before the copy/clear.
 uint32_t g_present_count = 0;
 void hook_GXCopyDisp(PPCContext& ctx, uint8_t* base) {
+    sh::PerfGameFrame();
     sh::SyncGameLanguage();
     sh::ApplyHudMode();  // every frame: the goal / results screen switches the HUD to plain 4:3
 #ifdef SH_DEBUG_TOOLS
@@ -284,7 +285,10 @@ void hook_GXCopyDisp(PPCContext& ctx, uint8_t* base) {
     if (dol_platform_available()) {
         dol_platform_present();
         if (!dol_aurora_gx_threaded())  // threaded: runs on the render thread at present
+        {
+            PerfPresent();
             SettingsUpdateFrame();
+        }
     }
 }
 

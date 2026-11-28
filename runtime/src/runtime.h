@@ -136,6 +136,9 @@ void DebugToolsFrame(PPCContext& ctx);
 // Returns false when the player closed it (do not start the game).
 bool DebugToolsStart();           // write current settings back to SonicHeroes.ini
 void SettingsUpdateFrame();    // once per presented frame
+void PerfGameFrame();          // perf.log: game thread frame (GXCopyDisp)
+void PerfPresent();            // perf.log: presented frame (render thread)
+void PerfRel(const char* what, const char* name);
 
 // ---- mods (mods.cpp) ----
 // Mod folders that load: not starting with '_' or '.', not turned off in the ini; name order.
