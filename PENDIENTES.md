@@ -98,3 +98,18 @@
 
 29. Fuente HD (Nunito, OFL) — PARCIAL. Opción F1 > Interfaz > Fuente HD (hd_font, por defecto No). Redibuja el atlas de textos 512x512 C8 (menús/diálogos/pistas) reconociendo cada letra contra Arial y pintándola con Nunito a 4x. Reconoce bien salvo C→Q. Falta: verificarlo visualmente en un diálogo/pista, arreglar C/Q, y los números del HUD (a_num_s, adv_num24) que van en hojas aparte.
    - Contorno artificial quitado (queda Nunito 200 ExtraLight). Diálogos/subtítulos: letras se pisaban; ahora cada letra se ajusta al ancho exacto de la original. Falta confirmar con captura.
+
+30. **Entorno debug (debugHeroes.exe)** — HECHO. Target CMake aparte (`debugHeroes`, opción `SH_DEBUG_TOOLS`, ON por
+    defecto); SonicHeroes.exe nunca lleva las herramientas y `tools/package.ps1` se niega si las detecta.
+    Doble clic → ventana equipo + mapa → arranca directo jugando (~14 s). Probado: Dark/Chaotix/Rose en Seaside Hill
+    y Grand Metropolis (cualquier equipo en cualquier mapa funciona). Teclas: F5 victoria, F6/F7/F8 línea de pista.
+    `--team N --stage N --lang N` salta la ventana. Env: SH_DBG_HINTS=all (todas las líneas de pista con voz),
+    SH_DBG_SHOTS=dir (capturas), SH_DBG_CLEAR_FRAMES, SH_DBG_LOG. Log propio: debugHeroes.log.
+    Mapa gris (stage00, id 1): imposible, su stage00D.rel se enlazó contra otro main.dol (saltos a direcciones
+    erróneas). Diálogos de pista a 16:9 (Seaside Hill, inglés, 131 líneas, 12 personajes): todos bien.
+31. **Enciclopedia RE** — HECHO. `docs/re/INDEX.md` (resumen curado) + `docs/re/funcs.txt` y `docs/re/rels/*.txt`
+    (generados con `tools/gen_encyclopedia.py` desde el decomp `../sonicheroes`).
+32. **Resultados: el modal de resultados sale unos frames separado** (16:9). Pendiente: reproducir con victoria
+    forzada (debugHeroes F5 / SH_DBG_CLEAR_FRAMES) y arreglar.
+33. **Menú de opciones PC: nada de modal gigante.** Debe ser nativo y funcionar como las opciones de Sonic Heroes:
+    los rombos se van, queda el rombo a la izquierda y las opciones a la derecha. Quitar las fotos (previews).

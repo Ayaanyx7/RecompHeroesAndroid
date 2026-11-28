@@ -1,0 +1,13 @@
+# movieD: 1663 funcs, 4 named
+@movieD/prolog.c 0-B4 +1fn
+ 4 _unresolved
+ 8 _epilog
+ 54 _prolog
+~ 2954-8EA8 40fn (movie_play_register..sfxset)
+@movieD/cri/sfxcnv.c 8EA8-E2F4 +55fn
+ 974C sfxcnv_MakeTable
+~ E2F4-EAC0 28fn (sfx..sfxahn)
+D 800 .rodata sfx_version
+D 834 .rodata sfx_err_worksize
+D 860 .rodata sfx_err_zhn
+D 880 .rodata sfx_err_ahn

@@ -1,0 +1,357 @@
+# stage40D: 2580 funcs, 155 named
+@rel/stage40_prolog.cpp 0-E0
+ 0 stage40Dummy
+ 4 _unresolved
+ 8 _epilog
+ 54 _prolog
+@rel/o_sample.cpp E0-750
+ E0 setSampleWord38
+ E8 setSampleWord30
+ F0 sampleHook0
+ F4 sampleHook1
+ F8 sampleHook2
+ FC sampleHook3
+ 100 sampleHook4
+ 104 TObjSample::Disp
+ 160 .Exec
+ 2B8 setFlagBits
+ 2C8 copyVec3
+ 2E4 markSampleForDeletion
+ 2F8 TObjSample::dtor
+ 378 .delete
+ 3AC .ctor
+ 440 .EditOnChange
+ 4D8 sampleReset
+ 4DC sampleUnload
+ 4E0 sampleLoad
+ 4E4 startObjSample
+ 534 TObjSample::new
+ 568 registerObjSample
+ 5FC setupObjClass
+ 6EC clearFlagBits
+ 6FC assignFlagWord
+ 704 initFlagWord
+ 738 zeroFlagWord
+ 744 sampleEditThunk
+ 74C drawSample
+@rel/o_sample2.cpp 750-9EC +1fn
+ 750 TObjSample2::Disp
+ 754 .Exec
+ 7EC .dtor
+ 86C .ctor
+ 91C startObjSample2
+ 96C registerObjSample2
+~ 9EC-1748 6fn (fn_16_9EC..fn_16_170C)
+@rel/stg40_spring_edit.cpp 1750-17E0
+ 1750 TObjSpring::EditOnChange
+~ 1874-64B0 14fn (fn_16_1874..fn_16_6460)
+@rel/stg40_dashpanel_edit.cpp 6F08-6F98
+ 6F08 TObjDashpanel::EditOnChange
+~ 70CC-AE4C 9fn (fn_16_70CC..fn_16_ADFC)
+@rel/stg40_dashring_edit.cpp BBF4-BC84
+ BBF4 TObjDashring::EditOnChange
+~ BE88-26438 63fn (fn_16_BE88..fn_16_263E8)
+@rel/ef_rain.cpp 264CC-26884
+ 264CC CreateRain
+ 2658C EfRain::Move
+ 26630 .ctor
+ 266AC ReleaseTextureRain
+ 26738 LoadTextureRain
+ 26804 __sinit_ef_rain_cpp
+ 26820 EfRain::dtor
+~ 273B0-2DCA4 12fn (fn_16_273B0..fn_16_2DC54)
+@rel/ef_sparkle.cpp 2DD2C-2E9F0
+ 2DD2C ReleaseTextureEfSparkle
+ 2DE74 LoadTextureEfSparkle
+ 2E03C CreateSparkleR
+ 2E208 CreateSparkle
+ 2E3C4 CreateSparkle
+ 2E610 EfSparkle::Move
+ 2E7D0 CalcInt
+ 2E80C EfSparkle::ctor
+ 2E970 __sinit_ef_sparkle_cpp
+ 2E98C EfSparkle::dtor
+~ 2F1FC-31088 5fn (fn_16_2F1FC..fn_16_31038)
+@rel/o_system1.cpp 31228-31460
+ 31228 TObjSystem1::Disp
+ 3122C .Exec
+ 31280 .dtor
+ 31300 .ctor
+ 31378 continueSystem1
+ 3137C endObjSystem1
+ 31380 initObjSystem1
+ 31384 startObjSystem1
+ 313D4 registerObjSystem1
+@rel/o_system2.cpp 31460-316C0
+ 31460 TObjSystem2::Disp
+ 31464 .Exec
+ 314B8 .dtor
+ 31538 .ctor
+ 315B0 continueSystem2
+ 315B4 endObjSystem2
+ 315B8 initObjSystem2
+ 315E4 startObjSystem2
+ 31634 registerObjSystem2
+@rel/o_system3.cpp 316C0-31920
+ 316C0 TObjSystem3::Disp
+ 316C4 .Exec
+ 31718 .dtor
+ 31798 .ctor
+ 31810 continueSystem3
+ 31814 endObjSystem3
+ 31818 initObjSystem3
+ 31844 startObjSystem3
+ 31894 registerObjSystem3
+@rel/o_system4.cpp 31920-31B58
+ 31920 TObjSystem4::Disp
+ 31924 .Exec
+ 31978 .dtor
+ 319F8 .ctor
+ 31A70 continueSystem4
+ 31A74 endObjSystem4
+ 31A78 initObjSystem4
+ 31A7C startObjSystem4
+ 31ACC registerObjSystem4
+~ 32F10-3D82C 13fn (fn_16_32F10..fn_16_3D790)
+@rel/bobsleigh_set_player_position.cpp 3D944-3DB1C
+ 3D944 bobsleighSetPlayerPosition
+~ 3F3D4-525E4 82fn (fn_16_3F3D4..fn_16_52528)
+@rel/e_end_spboss.cpp 58E44-591C0
+ 58E44 TEnemyEndSPBoss::Exec
+ 58F4C .EditOnChange
+ 58FDC .dtor
+ 5905C .ctor
+ 590E4 .Create
+ 59134 __sinit_e_end_spboss_cpp
+ 591B8 TEnemyEndSPBossEditThunk
+@rel/e_appear_spboss.cpp 6B750-6BAF4 +1fn
+ 6B750 TEnemyAppearSPBoss::Exec
+ 6B858 .EditOnChange
+ 6B8FC .dtor
+ 6B988 .ctor
+ 6BA18 .Create
+ 6BA68 __sinit_e_appear_spboss_cpp
+@rel/e_appear_spboss_pos.cpp 6BAF4-6BFB4
+ 6BAF4 TEnemyAppearSPBossPos::Exec
+ 6BD48 .EditOnChange
+ 6BD60 .dtor
+ 6BDD4 .ctor
+ 6BE64 .Finalize
+ 6BE8C .Initialize
+ 6BECC .Create
+ 6BF1C __sinit_e_appear_spboss_pos_cpp
+ 6BFAC TEnemyAppearSPBossPosEditThunk
+@rel/TEnemyAppearChaosEmerald.cpp 6BFB4-6C380 +1fn
+ 6BFB4 TEnemyAppearChaosEmerald::Exec
+ 6C0B8 .EditOnChange
+ 6C150 .dtor
+ 6C1DC .ctor
+ 6C2A4 .Create
+ 6C2F4 __sinit_TEnemyAppearChaosEmerald_cpp
+@rel/enemy_shot_move.cpp 7A424-7A45C
+ 7A424 ENEMY_SHOT::Disp
+ 7A428 .Move
+@rel/TEndSkyBob.cpp 7E830-7EDF4 +1fn
+ 7E830 TEndSkyBob::EditOnChange
+ 7E8C0 .Exec
+ 7EB80 .dtor
+ 7EC00 .ctor
+ 7ECA4 .Create
+ 7ECF4 .Finalize
+ 7ED1C .Initialize
+ 7ED5C __sinit_TEndSkyBob_cpp
+~ 7EDF4-7FA6C 17fn (put_particle)
+@rel/sp_dashpanel.cpp 7FA6C-805FC +5fn
+ 7FA6C SPSTAGEOBJ::TObjDashpanel::ImmAftSetRaster
+ 7FA94 .GetDirection
+ 7FB98 .DashpanelPlayer
+ 7FE10 .TDisp
+ 7FE14 .Exec
+ 7FF68 .SetPosition
+ 801A4 .dtor
+ 8025C .ctor
+ 803DC .EditOnChange
+~ 805FC-82088 32fn (sp_dashring..particle_test)
+@rel/TEndSPStage.cpp 82088-82624 +1fn
+ 82088 TEndSPStage::EditOnChange
+ 82118 .SetGoalRingParam
+ 821AC .Exec
+ 823BC .dtor
+ 8243C .ctor
+ 82500 .Create
+ 82550 .Finalize
+ 82570 .Initialize
+ 82590 __sinit_TEndSPStage_cpp
+~ 82624-8E198 230fn (spboss_throw_object..tenkyu_goalring)
+@rel/event_script_update_endian.cpp 91C00-91CB4
+ 91C00 UpdateEndianandOthers
+@rel/event_script_address.cpp 91D4C-91DA8
+ 91D4C GetScriptAddress
+D 0 .bss ObjSampleParam
+D 10 .data stage40ModuleTable
+D 18 .data SampleFieldRadius
+D 1F .data SampleFieldSpeed
+D 30 .data SampleFieldNames
+D 30 .bss ObjSample2Param
+D 38 .data TObjSampleClassName
+D 44 .data CL_TObjSample
+D 48 .rodata springMinimumPower
+D 48 .data SampleDisplayScaleX
+D 4C .rodata springMaximumPower
+D 4C .data SampleDisplayScaleY
+D 50 .data vt TObjSample
+D 8C .data TObjSampleDisplayName
+D 9A .data TObjSampleFieldTypes
+D A0 .data TObjSample2ClassName
+D AC .data CL_TObjSample2
+D B0 .data vt TObjSample2
+D E8 .data TObjSample2DisplayName
+D F8 .data stage40SlotB
+D 160 .rodata plainDashpanelMinimumPower
+D 164 .rodata plainDashpanelMaximumPower
+D 280 .rodata dashringMinimumPower
+D 284 .rodata dashringMaximumPower
+D 7C8 .rodata efRainZero
+D 7CC .rodata efRainOne
+D 7D0 .rodata efRainConversionConstants
+D 808 .bss pRainTex
+D 80C .bss RainTexDictionary
+D 810 .bss pEfRain
+D A0C .rodata efSparkleRodataPadding
+D AD8 .bss ObjSystem1Param
+D B08 .bss ObjSystem2Param
+D B38 .bss ObjSystem3Param
+D B68 .bss ObjSystem4Param
+D B98 .rodata bobsleighOne
+D BA0 .rodata bobsleighZero
+D 10D8 .data stage40SlotA
+D 1190 .rodata TEnemyEndSPBossHundred
+D 1194 .rodata TEnemyEndSPBossZero
+D 1728 .rodata TEnemyAppearSPBossTen
+D 172C .rodata TEnemyAppearSPBossZero
+D 1730 .rodata TEnemyAppearSPBossPosZero
+D 1734 .rodata TEnemyAppearSPBossPosHalf
+D 173C .rodata TEnemyAppearChaosEmeraldZero
+D 1740 .rodata TEnemyAppearChaosEmeraldConstant
+D 1744 .rodata TEnemyAppearChaosEmeraldConstantTail
+D 1C58 .rodata TEndSkyBobZero
+D 1C5C .rodata TEndSkyBobHundred
+D 1C60 .rodata TEndSkyBobConstants
+D 1C70 .rodata dashpanelZero
+D 1C74 .rodata dashpanelOne
+D 1C78 .rodata dashpanelExtent
+D 1C7C .rodata dashpanelNegativeExtent
+D 1C80 .rodata dashpanelRemoveRange
+D 1C84 .rodata dashpanelAnimationSpeed
+D 1C88 .rodata dashpanelDefaultPower
+D 1C8C .rodata dashpanelAngleScale
+D 1C90 .rodata dashpanelConversionBias
+D 1C94 .rodata dashpanelNegativeZero
+D 1C98 .rodata dashpanelAngleUnits
+D 1C9C .rodata dashpanelMinimumPower
+D 1CA0 .rodata dashpanelMaximumPower
+D 1D08 .rodata TEndSPStageZero
+D 1D0C .rodata TEndSPStageConstants
+D 31F0 .data rainTextureName
+D 31FC .data texDir
+D 3204 .data poi_Rain
+D 3264 .data rainInfo
+D 327C .data RainTexlist
+D 3284 .data vt EfRain
+D 32A4 .data rainTextureFilename
+D 3D00 .data vt EfSparkle
+D 3FB0 .data TObjSystem1ClassName
+D 3FBC .data CL_TObjSystem1
+D 3FC0 .data vt TObjSystem1
+D 3FF8 .data TObjSystem1DisplayName
+D 4008 .data TObjSystem2ClassName
+D 4014 .data CL_TObjSystem2
+D 4018 .data vt TObjSystem2
+D 4050 .data TObjSystem2DisplayName
+D 4060 .data TObjSystem3ClassName
+D 406C .data CL_TObjSystem3
+D 4070 .data vt TObjSystem3
+D 40A8 .data TObjSystem3DisplayName
+D 40B8 .data TObjSystem4ClassName
+D 40C4 .data CL_TObjSystem4
+D 40C8 .data vt TObjSystem4
+D 4100 .data TObjSystem4DisplayName
+D 4CFC .data bobsleighSeatDistance
+D 4D08 .data bobsleighSeatPitch
+D 5B18 .bss ObjS40EndSPBoss
+D 5D38 .bss ObjS40EnemyAppearSPBoss
+D 5D68 .bss ObjS40EnemyAppearSPBossPos
+D 5D94 .bss TEnemyAppearSPBossPosInterpolator
+D 5E00 .bss ObjS40EnemyAppearChaosEmerald
+D 6338 .bss ObjS40EndSkyBob
+D 6364 .bss TEndSkyBobPath
+D 6540 .bss ObjS40EndSPStage
+D 67C0 .bss EventScript::scriptData
+D 9630 .data TEnemyEndSPBossClassName
+D 9640 .data TEnemyEndSPBossClassNamePtr
+D 9644 .data TEnemyEndSPBossVtable
+D 9680 .data ObjS40EndSPBossName
+D 968B .data TEnemyEndSPBossFieldTypes
+D 968C .data TEnemyEndSPBossFieldTypesTail
+D 428D8 .data TEnemyAppearSPBossClassName
+D 428EC .data TEnemyAppearSPBossClassNamePtr
+D 428F0 .data vt TEnemyAppearSPBoss
+D 4292C .data ObjS40EnemyAppearSPBossName
+D 4293A .data TEnemyAppearSPBossFieldTypes
+D 42940 .data TEnemyAppearSPBossPosClassName
+D 42958 .data TEnemyAppearSPBossPosClassNamePtr
+D 4295C .data TEnemyAppearSPBossPosScaleX
+D 42964 .data TEnemyAppearSPBossPosScaleY
+D 4296C .data TEnemyAppearSPBossPosScaleZ
+D 42974 .data TEnemyAppearSPBossPosDoNotEdit
+D 42980 .data TEnemyAppearSPBossPosFieldNames
+D 42990 .data TEnemyAppearSPBossPosResourceParams
+D 429C0 .data TEnemyAppearSPBossPosVtable
+D 429FC .data ObjS40EnemyAppearSPBossPosName
+D 42A0E .data TEnemyAppearSPBossPosFieldTypes
+D 42A18 .data TEnemyAppearChaosEmeraldClassName
+D 42A34 .data TEnemyAppearChaosEmeraldClassNamePtr
+D 42A38 .data TEnemyAppearChaosEmeraldScaleXName
+D 42A40 .data TEnemyAppearChaosEmeraldScaleYName
+D 42A48 .data TEnemyAppearChaosEmeraldScaleZName
+D 42A50 .data TEnemyAppearChaosEmeraldAppearPosName
+D 42A5C .data TEnemyAppearChaosEmeraldFieldNames
+D 42A6C .data vt TEnemyAppearChaosEmerald
+D 42AA8 .data ObjS40EnemyAppearChaosEmeraldName
+D 43FF0 .data TEndSkyBobClassName
+D 43FFC .data TEndSkyBobClassNamePtr
+D 44000 .data ScaleX
+D 44008 .data ScaleY
+D 44010 .data ScaleZ
+D 44018 .data DoNotEdit
+D 44024 .data TEndSkyBobFields
+D 44034 .data TEndSkyBobCollision
+D 44064 .data vt TEndSkyBob
+D 440A0 .data ObjS40EndSkyBobName
+D 440AB .data TEndSkyBobFieldTypes
+D 440AC .data TEndSkyBobFieldTypesTail
+D 44164 .data putParticleDisplayName
+D 44171 .data putParticleFieldTypes
+D 441BC .data dashpanelUVNames
+D 44214 .data dashpanelFieldNames
+D 44238 .data spDashpanelFieldNames
+D 44240 .data spDashpanelClassName
+D 44254 .data vt SPSTAGEOBJ::TObjDashpanel
+D 44398 .data spDashringPowerField
+D 443A9 .data spDashringTimerField
+D 443BC .data spDashringFieldNames
+D 443C4 .data spDashringClassName
+D 44418 .data spDashringDisplayName
+D 4442B .data spDashringFieldTypes
+D 445AC .data particleDisplay
+D 445D0 .data TEndSPStageClassName
+D 445DC .data TEndSPStageClassNamePtr
+D 445E0 .data sColInfo
+D 44610 .data vt TEndSPStage
+D 4464C .data ObjS40EndSPStageName
+D 44658 .data TEndSPStageFieldTypes
+D 44660 .data throwClassName
+D 446E8 .data skyPathClassName
+D 44704 .data skyPathModel
+D 44750 .data skySearchClassName
+D 4490C .data spEffDashClassName

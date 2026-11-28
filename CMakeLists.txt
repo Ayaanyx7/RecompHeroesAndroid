@@ -52,7 +52,7 @@ if(SH_PPC_DIR AND EXISTS "${SH_PPC_DIR}/ppc_config.h")
 
 endif()
 if(SH_PPC_DIR AND EXISTS "${SH_PPC_DIR}/ppc_config.h" AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/runtime/src/main.cpp")
-    add_executable(SonicHeroes WIN32
+    set(SH_RUNTIME_SOURCES
         runtime/src/main.cpp
         runtime/src/memory.cpp
         runtime/src/machine.cpp
@@ -73,16 +73,27 @@ if(SH_PPC_DIR AND EXISTS "${SH_PPC_DIR}/ppc_config.h" AND EXISTS "${CMAKE_CURREN
         runtime/src/custom_assets.cpp
         runtime/src/profiler.cpp
         runtime/res/app.rc)
-    target_include_directories(SonicHeroes PRIVATE runtime/include runtime/src)
-    target_link_libraries(SonicHeroes PRIVATE sh_ppc sh_disc GXRuntime::runtime GXRuntime::aurora winmm comctl32 comdlg32 gdiplus bcrypt dwmapi dbghelp)
-    if(MSVC)
-        target_compile_options(SonicHeroes PRIVATE /arch:AVX2 /Z7)
-        target_link_options(SonicHeroes PRIVATE /STACK:16777216 /DEBUG)
+    function(sh_game_exe name)
+        add_executable(${name} WIN32 ${SH_RUNTIME_SOURCES} ${ARGN})
+        target_include_directories(${name} PRIVATE runtime/include runtime/src)
+        target_link_libraries(${name} PRIVATE sh_ppc sh_disc GXRuntime::runtime GXRuntime::aurora winmm comctl32 comdlg32 gdiplus bcrypt dwmapi dbghelp)
+        if(MSVC)
+            target_compile_options(${name} PRIVATE /arch:AVX2 /Z7)
+            target_link_options(${name} PRIVATE /STACK:16777216 /DEBUG)
+        endif()
+        # WebGPU runtime (Dawn) and the D3D12 shader compiler ship next to the executable.
+        file(GLOB SH_DAWN_DLLS "${CMAKE_BINARY_DIR}/_deps/dawn_prebuilt-src/bin/*.dll")
+        foreach(dll ${SH_DAWN_DLLS})
+            add_custom_command(TARGET ${name} POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different "${dll}" "$<TARGET_FILE_DIR:${name}>")
+        endforeach()
+    endfunction()
+    sh_game_exe(SonicHeroes)
+    # debugHeroes.exe: the same game plus the testing tools (stage / team picker, dialogue and victory
+    # triggers). A separate target, so SonicHeroes.exe never contains them; never packaged.
+    option(SH_DEBUG_TOOLS "Also build debugHeroes.exe (testing tools)" ON)
+    if(SH_DEBUG_TOOLS)
+        sh_game_exe(debugHeroes runtime/src/debug_tools.cpp)
+        target_compile_definitions(debugHeroes PRIVATE SH_DEBUG_TOOLS=1)
     endif()
-    # WebGPU runtime (Dawn) and the D3D12 shader compiler ship next to the executable.
-    file(GLOB SH_DAWN_DLLS "${CMAKE_BINARY_DIR}/_deps/dawn_prebuilt-src/bin/*.dll")
-    foreach(dll ${SH_DAWN_DLLS})
-        add_custom_command(TARGET SonicHeroes POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different "${dll}" "$<TARGET_FILE_DIR:SonicHeroes>")
-    endforeach()
 endif()

@@ -379,3 +379,14 @@ Ayudas de prueba: `SH_FULL_BLAST=1` mantiene llena la barra de Team Blast (float
   - `tools\drive-test.ps1 -Timeline "13:ENTER;15:ENTER;19:J;...;170:shot" [-TracePc]` pulsa teclas y hace capturas.
   - Con `-TracePc`, el log incluye cada segundo el PC, los fps, los draws, el porcentaje ocioso y la pila de los hilos del SO.
   - Variables de entorno: `SH_AX_LOG`, `SH_UNTEXTURED`, `SH_GFX_LOG`.
+
+### Entorno de pruebas (debugHeroes.exe)
+- Se compila junto a SonicHeroes.exe (`cmake --build build/main --target SonicHeroes debugHeroes`); copiar
+  `debugHeroes.exe` a `dist\SonicHeroes`. Nunca se empaqueta: `package.ps1` borra los .exe viejos, copia solo
+  SonicHeroes.exe y falla si este contiene las herramientas.
+- Arranque: ventana equipo + mapa (recuerda la última elección en `debugHeroes.ini`), o `--team 0-3 --stage N`
+  (`--lang 0-4` opcional). Monta el arranque como el selector de fases de depuración del juego (fn_800C7E34):
+  InitStageAndTeamInfo, SetStageConnect, SetTeam, SetPlayMode y sale del menú (EasySelect+4 = 5).
+- En fase: F5 victoria (ACTION::SetGoalAction 0x80019898), F6/F7/F8 líneas de pista (fn_8011137C).
+  `SH_DBG_HINTS=all` + `SH_DBG_SHOTS=<dir>` recorre toda la tabla de pistas de la fase con capturas.
+- Datos de ingeniería inversa: `docs/re/INDEX.md`.

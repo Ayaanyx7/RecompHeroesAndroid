@@ -271,7 +271,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) { return RunGame(); }
 
 static int RunGameImpl() {
     const auto exe_dir = ExeDir();
+#ifdef SH_DEBUG_TOOLS
+    g_log = _wfopen((exe_dir / "debugHeroes.log").c_str(), L"w");  // own log: can run beside the game
+#else
     g_log = _wfopen((exe_dir / "SonicHeroes.log").c_str(), L"w");
+#endif
     SetUnhandledExceptionFilter(CrashFilter);
     std::signal(SIGABRT, OnAbort);
     std::set_terminate(OnTerminate);
@@ -289,6 +293,11 @@ static int RunGameImpl() {
         for (int i = 1; argv && i < argc; i++) {
             if (_wcsicmp(argv[i], L"--launcher") == 0)
                 show_launcher = true;
+            else if (argv[i][0] == L'-' && argv[i][1] == L'-') {
+                // other --flags take a value (debugHeroes: --team N / --stage N)
+                if (i + 1 < argc && argv[i + 1][0] != L'-')
+                    i++;
+            }
             else
                 game = std::filesystem::path(argv[i]);
         }
@@ -300,6 +309,10 @@ static int RunGameImpl() {
         if (!RunInstaller(game) && !std::filesystem::exists(game / "sys" / "main.dol"))
             return 0;
     }
+#ifdef SH_DEBUG_TOOLS
+    if (!DebugToolsStart())  // debugHeroes.exe: team / stage picker
+        return 0;
+#endif
 
     std::vector<uint8_t> dol;
     if (!ReadFileBytes(game / "sys" / "main.dol", &dol))

@@ -1,0 +1,10 @@
+# autosaveD: 89 funcs, 4 named
+~ 0-1EF0 24fn (line_count..task_callback_setters)
+@autosaveD/prolog.c 1EF0-1FB4
+ 1EF0 _unresolved
+ 1EF4 _epilog
+ 1F40 _prolog
+~ 1FB4-346C 20fn (task_object..adv_draw)
+@autosaveD/adv_window.cpp 346C-4070 +10fn
+ 346C ADV_WINDOW::Disp
+~ 4070-47F0 14fn (adv_window_null_virtual..adv_menu)

@@ -1,0 +1,4517 @@
+# stage09D: 2632 funcs, 1673 named
+@rel/prolog.c 0-D8
+ 0 stageDummy
+ 4 _unresolved
+ 8 _epilog
+ 54 _prolog
+@rel/sample1_object.cpp D8-3E0
+ D8 sample1Disp
+ DC sample1Exec
+ 24C sample1Dtor
+ 2D8 sample1Ctor
+ 364 sample1Clamp
+ 3D4 sample1Stub1
+ 3D8 sample1Stub2
+ 3DC sample1Stub3
+@rel/sample1_create.cpp 3E0-494
+ 3E0 sample1Create
+@rel/sample1_register.cpp 494-548
+ 494 sample1Register
+@rel/obj_base_stubs.cpp 550-564
+ 550 TObject::TDisp
+ 554 .PDisp
+ 558 .ImmAftSetRaster
+ 55C .Debug
+ 560 .Render
+@rel/sample2_object.cpp 564-740
+ 564 sample2Disp
+ 568 sample2Exec
+ 618 sample2Dtor
+ 6A4 sample2Ctor
+@rel/sample2_create.cpp 740-804
+ 740 sample2Create
+@rel/sample2_register.cpp 804-88C
+ 804 sample2Register
+@rel/o_spring.cpp 88C-18A4 +1fn
+ 88C springLaunch
+ BC4 SpringClass::TDisp
+ BC8 .Disp
+ C70 .Exec
+ 1270 springTransform
+ 1430 SpringClass::Destroy
+ 1500 springCtor
+ 16CC SpringClass::EditOnChange
+ 1734 springUnload
+ 1754 springLoad
+ 17AC springCreate
+ 17F4 springRegister
+@rel/tri_spring_disp.cpp 1FCC-2100
+ 1FCC TObjTriSpring::Disp
+@rel/tri_spring_exec.cpp 2100-23FC
+ 2100 triSpringExec
+@rel/tri_spring_dtor.cpp 282C-2920
+ 282C triSpringDtor
+@rel/tri_spring_ctor.cpp 2920-2BA8
+ 2920 TObjTriSpring::ctor
+@rel/tri_spring_edit.cpp 2BA8-2C9C
+ 2BA8 TObjTriSpring::EditOnChange
+@rel/tri_spring_reset.cpp 2C9C-2CD0
+ 2C9C triSpringReset
+@rel/tri_spring_unload.cpp 2CD0-2D20
+ 2CD0 triSpringUnload
+@rel/tri_spring_load.cpp 2D20-2ED4
+ 2D20 triSpringLoad
+@rel/tri_spring_assets.cpp 2ED4-2FC8
+ 2ED4 triSpringCreate
+ 2F1C triSpringRegister
+@rel/obj_group_query.cpp 2FD0-3170
+ 2FD0 objGroupAllSet
+ 3064 objGroupAllActive
+ 30F8 objGroupNoneActive
+@rel/obj_set_mode.cpp 3170-321C
+ 3170 objSetMode
+@rel/switch_update.cpp 321C-3940
+ 321C switchUpdate
+@rel/switch_direction.cpp 3940-3A44
+ 3940 switchDirection
+ 3A40 switchNoop
+@rel/switch_nearby.cpp 42B8-4398
+ 42B8 switchActivateNearby
+@rel/obj_reset_draw.cpp 4398-43D8
+ 4398 objResetDraw
+@rel/switch_transform.cpp 43D8-4580
+ 43D8 switchTransform
+@rel/switch_dtor.cpp 4580-4650
+ 4580 switchDtor
+@rel/switch_ctor.cpp 4650-4AC4
+ 4650 switchCtor
+@rel/switch_guard.cpp 4AC4-4B44
+ 4AC4 switchGuard
+@rel/switch_object.cpp 4B44-4C4C
+ 4B44 switchClamp
+ 4C18 switchReset
+@rel/switch_unload.cpp 4C4C-4C90
+ 4C4C switchUnload
+@rel/switch_load.cpp 4C90-4E50
+ 4C90 switchLoad
+@rel/switch_assets.cpp 4E50-4F48
+ 4E50 switchCreate
+ 4E98 switchRegister
+@rel/switch_hooks.cpp 4F50-4F54
+ 4F50 switchRegisterNoop
+@rel/obj_transform.cpp 5984-5A34
+ 5984 objPushScale
+ 59D4 objPullPlacement
+@rel/set_collision_dtor.cpp 5A34-5AFC
+ 5A34 setCollisionDtor
+@rel/set_collision_object.cpp 5F4C-616C
+ 5F4C setCollisionClamp
+ 6074 setCollisionUnload
+ 6078 setCollisionLoad
+ 607C setCollisionCreate
+ 60C4 setCollisionRegister
+@rel/set_collision_hooks.cpp 6174-6178
+ 6174 setCollisionRegisterNoop
+@rel/ironball_clone.cpp 6D2C-6E78
+ 6D2C ironballCloneClump
+@rel/ironball_dtor.cpp 6E78-6FDC
+ 6E78 objReleaseModels
+ 6EFC ironballDtor
+@rel/ironball_ctor.cpp 6FDC-7244
+ 6FDC TObjIronball::ctor
+@rel/ironball_edit.cpp 7244-7314
+ 7244 TObjIronball::EditOnChange
+@rel/ironball_hooks.cpp 7314-7430
+ 7314 ironballUnload
+ 7334 ironballLoad
+@rel/ironball_create.cpp 7430-76C0
+ 7430 ironballCreate
+@rel/ironball_register.cpp 76C0-7768
+ 76C0 ironballRegister
+@rel/obj_box_trigger.cpp 7770-7AF0
+ 7770 objBoxTrigger
+@rel/obj_apply_transform.cpp 7E20-7EB0
+ 7E20 objApplyTransform
+@rel/dashpanel_dtor.cpp 7EB0-7F84
+ 7EB0 dashpanelDtor
+@rel/dashpanel_object.cpp 81C0-8314
+ 81C0 dashpanelClamp
+ 8228 dashpanelUnload
+ 8254 dashpanelLoad
+@rel/dashpanel_assets.cpp 8578-8620
+ 8578 dashpanelRegister
+@rel/dashpanel_hooks.cpp 8628-862C
+ 8628 dashpanelRegisterNoop
+@rel/scroll_ring_dtor.cpp 8914-8A24
+ 8914 scrollRingDtor
+@rel/scroll_ring_edit.cpp 8BD0-8D68
+ 8BD0 scrollRingEditOnChange
+@rel/scroll_ring_create.cpp 8D68-8DB0
+ 8D68 scrollRingCreate
+@rel/scroll_ring_step.cpp 8DB0-8E28
+ 8DB0 scrollRingStep
+@rel/scroll_ring_touch.cpp 8E28-8F98
+ 8E28 scrollRingTouch
+@rel/scroll_ring_disp.cpp 8F98-8FF0
+ 8F98 scrollRingPDisp
+ 8FC4 scrollRingTDisp
+@rel/scroll_ring_field_dtor.cpp 9BCC-9C3C
+ 9BCC scrollRingFieldDtor
+@rel/scroll_ring_field_init.cpp 9C3C-9DF0
+ 9C3C scrollRingFieldInit
+@rel/scroll_ring_field_ctor.cpp 9DF0-9F1C
+ 9DF0 scrollRingFieldCtor
+ 9E6C scrollRingFieldCtorInit
+@rel/scattered_ring_exec.cpp 9F1C-A02C
+ 9F1C scatteredRingExec
+@rel/scattered_ring_dtor.cpp A02C-A100
+ A02C scatteredRingDtor
+@rel/scattered_ring_ctor.cpp A100-A2FC
+ A100 TObjScatteredRing::ctor
+@rel/scattered_ring_scatter.cpp A2FC-A504
+ A2FC ObjRingScatteringNonSE
+@rel/scattered_ring_scatter_se.cpp A504-A730
+ A504 ObjRingScattering
+@rel/ring_object_tdisp.cpp A730-A7A8
+ A730 ringObjectTDisp
+@rel/ring_object_disp.cpp A7A8-A9FC
+ A7A8 ringObjectDisp
+@rel/ring_object_storage.cpp AF14-AF20
+ AF14 ringObjectGetStragePointer
+@rel/ring_object_dtor.cpp AF20-B008
+ AF20 ringObjectDtor
+@rel/ring_tdisp.cpp B334-B5D4
+ B334 ringTDisp
+@rel/ring_disp.cpp B5D4-B840
+ B5D4 ringDisp
+@rel/ring_exec.cpp B840-B92C
+ B840 ringExec
+@rel/ring_cdtor.cpp B92C-BA30
+ B92C ringDtor
+ B9C8 ringCtor
+@rel/ring_object_edit.cpp BA30-BB48
+ BA30 ringObjectEditOnChange
+@rel/ring_object_reset.cpp BB48-BB7C
+ BB48 ringObjectReset
+@rel/ring_object_hooks.cpp BB7C-BC38
+ BB7C ringObjectUnload
+ BBC8 ringObjectLoad
+@rel/ring_object_create.cpp BC38-BD28
+ BC38 ringObjectCreate
+@rel/ring_register.cpp BD38-BE94
+ BD38 ringObjectRegister
+@rel/jump_panel_player.cpp BEA4-C240
+ BEA4 TObjJumppanel::JumppanelPlayer
+@rel/jump_panel_set_position.cpp C5F4-C6CC
+ C5F4 jumpPanelSetPosition
+@rel/jump_panel_dtor.cpp C6CC-C7AC
+ C6CC jumpPanelDtor
+@rel/jump_panel_colli.cpp C7AC-C7F4
+ C7AC jumpPanelSetCollisionParameter
+@rel/jump_panel_edit.cpp CB64-CC04
+ CB64 jumpPanelEditOnChange
+@rel/jump_panel_hooks.cpp CC04-CCD8
+ CC04 jumpPanelUnload
+ CC18 jumpPanelLoad
+@rel/jump_panel_create.cpp CCD8-CFB4
+ CCD8 jumpPanelCreate
+@rel/jump_panel_register.cpp CFB4-D05C
+ CFB4 jumpPanelRegister
+@rel/dash_ring_dtor.cpp DC58-DD5C
+ DC58 dashRingDtor
+@rel/dash_ring_edit.cpp E110-E178
+ E110 dashRingEditOnChange
+@rel/dash_ring_hooks.cpp E178-E32C
+ E178 dashRingUnload
+ E18C dashRingLoad
+@rel/dash_ring_assets.cpp E32C-E41C
+ E32C dashRingCreate
+ E374 dashRingRegister
+@rel/checkpoint_star_check.cpp E424-E73C
+ E424 checkpointStarCheckPass
+@rel/checkpoint_star_disp.cpp E73C-E93C
+ E73C checkpointStarDisp
+@rel/checkpoint_star_disp_opaque.cpp E93C-E9E0
+ E93C checkpointStarDispOpaque
+@rel/checkpoint_star_exec.cpp E9E0-EA00
+ E9E0 checkpointStarExec
+@rel/checkpoint_star_move.cpp ECC0-F0C4
+ ECC0 checkpointStarMove
+@rel/checkpoint_star.cpp F0C4-F224
+ F0C4 checkpointStarDtor
+ F148 checkpointStarDone
+ F154 checkpointStarInit
+@rel/checkpoint_star_ctor.cpp F224-F290
+ F224 checkpointStarCtor
+@rel/checkpoint_disp.cpp FA40-FC74
+ FA40 checkpointDisp
+@rel/checkpoint_entered.cpp FC74-FC8C
+ FC74 checkpointCheckPlayerNumberEntered
+@rel/checkpoint_dtor.cpp 103F8-10538
+ 103F8 checkpointDtor
+@rel/checkpoint_ctor.cpp 10538-1079C
+ 10538 checkpointCtor
+@rel/checkpoint_edit.cpp 1079C-107CC
+ 1079C checkpointEditOnChange
+@rel/checkpoint_hooks.cpp 107CC-10A38
+ 107CC checkpointUnload
+ 1084C checkpointLoad
+ 109F0 checkpointCreate
+@rel/checkpoint_bind.cpp 10A38-10A94
+ 10A38 checkpointBind
+@rel/checkpoint_field.cpp 10A94-10ACC
+ 10A94 checkpointFieldCallback
+@rel/checkpoint_register.cpp 10ACC-10B74
+ 10ACC checkpointRegister
+@rel/reel_up_and_down.cpp 10B7C-10EF4
+ 10B7C reelUpAndDown
+@rel/reel_player.cpp 10EF4-11138
+ 10EF4 reelPlayer
+@rel/reel_check_hanged.cpp 11138-113C8
+ 11138 reelCheckHangedPlayer
+@rel/reel_disp.cpp 113C8-1147C
+ 113C8 reelDisp
+@rel/reel_exec.cpp 1147C-118D4
+ 1147C reelExec
+@rel/reel_set_position.cpp 118D4-11A48
+ 118D4 reelSetPosition
+@rel/reel_parameter.cpp 11A48-11B18
+ 11A48 reelSetParameter
+@rel/reel_dtor.cpp 11B18-11BE0
+ 11B18 reelDtor
+@rel/reel_ctor.cpp 11BE0-11F20
+ 11BE0 reelCtor
+@rel/reel_edit.cpp 11F20-12018
+ 11F20 reelEditOnChange
+@rel/reel_hooks.cpp 12018-12128
+ 12018 reelUnload
+ 12038 reelLoad
+@rel/reel_assets.cpp 12128-12218
+ 12128 reelCreate
+ 12170 reelRegister
+@rel/container_colli.cpp 12220-12280
+ 12220 TObjContainer::SetOriginalCColli
+ 12230 .SetFallingCColli
+@rel/container_check_ground.cpp 12280-1230C
+ 12280 TObjContainer::CheckGround
+@rel/container_check_piled.cpp 1230C-123E0
+ 1230C TObjContainer::CheckPiled
+@rel/container_check_break.cpp 123E0-1268C
+ 123E0 TObjContainer::CheckBreak
+@rel/container_check_break_sub.cpp 1268C-12794
+ 1268C TObjContainer::CheckBreak_Sub
+@rel/container_disp.cpp 12794-12798
+ 12794 TObjContainer::Disp
+@rel/container_broken_se.cpp 13840-13880
+ 13840 TObjContainer::BrokenSE
+@rel/container_set_position.cpp 13880-1391C
+ 13880 TObjContainer::SetPosition
+@rel/container_set_parameter.cpp 1391C-1396C
+ 1391C TObjContainer::SetParameter
+@rel/container_dtor.cpp 1396C-13A50
+ 1396C TObjContainer::dtor
+@rel/container_ctor.cpp 13A50-13B4C
+ 13A50 TObjContainer::ctor
+@rel/container_edit.cpp 13B4C-13B9C
+ 13B4C TObjContainer::EditOnChange
+@rel/wood_container_exec.cpp 13BA4-13BC8
+ 13BA4 TObjContWood::Disp
+ 13BA8 .Exec
+@rel/wood_container_dtor.cpp 13BC8-13C78
+ 13BC8 TObjContWood::dtor
+@rel/wood_container_ctor.cpp 13C78-13D90
+ 13C78 TObjContWood::ctor
+@rel/wood_container_hooks.cpp 13D90-13FB0
+ 13D90 woodContainerUnload
+ 13E48 woodContainerLoad
+@rel/wood_container_create.cpp 13FB0-140F0
+ 13FB0 woodContainerCreate
+@rel/wood_container_register.cpp 140F0-14198
+ 140F0 woodContainerRegister
+@rel/wood_container_sound.cpp 14198-141D8
+ 14198 woodContainerPlaySound
+@rel/iron_container_check_break.cpp 141D8-14394
+ 141D8 TObjContIron::CheckBreak
+@rel/iron_container_exec.cpp 14394-143B8
+ 14394 TObjContIron::Disp
+ 14398 .Exec
+@rel/iron_container_dtor.cpp 143B8-14468
+ 143B8 TObjContIron::dtor
+@rel/iron_container_ctor.cpp 14468-14544
+ 14468 TObjContIron::ctor
+@rel/iron_container_unload.cpp 14544-14558
+ 14544 ironContainerUnload
+@rel/iron_container_load.cpp 14558-145D8
+ 14558 ironContainerLoad
+@rel/iron_container_create.cpp 145D8-146DC
+ 145D8 ironContainerCreate
+@rel/iron_container_register.cpp 146DC-14784
+ 146DC ironContainerRegister
+@rel/iron_container_sound.cpp 14784-147C4
+ 14784 ironContainerPlaySound
+@rel/unbreakable_container_check_break.cpp 147C4-14924
+ 147C4 TObjContUnbreakable::CheckBreak
+@rel/unbreakable_container_exec.cpp 14924-14948
+ 14924 TObjContUnbreakable::Disp
+ 14928 .Exec
+@rel/unbreakable_container_dtor.cpp 14948-149F8
+ 14948 TObjContUnbreakable::dtor
+@rel/unbreakable_container_ctor.cpp 149F8-14AEC
+ 149F8 TObjContUnbreakable::ctor
+@rel/unbreakable_container_unload.cpp 14AEC-14B00
+ 14AEC unbreakableContainerUnload
+@rel/unbreakable_container_load.cpp 14B00-14B80
+ 14B00 unbreakableContainerLoad
+@rel/unbreakable_container_create.cpp 14B80-14C9C
+ 14B80 unbreakableContainerCreate
+@rel/unbreakable_container_register.cpp 14C9C-14D44
+ 14C9C unbreakableContainerRegister
+@rel/cannon_smoke_tdisp.cpp 14EE0-1502C
+ 14EE0 TObjCannonSmoke::TDisp
+@rel/cannon_smoke_dtor.cpp 1546C-154FC
+ 1546C TObjCannonSmoke::dtor
+@rel/cannon_smoke_ctor.cpp 154FC-1565C
+ 154FC TObjCannonSmoke::ctor
+@rel/cannon_player_to_cancel.cpp 16AC0-16C90
+ 16AC0 TObjCannon::CannonPlayerToCancel
+@rel/cannon_player.cpp 16C90-1707C
+ 16C90 TObjCannon::CannonPlayer
+@rel/cannon_set_player_position.cpp 172CC-174DC
+ 172CC cannonSetPlayerPosition
+@rel/cannon_hold_player.cpp 17D5C-18054
+ 17D5C cannonHoldPlayer
+@rel/cannon_catch_leader_player.cpp 18A64-18D74
+ 18A64 cannonCatchLeaderPlayer
+@rel/cannon_draw_trajectory.cpp 18D74-18EF8
+ 18D74 cannonDrawTrajectory
+@rel/cannon_calc_barrel_position.cpp 18EF8-191AC
+ 18EF8 cannonCalcBarrelPosition
+@rel/cannon_disp.cpp 191AC-191B0
+ 191AC TObjCannon::Disp
+@rel/cannon_dtor.cpp 19EBC-19F84
+ 19EBC cannonDtor
+@rel/cannon_set_collision_parameter.cpp 19F84-19F88
+ 19F84 TObjCannon::SetCollisionParameter
+@rel/cannon_edit.cpp 1A688-1A870
+ 1A688 cannonEditOnChange
+@rel/cannon_hooks.cpp 1A870-1A894
+ 1A870 cannonReset
+ 1A874 cannonUnload
+@rel/cannon_load.cpp 1A894-1A9B0
+ 1A894 cannonLoad
+ 1A968 cannonCreate
+@rel/obj_disp_stub.cpp 1A9B0-1A9B4
+ 1A9B0 TObject::Disp
+@rel/cannon_register.cpp 1A9B4-1AA64
+ 1A9B4 cannonRegister
+@rel/cannon_ptcl_spawn.cpp 1AA6C-1AAB4
+ 1AA6C cannonPtclSpawn
+@rel/cannon_ptcl_ctor.cpp 1ADE8-1AE30
+ 1ADE8 cannonPtclCtor
+@rel/laser_fence_tdisp.cpp 1AE30-1B154
+ 1AE30 laserFenceTDisp
+@rel/laser_fence_disp.cpp 1B154-1B630
+ 1B154 laserFenceDisp
+@rel/laser_fence_exec.cpp 1B630-1BCE0
+ 1B630 laserFenceExec
+@rel/laser_fence_parameter.cpp 1BCE0-1BED4
+ 1BCE0 laserFenceSetPosition
+ 1BCE4 laserFenceSetCollisionParameter
+ 1BE18 laserFenceSetParameter
+@rel/laser_fence_dtor.cpp 1BED4-1BF6C
+ 1BED4 laserFenceDtor
+@rel/laser_fence_ctor.cpp 1BF6C-1C238
+ 1BF6C laserFenceCtor
+@rel/laser_fence_edit.cpp 1C238-1C328
+ 1C238 laserFenceEditOnChange
+@rel/laser_fence_hooks.cpp 1C328-1C394
+ 1C328 laserFenceUnload
+ 1C348 laserFenceLoad
+@rel/laser_fence_assets.cpp 1C394-1C484
+ 1C394 laserFenceCreate
+ 1C3DC laserFenceRegister
+@rel/big_rings_set_state.cpp 1C48C-1C49C
+ 1C48C bigRingsSetState
+@rel/big_rings_element_disp.cpp 1CC14-1CC50
+ 1CC14 bigRingsElementDisp
+@rel/big_rings_element_destroy.cpp 1D0A0-1D0E0
+ 1D0A0 bigRingsElementDestroyClone
+@rel/big_rings_element_dtor.cpp 1D0E0-1D14C
+ 1D0E0 bigRingsElementDtor
+@rel/big_rings_element_ctor.cpp 1D14C-1D1B8
+ 1D14C bigRingsElementCtor
+@rel/big_rings_disp.cpp 1D8D0-1D964
+ 1D8D0 bigRingsDisp
+@rel/big_rings_matches_number.cpp 1E334-1E388
+ 1E334 bigRingsMatchesNumber
+@rel/big_rings_light.cpp 1E388-1E430
+ 1E388 bigRingsSetRingLight
+@rel/big_rings_pointer.cpp 1E5B0-1E5D4
+ 1E5B0 bigRingsSetBigringsPointer
+@rel/big_rings_parameter.cpp 1E894-1E910
+ 1E894 bigRingsSetParameter
+@rel/big_rings_dtor.cpp 1E910-1E9D8
+ 1E910 bigRingsDtor
+@rel/big_rings_edit.cpp 1EF6C-1EFCC
+ 1EF6C bigRingsEditOnChange
+@rel/big_rings_hooks.cpp 1EFCC-1F090
+ 1EFCC bigRingsUnload
+ 1F004 bigRingsLoad
+@rel/big_rings_assets.cpp 1F090-1F180
+ 1F090 bigRingsCreate
+ 1F0D8 bigRingsRegister
+@rel/cage_check_break.cpp 1F188-1F344
+ 1F188 cageCheckBreak
+@rel/cage_disp.cpp 1F344-1F348
+ 1F344 cageDisp
+@rel/cage_check_thunder.cpp 1F348-1F3D0
+ 1F348 cageCheckThunderShoot
+@rel/cage_propeler.cpp 1FB28-1FCCC
+ 1FB28 TObjCage::Propeler
+@rel/cage_set_parameter.cpp 20FAC-21154
+ 20FAC TObjCage::SetParameter
+@rel/cage_destroy_clump.cpp 21154-211D8
+ 21154 TObjCage::DestroyClump
+@rel/cage_clone_clump.cpp 211D8-2133C
+ 211D8 TObjCage::CloneClump
+@rel/cage_dtor.cpp 2133C-2145C
+ 2133C TObjCage::dtor
+@rel/cage_search_inside_object.cpp 2145C-21538
+ 2145C TObjCage::SearchInsideObject
+@rel/cage_edit.cpp 21A38-21B60
+ 21A38 TObjCage::EditOnChange
+@rel/cage_hooks.cpp 21B60-21C44
+ 21B60 cageUnload
+ 21BA8 cageLoad
+@rel/cage_assets.cpp 21C44-21D34
+ 21C44 cageCreate
+ 21C8C cageRegister
+@rel/target_disp.cpp 21D3C-21F68
+ 21D3C targetTDisp
+ 21E94 targetDisp
+@rel/cannon_smoke_bind.cpp 21F68-21FC4
+ 21F68 cannonSmokeBind
+@rel/cannon_smoke_field.cpp 21FC4-21FFC
+ 21FC4 cannonSmokeFieldCallback
+@rel/target_present_prize.cpp 21FFC-220A8
+ 21FFC targetPresentPrize
+@rel/target_check_hit_point.cpp 220A8-22288
+ 220A8 targetCheckHitPoint
+@rel/target_check_fire_dunk.cpp 22288-22564
+ 22288 targetCheckFireDunk
+@rel/target_check_thunder_shoot.cpp 22564-22868
+ 22564 targetCheckThunderShoot
+@rel/target_rotate.cpp 22868-22B04
+ 22868 targetRotate
+@rel/target_check_escape.cpp 22B04-22C48
+ 22B04 targetCheckEscape
+@rel/target_set_position.cpp 23A08-23B4C
+ 23A08 targetSetPosition
+@rel/target_parameter.cpp 23B4C-23B94
+ 23B4C targetSetParameter
+@rel/target_destroy.cpp 23B94-23BD4
+ 23B94 targetDestroyClump
+@rel/target_reload.cpp 23BD4-23C28
+ 23BD4 targetReloadModel
+@rel/target_dtor.cpp 23C28-23CD8
+ 23C28 targetDtor
+@rel/target_ctor.cpp 23CD8-23FEC
+ 23CD8 targetCtor
+@rel/target_edit.cpp 23FEC-24094
+ 23FEC targetEditOnChange
+@rel/target_hooks.cpp 24094-240DC
+ 24094 targetUnload
+ 240A8 targetLoad
+@rel/target_assets.cpp 240DC-241CC
+ 240DC targetCreate
+ 24124 targetRegister
+@rel/fan_rotate.cpp 241DC-24344
+ 241DC fanRotate
+@rel/fan_check_ascend.cpp 24344-2484C
+ 24344 fanCheckAscend
+@rel/fan_parameter.cpp 24FD4-250E4
+ 24FD4 fanSetCollisionParameter
+ 25004 fanSetParameter
+@rel/fan_clump.cpp 250E4-251E8
+ 250E4 fanDestroyClump
+ 2513C fanCloneClump
+@rel/fan_dtor.cpp 251E8-252B0
+ 251E8 fanDtor
+@rel/fan_edit.cpp 25620-257C8
+ 25620 fanEditOnChange
+@rel/fan_hooks.cpp 257C8-25810
+ 257C8 fanUnload
+ 257DC fanLoad
+@rel/fan_assets.cpp 25810-25900
+ 25810 fanCreate
+ 25858 fanRegister
+@rel/weight_move.cpp 25BC0-25D0C
+ 25BC0 weightUp
+ 25C68 weightDown
+@rel/weight_checks.cpp 25D0C-25DEC
+ 25D0C weightCheckPressTimeOver
+ 25D50 weightCheckWaitTimeOver
+ 25D94 weightCheckSwitchOn
+@rel/weight_area_checks.cpp 25DEC-26194
+ 25DEC weightCheckShadow
+ 25FD8 weightCheckLaser
+@rel/weight_check_down.cpp 26194-26954
+ 26194 weightCheckDown
+ 26568 weightCheckUp
+@rel/weight_area_check.cpp 26954-26B3C
+ 26954 weightCheckPlayerTrespassArea
+@rel/weight_player.cpp 26B3C-26D50
+ 26B3C weightPlayer
+@rel/weight_matrix.cpp 26D50-26E64
+ 26D50 weightDestroyMatrix
+ 26D90 weightSetMatrix
+@rel/weight_disp.cpp 27374-27440
+ 27374 weightDisp
+@rel/weight_position.cpp 28070-2822C
+ 28070 weightSetPosition
+ 28134 weightSetCollisionParameter
+@rel/weight_clump.cpp 28344-283E8
+ 28344 weightDestroyClump
+ 2839C weightCloneClump
+@rel/weight_dtor.cpp 283E8-284C8
+ 283E8 weightDtor
+@rel/weight_edit.cpp 288B8-28A64
+ 288B8 weightEditOnChange
+@rel/weight_hooks.cpp 28A64-28C34
+ 28A64 weightUnload
+ 28AC0 weightLoad
+ 28BE8 weightCreate
+@rel/weight_register.cpp 28C34-28CDC
+ 28C34 weightRegister
+@rel/weight_ext_check_break.cpp 28CE4-28E4C
+ 28CE4 weightExtCheckBreak
+@rel/weight_ext_exec.cpp 291A0-29230
+ 291A0 weightExtExec
+@rel/weight_ext_dtor.cpp 29230-292B4
+ 29230 weightExtDtor
+@rel/weight_ext_ctor.cpp 292B4-29398
+ 292B4 weightExtCtor
+@rel/breakable_weight_move.cpp 29650-29798
+ 29650 breakableWeightUp
+ 296F8 breakableWeightDown
+@rel/breakable_weight_checks.cpp 29798-29878
+ 29798 breakableWeightCheckPressTimeOver
+ 297DC breakableWeightCheckWaitTimeOver
+ 29820 breakableWeightCheckSwitchOn
+@rel/breakable_weight_area_checks.cpp 29878-29C20
+ 29878 breakableWeightCheckShadow
+ 29A64 breakableWeightCheckLaser
+@rel/breakable_weight_check_down.cpp 29C20-2A3E0
+ 29C20 breakableWeightCheckDown
+ 29FF4 breakableWeightCheckUp
+@rel/breakable_weight_area_check.cpp 2A3E0-2A5C8
+ 2A3E0 breakableWeightCheckPlayerTrespassArea
+@rel/breakable_weight_player.cpp 2A5C8-2A858
+ 2A5C8 breakableWeightPlayer
+@rel/breakable_weight_matrix.cpp 2A858-2A96C
+ 2A858 breakableWeightDestroyMatrix
+ 2A898 breakableWeightSetMatrix
+@rel/breakable_weight_disp.cpp 2AE88-2B02C
+ 2AE88 breakableWeightDisp
+@rel/breakable_weight_position.cpp 2BCA8-2BE14
+ 2BCA8 breakableWeightSetPosition
+ 2BD6C breakableWeightSetCollisionParameter
+@rel/breakable_weight_clump.cpp 2BF3C-2BFB0
+ 2BF3C breakableWeightDestroyClump
+ 2BF7C breakableWeightCloneClump
+@rel/breakable_weight_dtor.cpp 2BFB0-2C108
+ 2BFB0 breakableWeightDtor
+@rel/breakable_weight_edit.cpp 2C5DC-2C788
+ 2C5DC breakableWeightEditOnChange
+@rel/breakable_weight_hooks.cpp 2C788-2C958
+ 2C788 breakableWeightUnload
+ 2C7E4 breakableWeightLoad
+ 2C90C breakableWeightCreate
+@rel/breakable_weight_register.cpp 2C958-2CA00
+ 2C958 breakableWeightRegister
+@rel/pawn_add_item_box.cpp 2CA08-2CA2C
+ 2CA08 TObjEnemyPawn::AddItemBox
+@rel/pawn_check_direction.cpp 2CA2C-2CBAC
+ 2CA2C TObjEnemyPawn::CheckDirectionOfPlayerRangeIn
+@rel/pawn_update_shoulder_angle.cpp 2CBAC-2CD08
+ 2CBAC TObjEnemyPawn::UpdateShoulderAngle
+@rel/pawn_exec_machine_gun.cpp 2CD08-2CE90
+ 2CD08 TObjEnemyPawn::ExecMachineGun
+@rel/pawn_exec_shot_ready.cpp 2CE90-2D168
+ 2CE90 TObjEnemyPawn::ExecShotReady
+@rel/pawn_hit_point.cpp 2D35C-2D44C
+ 2D35C TObjEnemyPawn::CheckDamage
+ 2D378 .CheckHitPoint
+@rel/pawn_play_se_for_foot.cpp 2D44C-2D650
+ 2D44C TObjEnemyPawn::PlaySEForFoot
+@rel/pawn_add_score.cpp 2D650-2D78C
+ 2D650 TObjEnemyPawn::AddScore
+@rel/pawn_rcv_broken.cpp 2D78C-2D7C4
+ 2D78C TObjEnemyPawn::RcvBrokenCommand
+@rel/pawn_rcv_hp_inc.cpp 2D878-2D8E0
+ 2D878 TObjEnemyPawn::RcvHpIncCommand
+@rel/pawn_exec_thunder_shoot.cpp 2DC88-2DD24
+ 2DC88 TObjEnemyPawn::ExecThunderShoot
+@rel/pawn_search_player.cpp 2DD24-2DDD0
+ 2DD24 TObjEnemyPawn::SearchPlayerForPawn
+@rel/pawn_explosion.cpp 2DDD0-2DF74
+ 2DDD0 TObjEnemyPawn::Explosion
+@rel/pawn_check_damage2.cpp 2DF74-2DFB8
+ 2DF74 TObjEnemyPawn::CheckDamage2
+@rel/pawn_shadow_in_view.cpp 2DFB8-2E068
+ 2DFB8 pawnShadowInView
+@rel/pawn_disp_shadow.cpp 2E068-2E154
+ 2E068 TObjEnemyPawn::DispShadow
+@rel/pawn_disp_trans.cpp 2E154-2E158
+ 2E154 TObjEnemyPawn::DispTrans
+@rel/pawn_disp_opaq.cpp 2E158-2E438
+ 2E158 TObjEnemyPawn::DispOpaq
+@rel/pawn_bite_nail.cpp 2E438-2E58C
+ 2E438 TObjEnemyPawn::BiteNail
+@rel/pawn_run_to_aim.cpp 2E58C-2E6F4
+ 2E58C TObjEnemyPawn::RunToAim
+@rel/pawn_walk_to_aim.cpp 2E6F4-2E854
+ 2E6F4 TObjEnemyPawn::WalkToAim
+@rel/pawn_turn_to_aim.cpp 2E854-2E978
+ 2E854 TObjEnemyPawn::TurnToAim
+@rel/pawn_update_on_edit.cpp 2E978-2E9AC
+ 2E978 TObjEnemyPawn::UpdateOnEdit
+@rel/pawn_update.cpp 2E9AC-2EE60
+ 2E9AC TObjEnemyPawn::Update
+@rel/pawn_set_collision_parameter.cpp 2EE60-2F090
+ 2EE60 TObjEnemyPawn::SetCollisionParameter
+@rel/pawn_md_idle.cpp 2F090-2F0B0
+ 2F090 TObjEnemyPawn::EnemyMD_Idle
+@rel/pawn_md_mgun_fire.cpp 2F0B0-2F2A8
+ 2F0B0 TObjEnemyPawn::EnemyMD_MgunFire
+@rel/pawn_md_mgun_ready.cpp 2F2A8-2F56C
+ 2F2A8 TObjEnemyPawn::EnemyMD_MgunReady
+@rel/pawn_md_tornado_blow_shield.cpp 2F56C-2F658
+ 2F56C TObjEnemyPawn::EnemyMD_TornadoBlowShield
+@rel/pawn_md_shot_fire.cpp 2F82C-2F8A0
+ 2F82C TObjEnemyPawn::EnemyMD_ShotFire
+@rel/pawn_md_shot_ready.cpp 2F8A0-2F8F4
+ 2F8A0 TObjEnemyPawn::EnemyMD_ShotReady
+@rel/pawn_md_bite_nail.cpp 2F8F4-2F990
+ 2F8F4 TObjEnemyPawn::EnemyMD_BiteNail
+@rel/pawn_md_run.cpp 2F990-2FA54
+ 2F990 TObjEnemyPawn::EnemyMD_Run
+@rel/pawn_md_tornado_stirred_up.cpp 2FA54-2FBC4
+ 2FA54 TObjEnemyPawn::EnemyMD_TornadoStirredUp
+@rel/pawn_md_dropped.cpp 2FBC4-2FC48
+ 2FBC4 TObjEnemyPawn::EnemyMD_Dropped
+@rel/pawn_md_destroy.cpp 2FC48-2FD00
+ 2FC48 TObjEnemyPawn::EnemyMD_Destroy
+@rel/pawn_md_wander_walk.cpp 2FD00-2FD70
+ 2FD00 TObjEnemyPawn::EnemyMD_WanderWalk
+@rel/pawn_md_wander_turn.cpp 2FD70-2FEB4
+ 2FD70 TObjEnemyPawn::EnemyMD_WanderTurn
+@rel/pawn_md_wander.cpp 2FEB4-2FF40
+ 2FEB4 TObjEnemyPawn::EnemyMD_Wander
+@rel/pawn_md_ctrl.cpp 2FF40-2FFE8
+ 2FF40 TObjEnemyPawn::EnemyMD_Ctrl
+@rel/pawn_md_warp_out.cpp 2FFE8-30094
+ 2FFE8 TObjEnemyPawn::EnemyMD_WarpOut
+@rel/pawn_md_warp_hide.cpp 30094-30174
+ 30094 TObjEnemyPawn::EnemyMD_WarpHide
+@rel/pawn_md_fall_land.cpp 30174-301B8
+ 30174 TObjEnemyPawn::EnemyMD_FallLand
+@rel/pawn_md_fall_down.cpp 301B8-30240
+ 301B8 TObjEnemyPawn::EnemyMD_FallDown
+@rel/pawn_md_fall_hide.cpp 30240-30320
+ 30240 TObjEnemyPawn::EnemyMD_FallHide
+@rel/pawn_md_hide_come_out.cpp 30320-3047C
+ 30320 TObjEnemyPawn::EnemyMD_HideComeOut
+@rel/pawn_md_hide.cpp 3047C-30544
+ 3047C TObjEnemyPawn::EnemyMD_Hide
+@rel/pawn_md_turn.cpp 30544-306C4
+ 30544 TObjEnemyPawn::EnemyMD_Turn
+@rel/pawn_md_wait.cpp 306C4-30738
+ 306C4 TObjEnemyPawn::EnemyMD_Wait
+@rel/pawn_md_crouch_stand.cpp 30738-307C8
+ 30738 TObjEnemyPawn::EnemyMD_CrouchStand
+@rel/pawn_md_crouch.cpp 307C8-307E8
+ 307C8 TObjEnemyPawn::EnemyMD_Crouch
+@rel/pawn_calc_start_and_aim.cpp 31B0C-31C48
+ 31B0C TObjEnemyPawn::CalcStartAndAimForFall
+ 31B9C .CalcStartAndAimForRun
+@rel/pawn_select_initial_mode.cpp 31C48-31EA8
+ 31C48 TObjEnemyPawn::SelectInitialMode
+@rel/pawn_destroy_clump.cpp 3282C-328B4
+ 3282C TObjEnemyPawn::DestroyClump
+@rel/pawn_clone_clump.cpp 328B4-32C0C
+ 328B4 TObjEnemyPawn::CloneClump
+@rel/pawn_reset_variable.cpp 32C0C-32CFC
+ 32C0C TObjEnemyPawn::ResetVariable
+@rel/pawn_dtor.cpp 32CFC-32ED4
+ 32CFC pawnDtor
+@rel/pawn_create_instance.cpp 33460-334B4
+ 33460 TObjEnemyPawn::CreateInstance
+@rel/pawn_edit.cpp 334B4-33778
+ 334B4 TObjEnemyPawn::EditOnChange
+@rel/pawn_unload.cpp 33778-33818
+ 33778 pawnUnload
+@rel/pawn_load.cpp 33818-33C98
+ 33818 pawnLoad
+@rel/pawn_assets.cpp 33C98-33D88
+ 33C98 pawnCreate
+ 33CE0 pawnRegister
+@rel/pawn_strategy_execute.cpp 33DA8-33E40
+ 33DA8 TEnemyStrategy<13TObjEnemyPawn>::Execute
+@rel/enemy_shot_kill.cpp 33E40-34120
+ 33E40 ENEMY_SHOT::KillTask
+@rel/enemy_shot_set.cpp 34120-34628
+ 34120 ENEMY_SHOT::Cancel
+ 34150 .Create
+ 343BC SetEnemyShot
+@rel/enemy_shot_pool.cpp 34628-347B4
+ 34628 EndEnemyShot
+ 3467C InitEnemyShot
+@rel/enemy_shot_ctor.cpp 347B4-3497C
+ 347B4 ENEMY_SHOT::ctor
+ 34878 .Init
+@rel/enemy_shot_dtor.cpp 34E18-34E9C
+ 34E18 enemyShotDtor
+@rel/enemy_shot_explosion.cpp 350C0-35140
+ 350C0 ENEMY_SHOT::Explosion
+@rel/enemy_shot_check_collision.cpp 353E0-35474
+ 353E0 ENEMY_SHOT::CheckCollision
+@rel/enemy_shot_move.cpp 35820-35858
+ 35820 ENEMY_SHOT::Disp
+ 35824 .Move
+@rel/enemy_shot_helpers.cpp 35858-35884
+ 35858 enemyShotKill
+ 3586C enemyShotIsClass
+@rel/enemy_mgun_switch.cpp 3598C-35A28
+ 3598C ENEMY_MGUN::EmptyBulletNum
+ 3599C .Off
+ 359C0 .On
+@rel/enemy_mgun_set.cpp 35A28-35E88
+ 35A28 SetEnemyMGun
+@rel/enemy_mgun_ctor.cpp 35E88-35F80
+ 35E88 ENEMY_MGUN::ctor
+@rel/enemy_mgun_init.cpp 35F80-36190
+ 35F80 ENEMY_MGUN::Init
+@rel/enemy_mgun_dtor.cpp 364B8-36554
+ 364B8 ENEMY_MGUN::dtor
+@rel/enemy_mgun_calc_fire_angle.cpp 36554-36620
+ 36554 ENEMY_MGUN::CalcFireAngle
+@rel/enemy_mgun_calc_fire_vector.cpp 36620-36700
+ 36620 ENEMY_MGUN::CalcFireVector
+@rel/enemy_mgun_calc_bullet.cpp 36AD0-36BA8
+ 36AD0 ENEMY_MGUN::CalcBullet
+@rel/enemy_mgun_bullet_alive.cpp 36FD0-37024
+ 36FD0 sMachineGunBullet::Alive
+ 37004 .Move
+@rel/enemy_mgun_bullet_ctor.cpp 37024-37060
+ 37024 sMachineGunBullet::ctor
+@rel/shield_splinter_move.cpp 37060-3720C
+ 37060 shieldSplinterDisp
+ 37134 shieldSplinterExec
+@rel/shield_splinter_dtor.cpp 3720C-37280
+ 3720C shieldSplinterDtor
+@rel/enemy_shield_set.cpp 3757C-3787C
+ 3757C SetEnemyShield
+@rel/enemy_shield_texture.cpp 3787C-37940
+ 3787C ReleaseEnemyShieldTexture
+ 378A0 LoadEnemyShieldTexture
+@rel/enemy_shield_ctor.cpp 37940-37BBC
+ 37940 ENEMY_SHIELD::ctor
+ 37A44 .Init
+@rel/enemy_shield_dtor.cpp 381D8-3825C
+ 381D8 ENEMY_SHIELD::dtor
+@rel/enemy_shield_angle.cpp 3825C-38328
+ 3825C ENEMY_SHIELD::CalcShieldAngle
+@rel/enemy_shield_direction.cpp 38328-38410
+ 38328 enemyShieldCalcDirection
+@rel/enemy_shield_normal.cpp 3894C-38A38
+ 3894C ENEMY_SHIELD::Normal
+@rel/enemy_shield_status.cpp 39168-39274
+ 39168 ENEMY_SHIELD::SetShieldStatusForDisp
+ 39230 enemyShieldAtomicStatus
+@rel/enemy_shield_ccl.cpp 39B64-39BA0
+ 39B64 ENEMY_SHIELD::SetCCLParameter
+@rel/item_box_create_at.cpp 39BA0-39BFC
+ 39BA0 CreateItembox
+@rel/item_box_player.cpp 39BFC-39F34
+ 39BFC TObjItembox::ItemboxPlayer
+@rel/item_box_disp.cpp 39F34-3A0E4
+ 39F34 itemBoxDisp
+@rel/item_box_search_cage.cpp 3A8E8-3A9D8
+ 3A8E8 itemBoxSearchCage
+@rel/item_box_set_position.cpp 3A9D8-3ABF4
+ 3A9D8 itemBoxSetPosition
+@rel/item_box_dtor.cpp 3ABF4-3AC9C
+ 3ABF4 itemBoxDtor
+@rel/item_box_ctor.cpp 3AC9C-3AF2C
+ 3AC9C itemBoxCtor
+@rel/item_box_edit.cpp 3AF2C-3AFD4
+ 3AF2C itemBoxEditOnChange
+@rel/item_box_hooks.cpp 3AFD4-3B2CC
+ 3AFD4 itemBoxUnload
+ 3B0A4 itemBoxLoad
+@rel/item_box_assets.cpp 3B2CC-3B3BC
+ 3B2CC itemBoxCreate
+ 3B314 itemBoxRegister
+@rel/scroll_itembaloon_edit.cpp 3BB04-3BBB4
+ 3BB04 TObjScrollItembaloon::EditOnChange
+@rel/scroll_itembaloon_dtor.cpp 3BBB4-3BC74
+ 3BBB4 scrollItembaloonDtor
+@rel/scroll_itembaloon_create.cpp 3BFDC-3C024
+ 3BFDC scrolllitemObjectCreate
+@rel/itembaloon_player.cpp 3C024-3C270
+ 3C024 itembaloonPlayer
+@rel/itembaloon_tdisp.cpp 3C270-3C394
+ 3C270 TObjItembaloon::TDisp
+@rel/itembaloon_disp.cpp 3C394-3C420
+ 3C394 TObjItembaloon::Disp
+@rel/itembaloon_set_position.cpp 3CBD4-3CDB0
+ 3CBD4 TObjItembaloon::SetPosition
+@rel/itembaloon_object_dtor.cpp 3CDB0-3CE58
+ 3CDB0 itembaloonObjectDtor
+@rel/itembaloon_ctor.cpp 3CE58-3CFBC
+ 3CE58 TObjItembaloon::ctor
+@rel/itembaloon_edit.cpp 3CFBC-3D050
+ 3CFBC TObjItembaloon::EditOnChange
+@rel/itembaloon_hooks.cpp 3D050-3D0B8
+ 3D050 itembaloonObjectUnload
+ 3D080 itembaloonObjectLoad
+@rel/itembaloon_create.cpp 3D0B8-3D244
+ 3D0B8 itembaloonObjectCreate
+@rel/itembaloon_register.cpp 3D244-3D390
+ 3D244 itembaloonObjectRegister
+@rel/itembaloon_position.cpp 3D3A0-3D3C4
+ 3D3A0 TObjItembaloon::UpdatePosition
+ 3D3BC .GetPosition
+@rel/pole_check_team_leaders.cpp 3DEF8-3E0A0
+ 3DEF8 TObjPole::CheckTeamLeaders
+@rel/pole_tdisp.cpp 3E0A0-3E0C0
+ 3E0A0 TObjPole::TDisp
+ 3E0BC .Disp
+@rel/pole_set_angle3.cpp 3F06C-3F4B8
+ 3F06C TObjPole::SetAngle3FromNormal
+@rel/pole_set_position.cpp 3F4B8-3F6CC
+ 3F4B8 poleSetPosition
+ 3F63C poleSetCollisionParameter
+@rel/pole_dtor.cpp 3F870-3F930
+ 3F870 poleDtor
+@rel/pole_edit.cpp 3FD70-3FF2C
+ 3FD70 poleEditOnChange
+@rel/pole_hooks.cpp 3FF2C-3FF74
+ 3FF2C poleUnload
+ 3FF40 poleLoad
+@rel/pole_assets.cpp 3FF74-40064
+ 3FF74 poleCreate
+ 3FFBC poleRegister
+@rel/ef_rain_stage11.cpp 4006C-403EC
+ 4006C CreateRain
+ 40118 EfRain::Move
+ 401B8 .ctor
+ 40230 ReleaseTextureRain
+ 402D0 LoadTextureRain
+ 403D0 __sinit_ef_rain_stage11_cpp
+~ 403EC-40F64 7fn (fn_403ec_stage11)
+@rel/case_obj_dtor.cpp 40F64-41034
+ 40F64 caseObjDtor
+@rel/case_obj_lifecycle_stage11.cpp 41034-415B0 +1fn
+ 41034 caseObjCtor
+ 413F4 caseObjUnload
+ 41420 caseObjLoad
+@rel/case_assets.cpp 415B0-416A0
+ 415B0 caseObjCreate
+ 415F8 caseObjRegister
+@rel/roll_door_player.cpp 41904-41BBC
+ 41904 TObjRolldoor::RolldoorPlayer
+@rel/roll_door_check_power.cpp 41BBC-41DA0
+ 41BBC TObjRolldoor::CheckCollisionOfPowerToChangeMode
+@rel/roll_door_tdisp.cpp 41DA0-41F74
+ 41DA0 rollDoorTDisp
+@rel/roll_door_set_position.cpp 4354C-438CC
+ 4354C rollDoorSetPosition
+@rel/roll_door_set_parameter.cpp 438CC-4395C
+ 438CC TObjRolldoor::SetParameter
+@rel/roll_door_dtor.cpp 4395C-43A3C
+ 4395C rollDoorDtor
+@rel/roll_door_lifecycle_stage11.cpp 43A3C-44118 +1fn
+ 43A3C rollDoorCtor
+ 44098 rollDoorUnload
+ 440AC rollDoorLoad
+@rel/roll_door_assets.cpp 44118-44208
+ 44118 rollDoorCreate
+ 44160 rollDoorRegister
+@rel/lens_flare_nearest.cpp 44210-442E4
+ 44210 GetNearestLens
+@rel/lens_flare_ptcl.cpp 44498-4457C
+ 44498 EFLensPtcl::dtor
+ 4451C .ctor
+@rel/lens_flare_tmp_tdisp.cpp 4457C-44654
+ 4457C TObjEFLensTmp::TDisp
+@rel/lens_flare_tmp_exec.cpp 44654-44658
+ 44654 TObjEFLensTmp::Exec
+@rel/lens_flare_tmp_dtor.cpp 44658-44770
+ 44658 TObjEFLensTmp::dtor
+@rel/lens_flare_tmp_ctor.cpp 44770-448C0
+ 44770 TObjEFLensTmp::ctor
+@rel/lens_flare_set_tdisp.cpp 448C0-44AA0
+ 448C0 TObjEFLensSet::TDisp
+@rel/lens_flare_set_exec.cpp 44AA0-44B08
+ 44AA0 TObjEFLensSet::Exec
+@rel/lens_flare_set_dtor.cpp 44B08-44C38
+ 44B08 TObjEFLensSet::dtor
+@rel/lens_flare_ctor.cpp 44C38-44E04
+ 44C38 TObjEFLensSet::ctor
+@rel/lens_flare_disp_ptcl.cpp 44E04-4521C
+ 44E04 TObjEFLens::DispPtcl
+@rel/lens_flare_dtor.cpp 4521C-45328
+ 4521C TObjEFLens::dtor
+@rel/lens_flare_lens_ctor.cpp 45328-45444
+ 45328 TObjEFLens::ctor
+@rel/lens_flare_edit.cpp 45444-454A8
+ 45444 lensFlareEditOnChange
+@rel/lens_flare_load.cpp 454A8-45634
+ 454A8 lensFlareUnload
+ 45530 lensFlareLoad
+@rel/lens_flare_create_lens.cpp 45634-457D4
+ 45634 CreateEfLens
+@rel/lens_flare_create.cpp 457D4-459C4
+ 457D4 lensFlareCreate
+@rel/lens_flare_tmp_edit.cpp 459C4-459D0
+ 459C4 TObjEFLensTmp::EditOnChange
+@rel/lens_flare_accessors.cpp 459D0-45A00
+ 459D0 TObjEFLensTmp::GetPosition
+ 459D8 .SetPosition
+ 459F8 TObjEFLensSet::GetPosition
+@rel/lens_flare_test.cpp 45A00-45A10
+ 45A00 lensFlareIsSet
+@rel/lens_flare_register.cpp 45A10-45AB8
+ 45A10 lensFlareRegister
+@rel/signal_tdisp.cpp 45AC0-45DE4
+ 45AC0 signalTDisp
+@rel/signal_disp.cpp 45DE4-46064
+ 45DE4 signalDisp
+@rel/signal_exec.cpp 46064-46364
+ 46064 signalExec
+@rel/signal_set_position.cpp 46364-46470
+ 46364 signalSetPosition
+@rel/signal_set_parameter.cpp 46470-464D0
+ 46470 signalSetParameter
+@rel/signal_dtor.cpp 464D0-46578
+ 464D0 signalDtor
+@rel/signal_lifecycle_stage11.cpp 46578-46B24 +1fn
+ 46578 signalCtor
+ 468D0 signalUnload
+ 468F0 signalLoad
+@rel/signal_assets.cpp 46B24-46C14
+ 46B24 signalCreate
+ 46B6C signalRegister
+@rel/propeller_snatch.cpp 46C1C-46C88
+ 46C1C propellerSnatchPlayer
+@rel/propeller_set_position.cpp 46C88-46FE8
+ 46C88 propellerSetPosition
+@rel/propeller_tdisp.cpp 46FE8-46FEC
+ 46FE8 propellerTDisp
+@rel/propeller_check_collision.cpp 46FEC-4726C
+ 46FEC propellerCheckCollision
+@rel/propeller_player_position.cpp 4726C-47414
+ 4726C propellerSetPlayerPosition
+@rel/propeller_handle_position.cpp 47E9C-47FBC
+ 47E9C propellerSetHandlePosition
+@rel/propeller_dtor.cpp 48A6C-48B4C
+ 48A6C TObjPropeller::dtor
+@rel/propeller_ctor.cpp 48B4C-48D04
+ 48B4C TObjPropeller::ctor
+@rel/propeller_create_all.cpp 4936C-49498
+ 4936C CreatePropellers
+@rel/propeller_reset.cpp 49498-4949C
+ 49498 propellerReset
+@rel/propeller_unload.cpp 4949C-49548
+ 4949C propellerUnload
+@rel/propeller_create.cpp 49548-49590
+ 49548 propellerCreate
+@rel/propeller_register.cpp 49590-49630
+ 49590 propellerRegister
+@rel/ef_sparkle_release.cpp 49630-497B0
+ 49630 ReleaseTextureEfSparkle
+@rel/ef_sparkle_load.cpp 497B0-49AE8
+ 497B0 LoadTextureEfSparkle
+@rel/particle_ping_pong.cpp 4A334-4A354
+ 4A334 pingPongFrame
+@rel/ef_sparkle_ctor.cpp 4A354-4A4B0
+ 4A354 EfSparkle::ctor
+@rel/itempanel_effect_all.cpp 4A4CC-4A63C
+ 4A4CC ExecuteAndDisplayItempanelEffectForAll
+@rel/particle_chain.cpp 4AC50-4AD60
+ 4AC50 particleChainCount
+ 4AC70 PARTICLE_MATERIAL::UnlinkChainInstance
+ 4AD0C .LinkChainInstance
+@rel/itempanel_control_dtor.cpp 4AD60-4AEB4
+ 4AD60 TObjItempanelControl::dtor
+@rel/itempanel_control_ctor.cpp 4AEB4-4AF64
+ 4AEB4 TObjItempanelControl::ctor
+@rel/itempanel_instance_disp.cpp 4AF64-4B064
+ 4AF64 ItempanelInstance::Disp
+@rel/itempanel_instance_dtor.cpp 4B068-4B14C
+ 4B068 ItempanelInstance::dtor
+@rel/itempanel_hooks.cpp 4B574-4B710
+ 4B574 endObjItempanel
+ 4B684 initObjItempanel
+@rel/goal_ring_check_back.cpp 4B710-4B7C8
+ 4B710 TObjGoalring::CheckDispBackRing
+@rel/goal_ring_check_reached.cpp 4B7C8-4BA1C
+ 4B7C8 TObjGoalring::CheckAndSetPlayerReached
+@rel/goal_ring_tdisp.cpp 4BA1C-4BB84
+ 4BA1C TObjGoalring::TDisp
+@rel/goal_ring_disp.cpp 4BB84-4BD90
+ 4BB84 TObjGoalring::Disp
+@rel/goal_ring_dtor.cpp 4CFB4-4D0CC
+ 4CFB4 TObjGoalring::dtor
+@rel/goal_ring_ctor.cpp 4D0CC-4D37C
+ 4D0CC TObjGoalring::ctor
+@rel/goal_ring_edit.cpp 4D37C-4D380
+ 4D37C TObjGoalring::EditOnChange
+@rel/goal_ring_hooks.cpp 4D380-4D4A8
+ 4D380 goalRingUnload
+ 4D3E4 goalRingLoad
+@rel/goal_ring_create.cpp 4D4A8-4D4F0
+ 4D4A8 goalRingCreate
+@rel/goal_ring_bind.cpp 4D4F0-4D54C
+ 4D4F0 goalRingBind
+@rel/goal_ring_field.cpp 4D54C-4D584
+ 4D54C goalRingFieldCallback
+@rel/goal_ring_register.cpp 4D584-4D62C
+ 4D584 goalRingRegister
+@rel/system_object1_object.cpp 4D634-4D78C
+ 4D634 systemObject1Disp
+ 4D638 systemObject1Exec
+ 4D690 systemObject1Dtor
+ 4D71C systemObject1Ctor
+ 4D780 systemObject1Reset
+ 4D784 systemObject1Unload
+ 4D788 systemObject1Load
+@rel/system_object1_create.cpp 4D78C-4D818
+ 4D78C systemObject1Create
+@rel/system_object1_register.cpp 4D818-4D8BC
+ 4D818 systemObject1Register
+@rel/system_object2_object.cpp 4D8BC-4DA3C
+ 4D8BC systemObject2Disp
+ 4D8C0 systemObject2Exec
+ 4D918 systemObject2Dtor
+ 4D9A4 systemObject2Ctor
+ 4DA08 systemObject2Reset
+ 4DA0C systemObject2Unload
+ 4DA10 systemObject2Load
+@rel/system_object2_create.cpp 4DA3C-4DAC8
+ 4DA3C systemObject2Create
+@rel/system_object2_register.cpp 4DAC8-4DB6C
+ 4DAC8 systemObject2Register
+@rel/system_object3_object.cpp 4DB6C-4DCEC
+ 4DB6C systemObject3Disp
+ 4DB70 systemObject3Exec
+ 4DBC8 systemObject3Dtor
+ 4DC54 systemObject3Ctor
+ 4DCB8 systemObject3Reset
+ 4DCBC systemObject3Unload
+ 4DCC0 systemObject3Load
+@rel/system_object3_create.cpp 4DCEC-4DD78
+ 4DCEC systemObject3Create
+@rel/system_object3_register.cpp 4DD78-4DE1C
+ 4DD78 systemObject3Register
+@rel/system_object4_object.cpp 4DE1C-4DF74
+ 4DE1C systemObject4Disp
+ 4DE20 systemObject4Exec
+ 4DE78 systemObject4Dtor
+ 4DF04 systemObject4Ctor
+ 4DF68 systemObject4Reset
+ 4DF6C systemObject4Unload
+ 4DF70 systemObject4Load
+@rel/system_object4_create.cpp 4DF74-4E000
+ 4DF74 systemObject4Create
+@rel/system_object4_register.cpp 4E000-4E0A4
+ 4E000 systemObject4Register
+@rel/light_collision_color.cpp 4E144-4E290
+ 4E144 lightCollisionResetColor
+ 4E1A8 lightCollisionSetupColor
+@rel/light_collision_find.cpp 4E290-4E2C8
+ 4E290 lightCollisionFindMaterial
+ 4E2AC lightCollisionFindAtomic
+@rel/light_collision_master.cpp 4E2C8-4E338
+ 4E2C8 TObjLightColliMaster::SetAllSwitchLightOff
+ 4E318 .SetTopLightColli
+ 4E328 .GetTopLightColli
+@rel/light_collision_master_exec.cpp 4E338-4E588
+ 4E338 lightCollisionManagerExec
+@rel/light_collision_manager_dtor.cpp 4E588-4E654
+ 4E588 lightCollisionManagerDtor
+@rel/light_collision_manager_ctor.cpp 4E654-4E700
+ 4E654 lightCollisionManagerCtor
+@rel/light_collision_tdisp.cpp 4E700-4E704
+ 4E700 TObjLightColli::TDisp
+@rel/light_collision_check_body.cpp 4E704-4EB14
+ 4E704 TObjLightColli::CheckCollisionedPlayerBody
+@rel/light_collision_exec.cpp 4EB14-4EE40
+ 4EB14 lightCollisionExec
+~ 4EE40-4EFB8 1fn (light_collision_edit)
+@rel/light_collision_dtor.cpp 4EFB8-4F084
+ 4EFB8 lightCollisionDtor
+@rel/light_collision_ctor.cpp 4F084-4F29C
+ 4F084 lightCollisionCtor
+@rel/light_collision_create.cpp 4F29C-4F2E4
+ 4F29C lightCollisionCreate
+@rel/light_collision_register.cpp 4F2E4-4F37C
+ 4F2E4 lightCollisionRegister
+@rel/o_invoke_colli.cpp 4F37C-4FC90
+ 4F37C InvokeEditThunk
+ 4F384 TObjSetInvokeColli::SetCommuicateFlag
+ 4F3E4 .CheckHitPlayer
+ 4F4B8 .TDisp
+ 4F4FC .Exec
+ 4F6F0 .dtor
+ 4F7D4 .ctor
+ 4F958 .EditOnChange
+ 4FA50 invokeCollisionCreate
+ 4FBFC invokeCollisionRegister
+@rel/push_pull_switch_check.cpp 4FC98-50064
+ 4FC98 pushPullSwitchCheckCollision
+@rel/push_pull_switch_set_position.cpp 50E24-510B0
+ 50E24 pushPullSwitchSetPosition
+@rel/push_pull_switch_set_parameter.cpp 510B0-511D8
+ 510B0 pushPullSwitchSetParameter
+@rel/push_pull_switch_change_texture.cpp 511D8-51234
+ 511D8 pushPullSwitchChangeTextureForLightPart
+@rel/push_pull_switch_dtor.cpp 51234-512F4
+ 51234 pushPullSwitchDtor
+@rel/push_pull_switch_light_render.cpp 515EC-5169C
+ 515EC pushPullSwitchLightRender
+@rel/push_pull_switch_edit.cpp 5169C-516F8
+ 5169C pushPullSwitchEditOnChange
+@rel/push_pull_switch_hooks.cpp 516F8-5191C
+ 516F8 pushPullSwitchReset
+ 5172C pushPullSwitchUnload
+ 51750 pushPullSwitchLoad
+ 518D4 pushPullSwitchCreate
+@rel/push_pull_switch_register.cpp 5191C-519CC
+ 5191C pushPullSwitchRegister
+@rel/searcher_strategy_search_light.cpp 519F0-51E4C
+ 519F0 TEnemySearcher_StrategySearchLight::StrategyMode_Siren
+ 51AD0 .StrategyMode_Attack
+ 51C0C .StrategyMode_Wander
+ 51CCC .StrategyMode_Walk
+ 51D8C .StrategyMode_Wait
+@rel/searcher_strategy_mgun.cpp 51F00-52450
+ 51F00 TEnemySearcher_StrategyMGun::StrategyMode_Ready
+ 52034 .StrategyMode_Attack
+ 520F8 .StrategyMode_Search
+ 52210 .StrategyMode_Wander
+ 522D0 .StrategyMode_Walk
+ 52390 .StrategyMode_Wait
+@rel/searcher_strategy_shot.cpp 52504-52B28
+ 52504 TEnemySearcher_StrategyShot::StrategyMode_ThunderShoot
+ 525CC .StrategyMode_Ready
+ 52700 .StrategyMode_Attack
+ 527D0 .StrategyMode_Search
+ 528E8 .StrategyMode_Wander
+ 529A8 .StrategyMode_Walk
+ 52A68 .StrategyMode_Wait
+@rel/searcher_strategy_bomb.cpp 52BDC-530B0
+ 52BDC TEnemySearcher_StrategyBomb::StrategyMode_Attack
+ 52D30 .StrategyMode_Search
+ 52E30 .StrategyMode_Wander
+ 52F00 .StrategyMode_Walk
+ 52FD8 .StrategyMode_Wait
+@rel/searcher_strategy_laser.cpp 530F0-531F8
+ 530F0 TEnemySearcher_StrategyLaser::StrategyMode_Wander
+ 53148 .StrategyMode_Walk
+ 531A0 .StrategyMode_Wait
+@rel/searcher_strategy_needle.cpp 53238-536A4
+ 53238 TEnemySearcher_StrategyNeedle::StrategyMode_Search
+ 533B0 .StrategyMode_Wander
+ 534BC .StrategyMode_Walk
+ 535B0 .StrategyMode_Wait
+@rel/searcher_strategy_modes.cpp 536F0-54018
+ 536F0 TEnemySearcher_Strategy::SetUpFirst
+ 5385C .IsReqChangeMode
+ 53C20 .StrategyMode_Idle
+ 53C40 .StrategyMode_ThunderShootReturn
+ 53C60 .StrategyMode_ThunderShoot
+ 53D18 .StrategyMode_Siren
+ 53D38 .StrategyMode_Ready
+ 53D58 .StrategyMode_Destroy
+ 53D78 .StrategyMode_Attack
+ 53EB4 .StrategyMode_Tornado
+ 53ED4 .StrategyMode_WanderWithAttack
+ 53EF4 .StrategyMode_WalkWithAttack
+ 53EF8 .StrategyMode_Search
+ 53FB8 .StrategyMode_Wander
+ 53FD8 .StrategyMode_Walk
+ 53FF8 .StrategyMode_Wait
+@rel/searcher_strategy_exec.cpp 54018-541A0
+ 54018 TEnemySearcher_Strategy::ExecStrategyMode
+@rel/searcher_strategy_execute.cpp 54288-54320
+ 54288 TEnemyStrategy<17TObjEnemySearcher>::Execute
+@rel/searcher_sound_limit.cpp 5447C-547BC
+ 5447C searcherSoundLimitExec
+ 5458C searcherSoundLimitEntry
+ 545B0 searcherSoundLimitDtor
+ 54634 searcherSoundLimitCtor
+ 546AC searcherSoundLimitAdd
+ 546E4 searcherSoundLimitCreate
+ 54794 searcherSoundLimitForget
+ 547A8 searcherSoundLimitForget2
+@rel/searcher_sleep.cpp 547BC-54930
+ 547BC TObjEnemySearcher::OnResume
+ 54850 .OnSleep
+ 548C0 .IsSleep
+@rel/searcher_cancel.cpp 54930-549D8
+ 54930 searcherPlaySound
+ 5497C TObjEnemySearcher::Cancel
+ 549B4 .AddItemBox
+@rel/searcher_score.cpp 54B20-54CBC
+ 54B20 TObjEnemySearcher::AddScore
+ 54BB8 .GetSearcherBodyAngle
+ 54C40 .TurnToAimForSearcher
+@rel/searcher_hit_point.cpp 54CBC-54D8C
+ 54CBC TObjEnemySearcher::CheckHitPoint
+@rel/searcher_search_player_for.cpp 54EB8-55070
+ 54EB8 TObjEnemySearcher::SearchPlayerForSearcher
+ 54F50 .SearchPlayerFirst
+@rel/searcher_gadget_mode.cpp 55070-550B0
+ 55070 TObjEnemySearcher::ReqChangeGadgetMode
+@rel/searcher_shadow.cpp 5512C-551F0
+ 5512C TObjEnemySearcher::CheckCameraFrustumTestForShadow
+@rel/searcher_disp_shadow.cpp 551F0-552B8
+ 551F0 TObjEnemySearcher::DispShadow
+@rel/searcher_disp.cpp 552B8-5533C
+ 552B8 TObjEnemySearcher::DispTrans
+ 552BC .DispOpaq
+@rel/searcher_check_direction.cpp 5533C-554DC
+ 5533C TObjEnemySearcher::CheckDirectionOfPlayerRangeIn
+@rel/searcher_target.cpp 554DC-557A8
+ 554DC TObjEnemySearcher::GetMachineGunAttackAngle
+ 554E4 .GetTargetAngle
+ 556B8 .GetTargetVec
+@rel/searcher_aim_first.cpp 557A8-558A4
+ 557A8 TObjEnemySearcher::SetUpAimPositionFirst
+@rel/searcher_walk_to_aim.cpp 55C84-55D8C
+ 55C84 TObjEnemySearcher::WalkToAim
+@rel/searcher_md_siren.cpp 5631C-5666C
+ 5631C TObjEnemySearcher::EnemyMD_Siren
+ 5642C .EnemyMD_Destroy
+ 564B4 .EnemyMD_Attack
+ 565C0 .EnemyMD_Search
+@rel/searcher_md_ready.cpp 5666C-568F4
+ 5666C TObjEnemySearcher::EnemyMD_Ready
+@rel/searcher_md_wander_turn.cpp 568F4-568FC
+ 568F4 TObjEnemySearcher::EnemyMD_WanderTurn
+ 568F8 .EnemyMD_WanderWalk
+@rel/searcher_md_wander.cpp 56A00-56E6C
+ 56A00 TObjEnemySearcher::EnemyMD_WanderWithAttack
+ 56C90 .EnemyMD_Wander
+@rel/searcher_md_walk.cpp 56E6C-573AC
+ 56E6C TObjEnemySearcher::EnemyMD_Turn
+ 56E70 .EnemyMD_WalkWithAttack
+ 56F58 .EnemyMD_Walk
+ 572AC .EnemyMD_Wait
+ 5732C .EnemyMD_Idle
+@rel/searcher_ctrl.cpp 573AC-57458
+ 573AC TObjEnemySearcher::CtrlWaitPos
+ 57410 .CtrlGadget
+@rel/searcher_jet.cpp 581E8-58324
+ 581E8 TObjEnemySearcher::UpdateJetFrame
+ 582F0 .UpdateOnEdit
+@rel/searcher_destroy_clump.cpp 59010-5911C
+ 59010 TObjEnemySearcher::DestroyClump
+@rel/searcher_clone_clump.cpp 5911C-59588
+ 5911C TObjEnemySearcher::CloneClump
+@rel/searcher_reset.cpp 59588-5968C
+ 59588 TObjEnemySearcher::ResetVariable
+@rel/searcher_create_instance.cpp 59C80-59CD4
+ 59C80 TObjEnemySearcher::CreateInstance
+@rel/searcher_edit.cpp 59CD4-5A0A4
+ 59CD4 TObjEnemySearcher::EditOnChange
+@rel/searcher_unload.cpp 5A0A4-5A170
+ 5A0A4 searcherObjectUnload
+@rel/searcher_load.cpp 5A170-5A3E4
+ 5A170 searcherObjectLoad
+@rel/searcher_create.cpp 5A3E4-5A42C
+ 5A3E4 searcherObjectCreate
+@rel/searcher_register.cpp 5A440-5A540
+ 5A440 searcherObjectRegister
+@rel/enemy_gadget_bomb_disp.cpp 5A548-5A66C
+ 5A548 TEnemyGadgetBomb::CanDisp
+ 5A5C4 .Disp
+@rel/enemy_gadget_bomb_explosion.cpp 5A66C-5A7D4
+ 5A66C TEnemyGadgetBomb::Explosion
+@rel/enemy_gadget_bomb_calc.cpp 5A7D4-5A994
+ 5A7D4 TEnemyGadgetBomb::CalcParameter
+@rel/enemy_gadget_bomb_dtor.cpp 5AEBC-5AF58
+ 5AEBC TEnemyGadgetBomb::dtor
+@rel/enemy_gadget_bomb_ctor.cpp 5AF58-5B0F8
+ 5AF58 TEnemyGadgetBomb::ctor
+@rel/gadget_search_light.cpp 5B0F8-5B1EC
+ 5B0F8 TEnemyGadgetSearchLight::CanDisp
+ 5B12C .DispTrans
+ 5B178 .DispOpaq
+ 5B1CC .ReqGadgetMode
+@rel/gadget_search_light_cdtor.cpp 5B538-5B6A4
+ 5B538 TEnemyGadgetSearchLight::SetClump
+ 5B540 .dtor
+ 5B5E4 .ctor
+@rel/gadget_bomber.cpp 5B6A4-5B760
+ 5B6A4 TEnemyGadgetBomber::CanDisp
+ 5B6D8 .ReqGadgetMode
+ 5B6F8 .DispOpaq
+@rel/gadget_bomber_clump.cpp 5BFD4-5C12C
+ 5BFD4 TEnemyGadgetBomber::DestroyClump
+ 5C048 .CloneClump
+@rel/gadget_bomber_cdtor.cpp 5C12C-5C358
+ 5C12C TEnemyGadgetBomber::dtor
+ 5C204 .ctor
+@rel/gadget_bomber_static.cpp 5C358-5C434
+ 5C358 TEnemyGadgetBomber::Finalize
+ 5C384 .Initialize
+@rel/gadget_laser_mode.cpp 5C434-5C470
+ 5C434 TEnemyGadgetLaser::CanDisp
+ 5C464 .ReqGadgetMode
+@rel/gadget_laser_disp.cpp 5C6BC-5C798
+ 5C6BC TEnemyGadgetLaser::DispTrans
+ 5C750 .DispOpaq
+@rel/gadget_laser_update.cpp 5CCC4-5CFB0
+ 5CCC4 TEnemyGadgetLaser::Update
+ 5CDBC .DestroyClump
+ 5CE5C .CloneClump
+@rel/gadget_laser_dtor.cpp 5CFB0-5D0A8
+ 5CFB0 TEnemyGadgetLaser::dtor
+@rel/gadget_laser_ctor.cpp 5D0A8-5D330
+ 5D0A8 TEnemyGadgetLaser::ctor
+@rel/gadget_laser_static.cpp 5D330-5D3D4
+ 5D330 TEnemyGadgetLaser::Finalize
+ 5D334 .Initialize
+@rel/gadget_laser_beam.cpp 5D3D4-5D448
+ 5D3D4 sEffLeserBeam::Alive
+ 5D3F4 .Move
+@rel/gadget_mgun.cpp 5D448-5D4D0
+ 5D448 TEnemyGadgetMGun::CanDisp
+ 5D47C .ReqGadgetMode
+ 5D488 .DispOpaq
+@rel/gadget_mgun_fire.cpp 5D4D0-5D87C
+ 5D4D0 TEnemyGadgetMGun::Fire
+ 5D6E8 .SetUpFire
+ 5D74C .StandBy
+ 5D81C .NoAction
+@rel/gadget_mgun_cdtor.cpp 5DD34-5DDD8
+ 5DD34 TEnemyGadgetMGun::dtor
+@rel/gadget_shot.cpp 5DE7C-5DF48
+ 5DE7C TEnemyGadgetShot::Cancel
+ 5DEC0 .CanDisp
+ 5DEF4 .ReqGadgetMode
+ 5DF00 .DispOpaq
+@rel/gadget_shot_fire.cpp 5DF48-5E2BC
+ 5DF48 TEnemyGadgetShot::Fire
+ 5E1E0 .StandBy
+ 5E280 .NoAction
+@rel/gadget_shot_cdtor.cpp 5E6DC-5E778
+ 5E6DC TEnemyGadgetShot::dtor
+@rel/gadget_needle.cpp 5E7F0-5E950
+ 5E7F0 TEnemyGadgetNeedle::CanDisp
+ 5E844 .DispTrans
+ 5E8FC .DispOpaq
+ 5E944 .ReqGadgetMode
+@rel/gadget_needle_update.cpp 5E950-5EBD4
+ 5E950 TEnemyGadgetNeedle::Update
+@rel/gadget_needle_cdtor.cpp 5EBD4-5ED10
+ 5EBD4 TEnemyGadgetNeedle::dtor
+ 5EC78 .ctor
+@rel/gadget_needle_static.cpp 5ED10-5EE30
+ 5ED10 TEnemyGadgetNeedle::Finalize
+ 5ED3C .Initialize
+@rel/enemy_gadget_dtor.cpp 5EE30-5EEA4
+ 5EE30 TEnemyGadget::dtor
+@rel/gadget_laser_sleep.cpp 5EEA8-5EEC0
+ 5EEA8 TEnemyGadgetLaser::Sleep
+ 5EEB4 .Resume
+@rel/pawn_release_buffer.cpp 5EEC0-5EF08
+ 5EEC0 pawnReleaseBuffer
+@rel/machine_gun_control.cpp 5EF08-5F180
+ 5EF08 machineGunSetAimVector
+ 5EF94 TMachineGun::SetAimPosition
+ 5F008 machineGunSetAngle
+ 5F048 TMachineGun::SetPosition
+ 5F088 .Exec
+ 5F100 .Stop
+ 5F140 .Run
+@rel/machine_gun_cdtor.cpp 5F180-5F40C
+ 5F180 TMachineGun::dtor
+ 5F22C .ctor
+ 5F30C .Create
+@rel/searcher_ground_move.cpp 5F40C-5F680
+ 5F40C searcherGroundMove
+@rel/searcher_ground_exec.cpp 5F680-5F77C
+ 5F680 searcherGroundDisp
+ 5F684 searcherGroundExec
+@rel/searcher_ground_dtor.cpp 5F77C-5F800
+ 5F77C searcherGroundDtor
+@rel/searcher_ground_ctor.cpp 5F800-5F8B0
+ 5F800 searcherGroundCtor
+@rel/formgate_sub_check.cpp 5F8B0-5F988
+ 5F8B0 TObjFormGateSub::CheckLeaderPlayerInGate
+@rel/formgate_sub_exec.cpp 5F988-5FC14
+ 5F988 TObjFormGateSub::Exec
+@rel/formgate_sub_dtor.cpp 5FC14-5FC98
+ 5FC14 formgateSubDtor
+@rel/formgate_sub_ctor.cpp 5FC98-5FD98
+ 5FC98 TObjFormGateSub::ctor
+@rel/formgate_sub_spheres.cpp 5FD98-5FE88
+ 5FD98 formgateSubSetSpheres
+ 5FDC8 formgateSubSetAtomicSphere
+@rel/formgate_disp.cpp 60308-605A0
+ 60308 TObjFormGate::Disp
+@rel/formgate_exec.cpp 605A0-60728
+ 605A0 TObjFormGate::Exec
+@rel/formgate_set_parameter.cpp 60BF0-60C70
+ 60BF0 TObjFormGate::SetParameter
+@rel/formgate_dtor.cpp 60C70-60D50
+ 60C70 TObjFormGate::dtor
+@rel/formgate_edit.cpp 61220-61290
+ 61220 TObjFormGate::EditOnChange
+@rel/formgate_unload.cpp 61290-61300
+ 61290 formgateObjectUnload
+@rel/formgate_load.cpp 61300-616EC
+ 61300 formgateObjectLoad
+@rel/formgate_create.cpp 616EC-61734
+ 616EC formgateObjectCreate
+@rel/formgate_callback.cpp 61734-61848
+ 61734 callbackSetMaterial
+@rel/formgate_register.cpp 61848-618F0
+ 61848 formgateObjectRegister
+@rel/bobsleigh_set_arrow_position.cpp 618F8-61B7C
+ 618F8 TObjBobsleigh::SetArrowPosition
+@rel/bobsleigh_double_path_angle.cpp 61B7C-61DA8
+ 61B7C TObjBobsleigh::CalcDoublePathAngle
+@rel/bobsleigh_merge_path_pos.cpp 632E8-63390
+ 632E8 TObjBobsleigh::GetMergePathPos
+@rel/bobsleigh_init_signal.cpp 63900-63BD0
+ 63900 TObjBobsleigh::InitStartSignal
+ 63A68 .InitGoalSignal
+@rel/bobsleigh_check_damage.cpp 66774-66C48
+ 66774 TObjBobsleigh::CheckBobDamage
+@rel/bobsleigh_riders.cpp 66C48-66DD0
+ 66C48 TObjBobsleigh::RemovePlayer
+ 66CC8 .SetInvinc
+@rel/bobsleigh_player_ride.cpp 66DD0-670EC
+ 66DD0 TObjBobsleigh::PlayerRide
+@rel/bobsleigh_players_ride.cpp 670EC-677F0
+ 670EC TObjBobsleigh::PlayersRide
+@rel/bobsleigh_catch_leader.cpp 67CE4-67E5C
+ 67CE4 TObjBobsleigh::CatchLeaderPlayer
+@rel/bobsleigh_search.cpp 67E5C-67F08
+ 67E5C TObjBobsleigh::SearchAtomicFromFrame
+ 67EA4 SearchAtomicFromFrameCallBack
+ 67EC4 TObjBobsleigh::SearchNodeFrameFromNodeID
+@rel/bobsleigh_tdisp.cpp 67F08-682AC
+ 67F08 TObjBobsleigh::TDisp
+@rel/bobsleigh_disp.cpp 682AC-68514
+ 682AC TObjBobsleigh::Disp
+@rel/bobsleigh_launcher.cpp 69D70-69EF4
+ 69D70 bobsleighS08ColliFlag
+ 69DDC TObjBobsleigh::SetPositionLauncher
+@rel/bobsleigh_set_player_position.cpp 69EF4-6A0CC
+ 69EF4 bobsleighSetPlayerPosition
+@rel/bobsleigh_set_camera.cpp 6A0CC-6A438
+ 6A0CC TObjBobsleigh::SetCameraPosition
+@rel/bobsleigh_set_position.cpp 6A438-6A7CC
+ 6A438 TObjBobsleigh::SetPosition
+@rel/bobsleigh_dtor.cpp 6A7CC-6AA64
+ 6A7CC TObjBobsleigh::dtor
+@rel/bobsleigh_hooks.cpp 6BABC-6BB9C
+ 6BABC bobsleighObjectUnload
+ 6BB10 bobsleighObjectLoad
+@rel/bobsleigh_set.cpp 6BB9C-6BE14
+ 6BB9C SetBobsleigh_SpecialModel
+ 6BC74 SetBobsleigh
+ 6BD4C BobsleighParam::ctor
+@rel/eff_spark_destroy.cpp 6C12C-6C19C
+ 6C12C effSparkDestroy
+@rel/eff_spark_tdisp.cpp 6C350-6C408
+ 6C350 EffSpark::TDisp
+@rel/eff_spark.cpp 6C6D8-6CA68
+ 6C6D8 effSparkClearAll
+ 6C770 effSparkLoad
+ 6C7D0 EffSpark::dtor
+ 6C860 .ctor
+ 6C8BC effSparkEnd
+ 6C914 effSparkInit
+@rel/no_input_collision_tdisp.cpp 6CA68-6CB54
+ 6CA68 noInputCollisionTDisp
+@rel/no_input_collision_parameter.cpp 6D638-6D688
+ 6D638 noInputCollisionParameter
+@rel/no_input_collision_set_parameter.cpp 6D688-6D6E8
+ 6D688 noInputCollisionSetParameter
+@rel/no_input_collision_dtor.cpp 6D6E8-6D7B8
+ 6D6E8 noInputCollisionDtor
+@rel/no_input_collision_edit.cpp 6DC14-6DD3C
+ 6DC14 noInputCollisionEditOnChange
+@rel/no_input_collision_hooks.cpp 6DD3C-6DD8C
+ 6DD3C noInputCollisionObjectUnload
+ 6DD40 noInputCollisionObjectLoad
+ 6DD44 noInputCollisionObjectCreate
+@rel/no_input_collision_register.cpp 6DD8C-6DE34
+ 6DD8C noInputCollisionObjectRegister
+@rel/hint_ball_create_balls.cpp 6E298-6E4D0
+ 6E298 HintBall::CreateBalls
+@rel/hint_ball_ctor.cpp 6E978-6EBD8
+ 6E978 HintBall::ctor
+@rel/hintring_same_id.cpp 6EBD8-6EC1C
+ 6EBD8 TObjHintRing::IsThereAnySameCommunicateId
+@rel/hintring_check_touched.cpp 6EC1C-6EE60
+ 6EC1C TObjHintRing::CheckTouchedByLeader
+@rel/hintring_tdisp.cpp 6EE60-6EF20
+ 6EE60 TObjHintRing::TDisp
+@rel/hintring_set_position.cpp 6FB58-6FC78
+ 6FB58 TObjHintRing::SetPosition
+@rel/hintring_dtor.cpp 6FC78-6FE18
+ 6FC78 TObjHintRing::dtor
+@rel/hintring_edit.cpp 701D8-70234
+ 701D8 hintringEditOnChange
+@rel/hintring_hooks.cpp 70234-70378
+ 70234 hintringObjectReset
+ 70238 hintringObjectUnload
+ 70288 hintringObjectLoad
+ 70330 hintringObjectCreate
+@rel/hintring_bind.cpp 70378-703D4
+ 70378 hintringBind
+@rel/hintring_field.cpp 703D4-7040C
+ 703D4 hintringFieldCallback
+@rel/hintring_render.cpp 7040C-704C4
+ 7040C hintringLightRender
+@rel/hintring_rgb.cpp 704C4-70518
+ 704C4 hintringGetRGB_Rw
+@rel/hintring_rgb_u32.cpp 70790-707DC
+ 70790 hintringGetRGB
+@rel/hintring_register.cpp 707DC-708B0
+ 707DC hintringObjectRegister
+@rel/o_setDamegeCollision.cpp 708B8-70DF0
+ 708B8 setDamageCollisionTDisp
+ 708BC setDamageCollisionExec
+ 709B4 setDamageCollisionDtor
+ 70A4C setDamageCollisionCtor
+ 70B54 setDamageCollisionEditOnChange
+ 70C20 startObjSetDamageCollision
+ 70D50 setDamageCollisionRegister
+ 70DE8 setDamageCollisionEditThunk
+@rel/bush_edit.cpp 714C8-714F8
+ 714C8 bushEditOnChange
+@rel/bush_reset.cpp 714F8-714FC
+ 714F8 bushReset
+@rel/bush_unload.cpp 714FC-71548
+ 714FC bushUnload
+@rel/bush_load.cpp 71548-7163C
+ 71548 bushLoad
+@rel/bush_create.cpp 716D0-717F0
+ 716D0 bushCreate
+@rel/bush_register.cpp 717F0-718A0
+ 717F0 bushRegister
+@rel/butterfly_edit.cpp 726A4-72724
+ 726A4 butterflyEditOnChange
+@rel/butterfly_reset.cpp 72724-72728
+ 72724 butterflyReset
+@rel/butterfly_unload.cpp 72728-72790
+ 72728 butterflyUnload
+@rel/butterfly_load.cpp 72790-728A4
+ 72790 butterflyLoad
+@rel/butterfly_create.cpp 72938-72980
+ 72938 butterflyCreate
+@rel/butterfly_register.cpp 72980-72A30
+ 72980 butterflyRegister
+@rel/float_j_dtor.cpp 72F54-73014
+ 72F54 TObjFloatJ::dtor
+@rel/float_j_ctor.cpp 73014-7312C
+ 73014 TObjFloatJ::ctor
+@rel/floatj_edit.cpp 7312C-73150
+ 7312C floatjEditOnChange
+@rel/floatj_hooks.cpp 73150-73214
+ 73150 floatjReset
+ 73154 floatjUnload
+ 73198 floatjLoad
+@rel/float_j_create.cpp 73214-73354
+ 73214 floatjCreate
+@rel/floatj_register.cpp 73354-73400
+ 73354 floatjRegister
+@rel/obj_flower_edit.cpp 74654-746E4
+ 74654 flowerEditOnChange
+@rel/flower_create.cpp 747E8-74830
+ 747E8 flowerCreate
+@rel/obj_flower_register.cpp 74830-748E0
+ 74830 flowerRegister
+@rel/froggreen_reset.cpp 76E38-76E3C
+ 76E38 froggreenReset
+@rel/froggreen_unload.cpp 76E3C-76EA4
+ 76E3C froggreenUnload
+@rel/froggreen_load.cpp 76EA4-770A0
+ 76EA4 froggreenLoad
+@rel/froggreen_create.cpp 77134-7717C
+ 77134 froggreenCreate
+@rel/froggreen_register.cpp 7717C-7722C
+ 7717C froggreenRegister
+@rel/ivyjump_hooks.cpp 79250-794B4
+ 79250 ivyjumpReset
+ 79254 ivyjumpUnload
+ 792B4 ivyjumpLoad
+@rel/ivyjump_create.cpp 79548-79590
+ 79548 ivyjumpCreate
+@rel/ivyjump_register.cpp 79590-79640
+ 79590 ivyjumpRegister
+@rel/kazariobj_reset.cpp 79FCC-79FD0
+ 79FCC kazariobjReset
+@rel/kazariobj_unload.cpp 79FD0-7A038
+ 79FD0 kazariobjUnload
+@rel/kazariobj_load.cpp 7A038-7A14C
+ 7A038 kazariobjLoad
+@rel/kazariobj_create.cpp 7A1E0-7A3BC
+ 7A1E0 kazariobjCreate
+@rel/kazariobj_register.cpp 7A3BC-7A46C
+ 7A3BC kazariobjRegister
+@rel/leaf_aa_dtor.cpp 7AA0C-7AAE8
+ 7AA0C TObjLeafAA::dtor
+@rel/leafaa_edit.cpp 7ABE8-7AC0C
+ 7ABE8 leafaaEditOnChange
+@rel/leafaa_hooks.cpp 7AC0C-7AC5C
+ 7AC0C leafaaReset
+ 7AC10 leafaaUnload
+@rel/leafaa_load.cpp 7AC5C-7ACD8
+ 7AC5C leafaaLoad
+@rel/leaf_aa_create.cpp 7ACD8-7AE00
+ 7ACD8 leafaaCreate
+@rel/leafaa_register.cpp 7AE00-7AEB0
+ 7AE00 leafaaRegister
+@rel/mushroom_hooks.cpp 7BC04-7BE0C
+ 7BC04 mushroomReset
+ 7BC08 mushroomUnload
+ 7BC68 mushroomLoad
+@rel/mushroom_create.cpp 7BEA0-7BEE8
+ 7BEA0 mushroomCreate
+@rel/mushroom_register.cpp 7BEE8-7BF98
+ 7BEE8 mushroomRegister
+@rel/palm_dtor.cpp 7C544-7C644
+ 7C544 TObjPalm::dtor
+@rel/palm_hooks.cpp 7C930-7CA50
+ 7C930 palmReset
+ 7C934 palmUnload
+ 7C99C palmLoad
+@rel/palm_create.cpp 7CA50-7CC2C
+ 7CA50 palmCreate
+@rel/palm_register.cpp 7CC2C-7CCDC
+ 7CC2C palmRegister
+@rel/pepe_hooks.cpp 7DAA8-7DCA8
+ 7DAA8 pepeReset
+ 7DAAC pepeUnload
+ 7DAF0 pepeLoad
+@rel/pepe_create.cpp 7DD3C-7DD84
+ 7DD3C pepeCreate
+@rel/pepe_register.cpp 7DD84-7DE34
+ 7DD84 pepeRegister
+@rel/pond_reset.cpp 7EBA0-7EBA4
+ 7EBA0 pondReset
+@rel/pond_unload.cpp 7EBA4-7EC14
+ 7EBA4 pondUnload
+@rel/pond_load.cpp 7EC14-7ED0C
+ 7EC14 pondLoad
+@rel/pond_create.cpp 7ED0C-7EEB4
+ 7ED0C pondCreate
+@rel/pond_register.cpp 7EEB4-7EF64
+ 7EEB4 pondRegister
+@rel/powder_dtor.cpp 7FE28-7FF54
+ 7FE28 TObjPowder::dtor
+@rel/powder_ctor.cpp 7FF54-80010
+ 7FF54 TObjPowder::ctor
+@rel/powder_edit.cpp 80010-80114
+ 80010 powderEditOnChange
+@rel/powder_hooks.cpp 80114-80180
+ 80114 powderReset
+ 80118 powderUnload
+@rel/powder_load.cpp 80180-80218
+ 80180 powderLoad
+@rel/powder_create.cpp 80218-802FC
+ 80218 powderCreate
+@rel/powder_register.cpp 802FC-803AC
+ 802FC powderRegister
+@rel/rainfloor_hooks.cpp 80ED4-80F04
+ 80ED4 rainfloorReset
+ 80ED8 rainfloorUnload
+@rel/rainfloor_load.cpp 80F04-80F68
+ 80F04 rainfloorLoad
+@rel/rainfloor_create.cpp 80F68-80FB0
+ 80F68 rainfloorCreate
+@rel/rainfloor_register.cpp 80FB0-81060
+ 80FB0 rainfloorRegister
+@rel/rainfruit_edit.cpp 82BEC-82C30
+ 82BEC rainfruitEditOnChange
+@rel/rainfruit_reset.cpp 82C30-82C34
+ 82C30 rainfruitReset
+@rel/rainfruit_unload.cpp 82C34-82C84
+ 82C34 rainfruitUnload
+@rel/rainfruit_create.cpp 82E8C-82ED4
+ 82E8C rainfruitCreate
+@rel/rainfruit_register.cpp 82ED4-82F84
+ 82ED4 rainfruitRegister
+@rel/rainfruitmi_hooks.cpp 8427C-84340
+ 8427C rainfruitmiReset
+ 84280 rainfruitmiUnload
+ 842C4 rainfruitmiLoad
+@rel/rainfruitmi_create.cpp 84340-844D0
+ 84340 rainfruitmiCreate
+@rel/rainfruitmi_register.cpp 844D0-84570
+ 844D0 rainfruitmiRegister
+@rel/rainivy_edit.cpp 85628-8567C
+ 85628 rainivyEditOnChange
+@rel/rainivy_hooks.cpp 8567C-856C4
+ 8567C rainivyReset
+ 85680 rainivyUnload
+@rel/rainivy_load.cpp 856C4-857D4
+ 856C4 rainivyLoad
+@rel/rainivy_create.cpp 857D4-8581C
+ 857D4 rainivyCreate
+@rel/rainivy_register.cpp 8581C-858CC
+ 8581C rainivyRegister
+@rel/rainleaf_hooks.cpp 87030-87060
+ 87030 rainleafReset
+ 87034 rainleafUnload
+@rel/rainleaf_load.cpp 87060-87100
+ 87060 rainleafLoad
+@rel/rainleaf_create.cpp 87100-87148
+ 87100 rainleafCreate
+@rel/rainleaf_register.cpp 87148-871F8
+ 87148 rainleafRegister
+@rel/rainmush_edit.cpp 888BC-888F0
+ 888BC rainmushEditOnChange
+@rel/rainmush_reset.cpp 888F0-888F4
+ 888F0 rainmushReset
+@rel/rainmush_unload.cpp 888F4-88944
+ 888F4 rainmushUnload
+@rel/rainmush_load.cpp 88944-88A10
+ 88944 rainmushLoad
+@rel/rainmush_create.cpp 88A10-88A58
+ 88A10 rainmushCreate
+@rel/rainmush_register.cpp 88A58-88B08
+ 88A58 rainmushRegister
+@rel/raintree_edit.cpp 89CD8-89D10
+ 89CD8 raintreeEditOnChange
+@rel/raintree_hooks.cpp 89D10-89D40
+ 89D10 raintreeReset
+ 89D14 raintreeUnload
+@rel/raintree_load.cpp 89D40-89DE0
+ 89D40 raintreeLoad
+@rel/raintree_create.cpp 89DE0-89E28
+ 89DE0 raintreeCreate
+@rel/raintree_register.cpp 89E28-89ED4
+ 89E28 raintreeRegister
+@rel/redweed_edit.cpp 8AF6C-8AFCC
+ 8AF6C redweedEditOnChange
+@rel/redweed_hooks.cpp 8AFCC-8AFFC
+ 8AFCC redweedReset
+ 8AFD0 redweedUnload
+@rel/redweed_create.cpp 8B0F0-8B138
+ 8B0F0 redweedCreate
+@rel/redweed_register.cpp 8B138-8B1F0
+ 8B138 redweedRegister
+@rel/sida_dtor.cpp 8B704-8B7F0
+ 8B704 TObjSida::dtor
+@rel/sida_ctor.cpp 8B7F0-8B8F0
+ 8B7F0 TObjSida::ctor
+@rel/sida_edit.cpp 8B8F0-8B920
+ 8B8F0 sidaEditOnChange
+@rel/sida_hooks.cpp 8B920-8BA08
+ 8B920 sidaReset
+ 8B924 sidaUnload
+ 8B970 sidaLoad
+@rel/sida_create.cpp 8BA08-8BB30
+ 8BA08 sidaCreate
+@rel/sida_register.cpp 8BB30-8BBE0
+ 8BB30 sidaRegister
+@rel/spring_mush_reset.cpp 8CC54-8CC58
+ 8CC54 springMushReset
+@rel/spring_mush_unload.cpp 8CC58-8CC84
+ 8CC58 springMushUnload
+@rel/spring_mush_load.cpp 8CC84-8CD04
+ 8CC84 springMushLoad
+@rel/spring_mush_create.cpp 8CD04-8CD4C
+ 8CD04 springMushCreate
+@rel/spring_mush_register.cpp 8CD4C-8CDFC
+ 8CD4C springMushRegister
+@rel/stop_rain_tdisp.cpp 8CEBC-8CEE0
+ 8CEBC TObjStopRain::TDisp
+@rel/stop_rain_dtor.cpp 8D068-8D100
+ 8D068 TObjStopRain::dtor
+@rel/stop_rain_ctor.cpp 8D100-8D1F4
+ 8D100 TObjStopRain::ctor
+@rel/stoprain_edit.cpp 8D1F4-8D270
+ 8D1F4 stoprainEditOnChange
+@rel/stoprain_hooks.cpp 8D270-8D274
+ 8D270 stoprainReset
+@rel/stop_rain_create.cpp 8D274-8D390
+ 8D274 stoprainCreate
+@rel/stoprain_register.cpp 8D390-8D430
+ 8D390 stoprainRegister
+@rel/tsukushi_hooks.cpp 8DD84-8DF0C
+ 8DD84 tsukushiReset
+ 8DD88 tsukushiUnload
+ 8DDF0 tsukushiLoad
+@rel/tsukushi_create.cpp 8DFA0-8E174
+ 8DFA0 tsukushiCreate
+@rel/tsukushi_register.cpp 8E174-8E224
+ 8E174 tsukushiRegister
+@rel/tuta_create.cpp 8F270-8F2B8
+ 8F270 tutaCreate
+@rel/aligator_reset.cpp 9315C-93160
+ 9315C aligatorReset
+@rel/aligator_unload.cpp 93160-931CC
+ 93160 aligatorUnload
+@rel/aligator_load.cpp 931CC-93324
+ 931CC aligatorLoad
+@rel/aligator_create.cpp 93324-9336C
+ 93324 aligatorCreate
+@rel/aligator_register.cpp 9336C-9341C
+ 9336C aligatorRegister
+@rel/bushsq_dtor.cpp 93854-93930
+ 93854 bushsqDtor
+@rel/bushsq_edit.cpp 93B68-93BB4
+ 93B68 bushsqEditOnChange
+@rel/bushsq_hooks.cpp 93BB4-93C04
+ 93BB4 bushsqReset
+ 93BB8 bushsqUnload
+@rel/bushsq_load.cpp 93C04-93CF8
+ 93C04 bushsqLoad
+@rel/bushsq_register.cpp 93FF4-940A4
+ 93FF4 bushsqRegister
+@rel/bush_zenmai_dtor.cpp 94650-94738
+ 94650 TObjBushZenmai::dtor
+@rel/bush_zenmai_ctor.cpp 94738-94850
+ 94738 TObjBushZenmai::ctor
+@rel/bush_zenmai_edit.cpp 94850-9489C
+ 94850 bushZenmaiEditOnChange
+@rel/bushzenmai_hooks.cpp 9489C-948EC
+ 9489C bushzenmaiReset
+ 948A0 bushzenmaiUnload
+@rel/bushzenmai_load.cpp 948EC-949E0
+ 948EC bushzenmaiLoad
+@rel/bush_zenmai_create.cpp 94A74-94BB4
+ 94A74 bushzenmaiCreate
+@rel/bushzenmai_register.cpp 94BB4-94C64
+ 94BB4 bushzenmaiRegister
+@rel/dispfruit_dtor.cpp 95880-95968
+ 95880 TObjDispFruit::dtor
+@rel/dispfruit_edit.cpp 95D18-95D64
+ 95D18 dispfruitEditOnChange
+@rel/dispfruit_hooks.cpp 95D64-95DB4
+ 95D64 dispfruitReset
+ 95D68 dispfruitUnload
+@rel/dispfruit_load.cpp 95DB4-95EA8
+ 95DB4 dispfruitLoad
+@rel/dispfruit_create.cpp 95F3C-95F84
+ 95F3C dispfruitCreate
+@rel/dispfruit_register.cpp 95F84-96034
+ 95F84 dispfruitRegister
+@rel/reafredgreen_reset.cpp 96F94-96F98
+ 96F94 reafredgreenReset
+@rel/reafredgreen_unload.cpp 96F98-96FE8
+ 96F98 reafredgreenUnload
+@rel/reafredgreen_create.cpp 970C0-97108
+ 970C0 reafredgreenCreate
+@rel/reafredgreen_register.cpp 97108-971B8
+ 97108 reafredgreenRegister
+@rel/mushanim_edit.cpp 980BC-98108
+ 980BC mushanimEditOnChange
+@rel/mushanim_hooks.cpp 98108-98138
+ 98108 mushanimReset
+ 9810C mushanimUnload
+@rel/mushanim_create.cpp 9820C-98254
+ 9820C mushanimCreate
+@rel/mushanim_register.cpp 98254-98304
+ 98254 mushanimRegister
+@rel/redleaves_hooks.cpp 98DAC-98DDC
+ 98DAC redleavesReset
+ 98DB0 redleavesUnload
+@rel/redleaves_create.cpp 98EB0-98EF8
+ 98EB0 redleavesCreate
+@rel/redleaves_register.cpp 98EF8-98FA8
+ 98EF8 redleavesRegister
+@rel/treeleaf_dtor.cpp 99434-9951C
+ 99434 TObjTreeLeaf::dtor
+@rel/treeleaf_edit.cpp 99774-997C0
+ 99774 treeleafEditOnChange
+@rel/treeleaf_hooks.cpp 997C0-99904
+ 997C0 treeleafReset
+ 997C4 treeleafUnload
+ 99810 treeleafLoad
+@rel/treeleaf_create.cpp 99998-999E0
+ 99998 treeleafCreate
+@rel/treeleaf_register.cpp 999E0-99A90
+ 999E0 treeleafRegister
+@rel/tutab_create.cpp 9AB28-9AB70
+ 9AB28 tutabCreate
+@rel/tutac_create.cpp 9BCD8-9BD20
+ 9BCD8 tutacCreate
+@rel/water_plant_dtor.cpp 9C344-9C420
+ 9C344 TObjWaterPlant::dtor
+@rel/waterplant_edit.cpp 9C518-9C564
+ 9C518 waterplantEditOnChange
+@rel/waterplant_hooks.cpp 9C564-9C6A8
+ 9C564 waterplantReset
+ 9C568 waterplantUnload
+ 9C5B4 waterplantLoad
+@rel/water_plant_create.cpp 9C73C-9C85C
+ 9C73C waterplantCreate
+@rel/waterplant_register.cpp 9C85C-9C90C
+ 9C85C waterplantRegister
+@rel/water_surface_dtor.cpp 9CE08-9CEE4
+ 9CE08 TObjWaterSurface::dtor
+@rel/watersurface_hooks.cpp 9CFE0-9D0E4
+ 9CFE0 watersurfaceReset
+ 9CFE4 watersurfaceUnload
+ 9D030 watersurfaceLoad
+@rel/water_surface_create.cpp 9D0E4-9D204
+ 9D0E4 watersurfaceCreate
+@rel/watersurface_register.cpp 9D204-9D2A4
+ 9D204 watersurfaceRegister
+@rel/obj_set_particle_exec.cpp 9D4BC-9D6F4
+ 9D4BC TObjSetParticle::Exec
+@rel/obj_set_particle_dtor.cpp 9D6F4-9D7AC
+ 9D6F4 TObjSetParticle::dtor
+@rel/obj_set_particle_ctor.cpp 9D7AC-9D8B0
+ 9D7AC TObjSetParticle::ctor
+@rel/obj_set_particle_edit.cpp 9D8B0-9D984
+ 9D8B0 TObjSetParticle::EditOnChange
+@rel/obj_set_particle_create.cpp 9D984-9DAB0
+ 9D984 objSetparticleCreate
+@rel/obj_set_particle_register.cpp 9DAB0-9DB4C
+ 9DAB0 objSetparticleRegister
+@rel/bob_pre_jump_parameter.cpp 9DB54-9DBC4
+ 9DB54 TObjBobPreJumpCollision::BobJumpCollisionParameter
+@rel/bob_pre_jump_exec.cpp 9DBC4-9DC98
+ 9DBC4 TObjBobPreJumpCollision::Exec
+@rel/bob_pre_jump_dtor.cpp 9DC98-9DD1C
+ 9DC98 TObjBobPreJumpCollision::dtor
+@rel/bob_pre_jump_ctor.cpp 9DD1C-9DDF4
+ 9DD1C TObjBobPreJumpCollision::ctor
+@rel/bob_jump_collision_tdisp.cpp 9DDF4-9DDF8
+ 9DDF4 TObjBobJumpCollision::TDisp
+@rel/bob_jump_collision_exec.cpp 9DDF8-9DF48
+ 9DDF8 TObjBobJumpCollision::Exec
+@rel/bob_jump_collision_parameter.cpp 9E240-9E2FC
+ 9E240 TObjBobJumpCollision::BobJumpCollisionParameter
+ 9E29C .SetParameter
+@rel/bob_jump_collision_dtor.cpp 9E2FC-9E3EC
+ 9E2FC TObjBobJumpCollision::dtor
+@rel/bob_jump_collision_ctor.cpp 9E3EC-9E600
+ 9E3EC TObjBobJumpCollision::ctor
+@rel/bob_jump_collision_edit.cpp 9E600-9E678
+ 9E600 TObjBobJumpCollision::EditOnChange
+@rel/bob_jump_collision_hooks.cpp 9E678-9E680
+ 9E678 bobJumpCollisionObjectUnload
+ 9E67C bobJumpCollisionObjectLoad
+@rel/bob_jump_collision_create.cpp 9E680-9E8BC
+ 9E680 bobJumpCollisionObjectCreate
+@rel/bob_jump_collision_register.cpp 9E8BC-9E964
+ 9E8BC bobJumpCollisionObjectRegister
+@rel/flower_common_search.cpp 9E96C-9EA44
+ 9E96C TObjFlowerCommon::IsNowFading
+ 9E9E4 .ChangeFlowerColli_Open
+ 9EA00 .SearchNodeFrameFromNodeID
+@rel/flower_common_disp.cpp 9F14C-9F224
+ 9F14C TObjFlowerCommon::Disp
+@rel/flower_common_check.cpp 9F224-9F624
+ 9F224 TObjFlowerCommon::CheckLeader
+ 9F3A4 .CheckCharmy
+ 9F51C .CheckSomebody
+@rel/flower_common_above.cpp A1174-A1410
+ A1174 TObjFlowerCommon::GetFlowerAbovePos
+ A1290 .SearchAppearObject
+@rel/flower_common_warp.cpp A1410-A1464
+ A1410 TObjFlowerCommon::SearchWarpExit
+@rel/flower_common_flower.cpp A1464-A16E4
+ A1464 TObjFlowerCommon::SetPosition_Flower
+@rel/flower_common_stem.cpp A16E4-A1798
+ A16E4 TObjFlowerCommon::SetPosition_Stem
+@rel/flower_common_draw_stem.cpp A1798-A1824
+ A1798 TObjFlowerCommon::Draw_Stem
+@rel/flower_common_colli.cpp A1C4C-A1DA4
+ A1C4C TObjFlowerCommon::SetCollisionParameter
+@rel/flower_common_case.cpp A1DA4-A1EB0
+ A1DA4 TObjFlowerCommon::CheckInCase
+ A1E38 .SetParameter
+@rel/flower_common_dtor.cpp A1EB0-A1FD8
+ A1EB0 TObjFlowerCommon::dtor
+@rel/flower_hierarchy.cpp A2860-A2974
+ A2860 flowerSetHierarchyForSkinAtomic
+ A28B4 flowerGetHierarchy
+ A2910 flowerGetChildFrameHierarchy
+@rel/flower_edit.cpp A2974-A2A34
+ A2974 flowerObjectEditOnChange
+@rel/flower_hooks.cpp A2A34-A2BFC
+ A2A34 flowerObjectReset
+ A2A38 flowerObjectUnload
+ A2AA0 flowerObjectLoad
+ A2BB4 flowerObjectCreate
+@rel/flower_register.cpp A2BFC-A2CAC
+ A2BFC flowerObjectRegister
+@rel/flower_tail.cpp A2CB4-A2D88
+ A2CB4 flowerTailBoundA
+ A2CC4 flowerTailBoundB
+ A2CD4 flowerTailResetA
+ A2D14 flowerTailHide
+ A2D2C flowerTailResetB
+ A2D6C flowerTailShow
+@rel/chao_search_cage.cpp A2D88-A2E78
+ A2D88 TObjChao::SearchCage
+@rel/chao_check_touched.cpp A2E78-A3030
+ A2E78 TObjChao::CheckTouchedByLeader
+@rel/chao_pdisp.cpp A3030-A3078
+ A3030 TObjChao::PDisp
+@rel/chao_set_position.cpp A3824-A39BC
+ A3824 TObjChao::SetPosition
+@rel/chao_dtor.cpp A39BC-A3AB4
+ A39BC TObjChao::dtor
+@rel/chao_ctor.cpp A3AB4-A401C
+ A3AB4 TObjChao::ctor
+ A3F08 chaoSetHierarchyForSkinAtomic
+ A3F5C chaoGetHierarchy
+ A3FB8 chaoGetChildFrameHierarchy
+@rel/chao_edit.cpp A401C-A4094
+ A401C TObjChao::EditOnChange
+@rel/chao_hooks.cpp A4094-A414C
+ A4094 chaoObjectReset
+ A4098 chaoObjectUnload
+ A40B8 chaoObjectLoad
+ A4104 chaoObjectCreate
+@rel/chao_register.cpp A414C-A41FC
+ A414C chaoObjectRegister
+@rel/warp_check_collision.cpp A4204-A42D4
+ A4204 TObjWarp::checkCollision
+@rel/warp_exec.cpp A42D4-A4430
+ A42D4 TObjWarp::TDisp
+ A42D8 .Exec
+@rel/warp_dtor.cpp A4430-A44C8
+ A4430 TObjWarp::dtor
+@rel/warp_ctor.cpp A44C8-A455C
+ A44C8 TObjWarp::ctor
+@rel/warp_edit.cpp A455C-A45AC
+ A455C TObjWarp::EditOnChange
+@rel/warp_hooks.cpp A45AC-A45B8
+ A45AC warpReset
+ A45B0 warpUnload
+ A45B4 warpLoad
+@rel/warp_create.cpp A45B8-A4674
+ A45B8 warpCreate
+@rel/warp_register.cpp A4674-A4720
+ A4674 warpRegister
+@rel/hintcolli_disp.cpp A4874-A498C
+ A4874 TObjHintColli::IsEverybodyNearby
+ A48A0 .TDisp
+@rel/hintcolli_disp_exec.cpp A498C-A4A68
+ A498C TObjHintColli::DispExec
+@rel/hintcolli_position.cpp A5BC8-A5E18
+ A5BC8 TObjHintColli::SetMaterial
+ A5BCC .SetPosition
+ A5DC8 .HintCollisionParameter
+@rel/hintcolli_dtor.cpp A5F24-A5FF4
+ A5F24 TObjHintColli::dtor
+@rel/hintcolli_edit.cpp A645C-A64F4
+ A645C hintcolliEditOnChange
+@rel/hintcolli_hooks.cpp A64F4-A6548
+ A64F4 hintcolliObjectReset
+ A64F8 hintcolliObjectUnload
+ A64FC hintcolliObjectLoad
+ A6500 hintcolliObjectCreate
+@rel/hintcolli_register.cpp A6548-A65F8
+ A6548 hintcolliObjectRegister
+@rel/obj_secollision_exec.cpp A6888-A6C30
+ A6888 objSecollisionExec
+@rel/obj_secollision_dtor.cpp A6C30-A6CF0
+ A6C30 objSecollisionDtor
+@rel/obj_secollision_edit.cpp A6EA8-A6F90
+ A6EA8 objSecollisionEditOnChange
+@rel/secollision_create.cpp A6F90-A7170
+ A6F90 objSecollisionCreate
+@rel/obj_se_collision_register.cpp A7170-A7204
+ A7170 objSecollisionRegister
+@rel/tutaetc_reset.cpp A7DC4-A7DC8
+ A7DC4 tutaetcReset
+@rel/tutaetc_unload.cpp A7DC8-A7E40
+ A7DC8 tutaetcUnload
+@rel/tutaetc_load.cpp A7E40-A808C
+ A7E40 tutaetcLoad
+@rel/tutaetc_create.cpp A808C-A80D4
+ A808C tutaetcCreate
+@rel/tutaetc_register.cpp A80D4-A8174
+ A80D4 tutaetcRegister
+@rel/key_search_cage.cpp A817C-A826C
+ A817C TObjKey::SearchCage
+@rel/key_disappear.cpp A826C-A83DC
+ A826C TObjKey::Disappear
+@rel/key_check_player.cpp A83DC-A8598
+ A83DC TObjKey::CheckPlayer
+@rel/key_object_dtor.cpp A8FF8-A9100
+ A8FF8 TObjKey::dtor
+@rel/key_object_ctor.cpp A9100-A92C8
+ A9100 TObjKey::ctor
+@rel/key_hooks.cpp A92C8-A9310
+ A92C8 keyObjectUnload
+ A92DC keyObjectLoad
+@rel/key_object_create.cpp A9310-A9500
+ A9310 keyObjectCreate
+@rel/key_register.cpp A9500-A9598
+ A9500 keyObjectRegister
+@rel/wanibreak_hooks.cpp AA2FC-AA41C
+ AA2FC wanibreakReset
+ AA300 wanibreakUnload
+ AA368 wanibreakLoad
+@rel/wanibreak_create.cpp AA41C-AA464
+ AA41C wanibreakCreate
+@rel/wanibreak_register.cpp AA464-AA514
+ AA464 wanibreakRegister
+@rel/s31_bob_dummy_dtor.cpp AA51C-AA5A8
+ AA51C s31bobObjectdummyDtor
+@rel/s31bob_ctor.cpp AA5A8-AA60C
+ AA5A8 TObjS31Bob::ctor
+@rel/s31_bob_dummy_hooks.cpp AA60C-AA750
+ AA60C s31bobObjectdummyUnload
+ AA674 s31bobObjectdummyLoad
+@rel/s31bob_create.cpp AA750-AA7DC
+ AA750 s31bobObjectdummyCreate
+@rel/bobsleigh_light_destroy.cpp AACA0-AAD50
+ AACA0 TObjBobsleighLight::DestroyClump
+@rel/bobsleigh_light_clone.cpp AAD50-AAE38
+ AAD50 TObjBobsleighLight::CloneClump
+@rel/bobsleigh_light_tdisp.cpp AAE38-AAFE4
+ AAE38 TObjBobsleighLight::TDisp
+@rel/bobsleigh_light_dtor.cpp AB184-AB27C
+ AB184 TObjBobsleighLight::dtor
+@rel/bobsleigh_light_ctor.cpp AB27C-AB40C
+ AB27C TObjBobsleighLight::ctor
+@rel/bobsleigh_signal_tdisp.cpp AB40C-AB708
+ AB40C TObjBobsleighSignal::TDisp
+@rel/bobsleigh_signal_disp.cpp AB708-AB95C
+ AB708 TObjBobsleighSignal::Disp
+@rel/bobsleigh_signal_dtor.cpp ABCC8-ABD5C
+ ABCC8 TObjBobsleighSignal::dtor
+@rel/bobsleigh_goal_exec.cpp AC464-AC560
+ AC464 TObjBobsleighGoal::Exec
+@rel/bobsleigh_goal_dtor.cpp AC560-AC634
+ AC560 TObjBobsleighGoal::dtor
+@rel/bobsleigh_vacuum_exec.cpp ACA90-ACB8C
+ ACA90 TObjBobsleighVacuum::Exec
+@rel/bobsleigh_vacuum_dtor.cpp ACB8C-ACC10
+ ACB8C bobsleighVacuumDtor
+@rel/bobsleigh_vacuum_ctor.cpp ACC10-ACCB8
+ ACC10 TObjBobsleighVacuum::ctor
+@rel/bobsleigh_attack_exec.cpp ACCB8-ACDB4
+ ACCB8 TObjBobsleighAttack::Exec
+@rel/bobsleigh_attack_dtor.cpp ACDB4-ACE38
+ ACDB4 bobsleighAttackDtor
+@rel/bobsleigh_attack_ctor.cpp ACE38-ACF18
+ ACE38 TObjBobsleighAttack::ctor
+@rel/bobsleigh_sub_end.cpp ACF18-ACFD4
+ ACF18 endObjBobsleigh_Sub
+@rel/s31_bob_dummy_register.cpp AD260-AD2F8
+ AD260 s31bobObjectdummyRegister
+@rel/s31bob_exec.cpp AD2F8-AD2FC
+ AD2F8 TObjS31Bob::Exec
+@rel/pawn_strategy_modes.cpp AD2FC-ADCDC
+ AD2FC TEnemyPawn_Strategy::StrategyMode_Idle
+ AD31C .StrategyMode_BiteNail
+ AD33C .StrategyMode_BlowShield
+ AD35C .StrategyMode_Run
+ AD37C .StrategyMode_MgunFire
+ AD438 .StrategyMode_MgunReady
+ AD4F0 .StrategyMode_ShotFire
+ AD510 .StrategyMode_ShotReady
+ AD530 .StrategyMode_ThunderShoot
+ AD550 .StrategyMode_Dropped
+ AD668 .StrategyMode_Tornado
+ AD688 .StrategyMode_Destroy
+ AD6A8 .StrategyMode_Ctrl
+ AD6AC .StrategyMode_WarpOut
+ AD764 .StrategyMode_WarpHide
+ AD830 .StrategyMode_HideComeOut
+ AD850 .StrategyMode_Hide
+ AD900 .StrategyMode_FallLand
+ AD920 .StrategyMode_FallDown
+ AD940 .StrategyMode_FallHide
+ AD9F0 .StrategyMode_WanderWalk
+ ADA10 .StrategyMode_WanderTurn
+ ADA30 .StrategyMode_Wander
+ ADAE0 .StrategyMode_Turn
+ ADB00 .StrategyMode_Wait
+ ADBB0 .StrategyMode_CrouchStand
+ ADBD0 .StrategyMode_Crouch
+@rel/pawn_strategy.cpp ADCDC-AEB3C
+ ADCDC TEnemyPawn_Strategy::SetUpFirst
+ ADF10 .IsReqChangeMode
+ AE6AC .ExecStrategyMode
+ AE6E8 .dtor
+ AE74C .ctor
+ AE780 TEnemyStrategy<13TObjEnemyPawn>::dtor
+ AE7D0 __sinit_pawn_strategy_cpp
+@rel/item_box_create.cpp B3998-B3A70
+ B3998 nItemBox::CreateItemBox
+@rel/rain_collision_dtor.cpp B3D04-B3D9C
+ B3D04 TObjRainCollision::dtor
+@rel/rain_collision_ctor.cpp B3D9C-B3E7C
+ B3D9C TObjRainCollision::ctor
+@rel/raincollision_hooks.cpp B3F84-B3F90
+ B3F84 raincollisionReset
+ B3F88 raincollisionUnload
+ B3F8C raincollisionLoad
+@rel/rain_collision_create.cpp B3F90-B4098
+ B3F90 raincollisionCreate
+@rel/raincollision_register.cpp B4098-B4148
+ B4098 raincollisionRegister
+@rel/capture_free_player_check.cpp B4150-B41E8
+ B4150 captureFreePlayerCheck
+@rel/capture_drop_item.cpp B41E8-B420C
+ B41E8 captureDropItem
+@rel/capture_add_score.cpp B4384-B441C
+ B4384 captureAddScore
+@rel/capture_marker.cpp B441C-B4554
+ B441C captureFindHome
+ B44C8 captureFindMarker
+@rel/capture_is_hurt.cpp B4554-B4570
+ B4554 captureIsHurt
+@rel/capture_update_icons.cpp B4570-B4638
+ B4570 captureUpdateIcons
+@rel/capture_bubble_update.cpp B4638-B4898
+ B4638 captureBubbleUpdate
+@rel/capture_search_catch.cpp B4898-B4A08
+ B4898 captureSearchCatch
+@rel/capture_free_player.cpp B4A08-B4AB4
+ B4A08 captureDropPlayer
+ B4A6C captureFreePlayer
+@rel/capture_hold_player.cpp B4AB4-B4B3C
+ B4AB4 captureHoldPlayer
+@rel/capture_catch_player.cpp B4B3C-B4BF8
+ B4B3C captureCatchPlayer
+@rel/capture_turn_approach.cpp B4D24-B4E94
+ B4D24 captureTurnApproach
+@rel/capture_rise.cpp B4E94-B4EEC
+ B4E94 captureRise
+@rel/capture_approach.cpp B4EEC-B5020
+ B4EEC captureApproach
+@rel/capture_turn.cpp B5020-B509C
+ B5020 captureTurn
+@rel/capture_shadow.cpp B509C-B51B4
+ B509C captureShadow
+@rel/capture_disp_shine.cpp B51B4-B5344
+ B51B4 captureDispShine
+@rel/capture_disp_model.cpp B5344-B53D4
+ B5344 captureDispModel
+@rel/capture_restart.cpp B53D4-B5408
+ B53D4 captureRestart
+@rel/capture_exec.cpp B5408-B58F0
+ B5408 captureExec
+@rel/capture_mode_return.cpp B58F0-B5AFC
+ B58F0 captureModeReturn
+@rel/capture_mode_wait.cpp B5AFC-B5B50
+ B5AFC captureModeWait
+@rel/capture_mode_shrink.cpp B5B50-B5CA8
+ B5B50 captureModeShrink
+@rel/capture_mode_carry_home.cpp B5CA8-B5E54
+ B5CA8 captureModeCarryHome
+@rel/capture_mode_carry.cpp B5E54-B5F24
+ B5E54 captureModeCarry
+@rel/capture_mode_rise.cpp B5F24-B5FE4
+ B5F24 captureModeRise
+@rel/capture_event.cpp B6278-B6308
+ B6278 captureEvent
+@rel/capture_mode_hold.cpp B6308-B63E4
+ B6308 captureModeHold
+@rel/capture_mode_release.cpp B63E4-B6528
+ B63E4 captureModeRelease
+@rel/capture_mode_face.cpp B6528-B6604
+ B6528 captureModeFace
+@rel/capture_mode_chase.cpp B6604-B6800
+ B6604 captureModeChase
+@rel/capture_mode_idle.cpp B6BAC-B6C58
+ B6BAC captureModeIdle
+@rel/capture_spin_parts.cpp B78D0-B7A10
+ B78D0 captureSpinParts
+@rel/capture_release_parts.cpp B7F5C-B8014
+ B7F5C captureReleaseParts
+@rel/capture_make_parts.cpp B8014-B8144
+ B8014 captureMakeParts
+@rel/capture_reset.cpp B8408-B85AC
+ B8408 captureReset
+@rel/capture_dtor.cpp B85AC-B8784
+ B85AC captureDtor
+@rel/capture_object_new.cpp B8B8C-B8BE0
+ B8B8C captureObjectNew
+@rel/capture_edit.cpp B8BE0-B8DC8
+ B8BE0 TObjEnemyCapture::EditOnChange
+@rel/capture_object_unload.cpp B8DC8-B8E68
+ B8DC8 captureObjectUnload
+@rel/capture_object_load.cpp B8E68-B9260
+ B8E68 captureObjectLoad
+@rel/capture_object_create.cpp B9260-B92A8
+ B9260 captureObjectCreate
+@rel/capture_bubble_done.cpp B92A8-B92C8
+ B92A8 captureBubbleDone
+@rel/capture_bubble_move.cpp B92C8-B932C
+ B92C8 captureBubbleMove
+@rel/capture_bubble_init.cpp B932C-B9378
+ B932C captureBubbleInit
+@rel/capture_register.cpp B9378-B9474
+ B9378 captureObjectRegister
+@rel/capture_object_array_dtor.cpp B9474-B94AC
+ B9474 captureObjectGlobalArrayDtor
+@rel/capture_collision_kill.cpp B9598-B95EC
+ B9598 TObjCaptureCollision::KillMyself
+@rel/capture_collision_exec.cpp B95EC-B965C
+ B95EC TObjCaptureCollision::TDisp
+ B95F0 .Exec
+@rel/capture_collision_parameter.cpp B965C-B96C4
+ B965C TObjCaptureCollision::SetParameter
+ B9698 .ResetVariable
+@rel/capture_collision_dtor.cpp B96C4-B9750
+ B96C4 TObjCaptureCollision::dtor
+@rel/capture_collision_ctor.cpp B9750-B9814
+ B9750 TObjCaptureCollision::ctor
+@rel/capture_collision_instance.cpp B9814-B990C
+ B9814 TObjCaptureCollision::CreateInstance
+@rel/capture_collision_edit.cpp B990C-B9954
+ B990C TObjCaptureCollision::EditOnChange
+@rel/capture_collision_hooks.cpp B9954-B995C
+ B9954 captureCollisionUnload
+ B9958 captureCollisionLoad
+@rel/capture_collision_create.cpp B995C-B9A48
+ B995C captureCollisionCreate
+@rel/capture_collision_register.cpp B9A48-B9AF0
+ B9A48 captureCollisionRegister
+~ B9AF8-BBD5C 50fn (e_eggmobile_strategy_stage11..e_strategy_wall_stage11)
+@rel/e_wall_stage11.cpp BBD5C-C14E0 +46fn
+ BCE34 TObjEnemyWall::Explosion
+ BCFD8 .AddItemBox
+ BCFFC .DestroyMyself
+ BD250 .RcvCommand
+ BD2FC .AddScore
+ BD5B0 .CheckDamage2
+ BDB64 .DispShadow
+ BDC7C .DispTrans
+ BDD40 .DispOpaq
+ BDE00 .UpdateOnEdit
+ BDE34 .Update
+ BF560 .CtrlMode
+ C08AC .dtor
+ C0E10 .EditOnChange
+ C0FF8 wallObjectUnload
+ C106C wallObjectLoad
+ C1380 wallObjectCreate
+ C13F8 __sinit_e_wall_stage11_cpp
+@rel/e_flyer_stage11.cpp C14E0-C4FA8 +21fn
+ C14E0 TObjEnemyFlyer::DestroyMyself
+ C16A4 .AddItemBox
+ C16C8 .AddScore
+ C1720 .RcvCommand
+ C1860 .Explosion
+ C19EC .CheckCameraFrustumTestForShadow
+ C19F4 .CheckCameraFrustumTest
+ C1A38 .DispOpaqOnEdit
+ C1B7C .DispShadow
+ C1C4C .DispTrans
+ C1CA4 .DispOpaq
+ C1D04 .UpdateOnEdit
+ C1F0C .Update
+ C2758 .CtrlMode
+ C408C .dtor
+ C49AC .EditOnChange
+ C4B14 flyerObjectUnload
+ C4BFC flyerObjectLoad
+ C4EB4 flyerObjectCreate
+ C4EFC flyerObjectRegister
+@rel/flyer_collision_check.cpp C5048-C5C8C
+ C5048 TObjFlyerCollision::KillMyself
+ C50E4 .HitFlyer
+ C5138 .HitPlayer
+ C51AC .CheckCollisionPawn
+ C5290 .CheckCollisionMgun
+ C5388 .CheckCollisionMissile
+ C5484 .CheckCollisionBomb
+ C5580 .CheckCollisionEnd
+ C5668 .CheckCollisionBegin
+ C5750 .CheckCollision
+@rel/flyer_collision_tdisp.cpp C5C8C-C5C94
+ C5C8C TObjFlyerCollision::OnClose
+ C5C90 .TDisp
+@rel/flyer_collision_exec.cpp C5C94-C5DD0
+ C5C94 TObjFlyerCollision::Exec
+@rel/flyer_collision_parameter.cpp C5DD0-C5EC0
+ C5DD0 TObjFlyerCollision::SetColliParameter
+ C5E2C .SetParameter
+ C5E98 .ResetVariable
+@rel/flyer_collision_dtor.cpp C5EC0-C5F58
+ C5EC0 TObjFlyerCollision::dtor
+@rel/flyer_collision_ctor.cpp C5F58-C60A8
+ C5F58 TObjFlyerCollision::ctor
+@rel/flyer_collision_instance.cpp C60A8-C6228
+ C60A8 TObjFlyerCollision::CreateInstance
+@rel/flyer_collision_edit.cpp C6228-C62FC
+ C6228 TObjFlyerCollision::EditOnChange
+@rel/flyer_collision_hooks.cpp C62FC-C6304
+ C62FC flyerColObjectUnload
+ C6300 flyerColObjectLoad
+@rel/flyer_collision_create.cpp C6304-C647C
+ C6304 flyerColObjectCreate
+@rel/flyer_col_register.cpp C647C-C6524
+ C647C flyerColObjectRegister
+~ C652C-C9488 53fn (e_flyer_ironball_stage11..e_strategy_turtle_stage11)
+@rel/e_turtle_stage11.cpp C9488-CD718 +31fn
+ C9488 TObjEnemyTurtle::AddItemBox
+ C9650 .RcvCommand
+ C96FC .AddScore
+ C97BC .Explosion
+ C9C20 .CheckDamage2
+ CA69C .CheckCameraFrustumTestForShadow
+ CA718 .DispShadow
+ CA7E8 .DispTrans
+ CA7EC .DispOpaq
+ CA840 .UpdateOnEdit
+ CA874 .Update
+ CBBB8 .CtrlMode
+ CCD1C .dtor
+ CD1DC .EditOnChange
+ CD3C4 turtleObjectUnload
+ CD474 turtleObjectLoad
+ CD5E8 turtleObjectCreate
+ CD630 __sinit_e_turtle_stage11_cpp
+@rel/event_manager_bounding_sphere.cpp CD718-CD748
+ CD718 EventManager::changeBoundingSphere
+@rel/event_manager_bs_callback.cpp CD748-CD798
+ CD748 EventManager::_bsCallback
+@rel/event_manager_error_stop.cpp CD798-CD79C
+ CD798 EventManager::errorStop
+@rel/event_manager_cut_extention.cpp CD79C-CD7D8
+ CD79C EventManager::cutExtention
+@rel/event_check_hierarchy.cpp CDCD4-CDE98
+ CDCD4 eventCheckHierarchy
+@rel/event_manager_disp.cpp CE4B0-CE4EC
+ CE4B0 EventManager::TDisp
+ CE4E8 .Disp
+@rel/event_manager_cheese.cpp CEB7C-CEBF8
+ CEB7C EventManager::setCheeseFrame
+@rel/event_manager_remove_clump.cpp CEBF8-CEC40
+ CEBF8 EventManager::removeClump
+@rel/event_manager_add_clump.cpp CEC40-CEC98
+ CEC40 EventManager::addClump
+@rel/event_manager_show_hide.cpp CEC98-CEF78
+ CEC98 EventManager::showHidePlayer
+@rel/event_manager_body_clump.cpp CEF78-CF0E0
+ CEF78 EventManager::getPlayerBodyClump
+@rel/event_manager_mabuta.cpp CF0E0-CF1A4
+ CF0E0 EventManager::connectCurrentMabuta
+@rel/event_manager_player_number.cpp CF1A4-CF2A4
+ CF1A4 EventManager::getPlayerNumber
+@rel/event_manager_player_no.cpp CF2A4-CF2C8
+ CF2A4 EventManager::evPlayerNo2playerNo
+@rel/event_manager_set_animation_ext.cpp CF2C8-CF340
+ CF2C8 EventManager::setAnimationExt
+@rel/event_manager_set_d_animation.cpp CFEC8-CFF10
+ CFEC8 EventManager::setDAnimation
+@rel/event_manager_set_animation.cpp CFF10-CFF48
+ CFF10 EventManager::setAnimation
+@rel/event_manager_texdict.cpp CFF48-CFF94
+ CFF48 EventManager::loadEventTexdict
+@rel/event_manager_rewind.cpp CFF94-D00B8
+ CFF94 EventManager::EventRewind
+@rel/event_manager_pause.cpp D00B8-D00D0
+ D00B8 EventManager::EventPause
+@rel/event_manager_start.cpp D00D0-D0144
+ D00D0 EventManager::EventStart
+@rel/event_manager_release_all.cpp D0144-D01C8
+ D0144 EventManager::releaseSceneAll
+@rel/event_manager_release_scene.cpp D01C8-D05EC
+ D01C8 EventManager::releaseScene
+@rel/event_manager_release_ext.cpp D05EC-D0694
+ D05EC EventManager::releaseSceneExtObjs
+@rel/event_manager_file_kind.cpp D1404-D14DC
+ D1404 EventManager::checkFileKind
+@rel/event_manager_load_aram.cpp D14DC-D1578
+ D14DC EventManager::loadSceneFromAram
+@rel/event_manager_load_amem.cpp D1578-D16D8
+ D1578 EventManager::loadEventToAMem
+@rel/event_manager_release_event.cpp D16D8-D187C
+ D16D8 EventManager::ReleaseEvent
+@rel/event_manager_load_event.cpp D187C-D1A6C
+ D187C EventManager::LoadEvent
+@rel/event_manager_exist.cpp D1A6C-D1A7C
+ D1A6C EventManager::Exist
+@rel/event_manager_reset.cpp D1A7C-D1B28
+ D1A7C EventManager::Init
+@rel/event_manager_dtor.cpp D1B28-D1BCC
+ D1B28 EventManager::dtor
+@rel/event_manager_ctor.cpp D1BCC-D1CD8
+ D1BCC EventManager::ctor
+@rel/event_load.cpp D1CD8-D1EE0
+ D1CD8 _loadEvent
+@rel/event_rewind.cpp D1EE0-D2024
+ D1EE0 _eventRewind
+@rel/event_start.cpp D2024-D20B4
+ D2024 _eventStart
+@rel/event_end.cpp D20B4-D2144
+ D20B4 EndEventManager
+@rel/event_manager_init.cpp D2144-D22C8
+ D2144 InitEventManager
+@rel/stage_init.cpp D22C8-D2310
+ D22C8 stageInit
+@rel/event_script_pop_light.cpp D2310-D2348
+ D2310 EventScript::popGameLightData
+@rel/event_script_push_light.cpp D2348-D2380
+ D2348 EventScript::pushGameLightData
+@rel/event_script_disp_message.cpp D2380-D2548
+ D2380 EventScript::dispEventMessage
+@rel/event_script_start_message.cpp D2548-D25CC
+ D2548 EventScript::startEventMessage
+@rel/event_script_bgm_name.cpp D25CC-D25F4
+ D25CC EventScript::getEventBgmName
+@rel/event_script_tdisp.cpp D25F4-D25F8
+ D25F4 EventScript::ScriptTDisp
+@rel/event_script_init.cpp D2B70-D2C6C
+ D2B70 EventScript::ScriptInit
+@rel/event_script_update_endian.cpp D2C6C-D2D20
+ D2C6C UpdateEndianandOthers
+@rel/event_script_set_info.cpp D2D20-D2DAC
+ D2D20 ScriptDataSetInfo
+@rel/event_script_address.cpp D2DAC-D2E08
+ D2DAC GetScriptAddress
+@rel/event_script_release.cpp D2E08-D2EB0
+ D2E08 EventScript::ReleaseScript
+@rel/event_script_load.cpp D2EB0-D30BC
+ D2EB0 EventScript::LoadScript
+@rel/event_script_dtor.cpp D30BC-D312C
+ D30BC EventScript::dtor
+@rel/event_script_ctor.cpp D312C-D31E8
+ D312C EventScript::ctor
+@rel/bobcontainer_check_ground.cpp D31E8-D326C
+ D31E8 TObjBobcontainer::CheckGround
+@rel/bobcontainer_check_piled.cpp D326C-D3340
+ D326C TObjBobcontainer::CheckPiled
+@rel/bobcontainer_check_break.cpp D3340-D35EC
+ D3340 TObjBobcontainer::CheckBreak
+@rel/bobcontainer_check_break_sub.cpp D35EC-D36F4
+ D35EC TObjBobcontainer::CheckBreak_Sub
+@rel/bobcontainer_disp.cpp D36F4-D36F8
+ D36F4 TObjBobcontainer::Disp
+@rel/bobcontainer_broken_se.cpp D482C-D486C
+ D482C TObjBobcontainer::BrokenSE
+@rel/bobcontainer_set_position.cpp D486C-D4998
+ D486C TObjBobcontainer::SetPosition
+@rel/bobcontainer_set_parameter.cpp D4998-D49E8
+ D4998 TObjBobcontainer::SetParameter
+@rel/bobcontainer_dtor.cpp D49E8-D4ACC
+ D49E8 TObjBobcontainer::dtor
+@rel/bobcontainer_ctor.cpp D4ACC-D4BD0
+ D4ACC TObjBobcontainer::ctor
+@rel/bobcontainer_edit.cpp D4BD0-D4C20
+ D4BD0 TObjBobcontainer::EditOnChange
+@rel/unbr_bobcont_broken_se.cpp D4C28-D4C68
+ D4C28 TObjBobcontUnbreakable::BrokenSE
+@rel/unbr_bobcont_check_break.cpp D4C68-D4DC8
+ D4C68 TObjBobcontUnbreakable::CheckBreak
+@rel/unbr_bobcont_exec.cpp D4DC8-D4DEC
+ D4DC8 TObjBobcontUnbreakable::Disp
+ D4DCC .Exec
+@rel/unbr_bobcont_dtor.cpp D4DEC-D4E9C
+ D4DEC TObjBobcontUnbreakable::dtor
+@rel/unbr_bobcont_ctor.cpp D4E9C-D4FAC
+ D4E9C TObjBobcontUnbreakable::ctor
+@rel/unbr_bobcont_hooks.cpp D4FAC-D51CC
+ D4FAC unbrBobcontObjectUnload
+ D5064 unbrBobcontObjectLoad
+@rel/unbr_bobcont_create.cpp D51CC-D5304
+ D51CC unbrBobcontObjectCreate
+@rel/unbreakable_bob_container_register.cpp D5304-D53AC
+ D5304 unbrBobcontObjectRegister
+@rel/no_ottotto_collision_exec.cpp D53AC-D54A8
+ D53AC TObjSetNoOttottoCollision::TDisp
+ D53B0 .Exec
+@rel/no_ottotto_collision_dtor.cpp D54A8-D5540
+ D54A8 TObjSetNoOttottoCollision::dtor
+@rel/no_ottotto_collision_ctor.cpp D5540-D5648
+ D5540 TObjSetNoOttottoCollision::ctor
+@rel/no_ottotto_collision_edit.cpp D5648-D5714
+ D5648 TObjSetNoOttottoCollision::EditOnChange
+@rel/no_ottotto_collision_create.cpp D5714-D5844
+ D5714 noOttottoCollisionCreate
+@rel/no_ottotto_collision_register.cpp D5844-D58DC
+ D5844 noOttottoCollisionRegister
+D 0 .bss sample1Entry
+D 10 .data stageModuleTable
+D 30 .data sample1FieldNames
+D 30 .bss sample2Entry
+D 3C .rodata springScaleOne
+D 44 .data sample1Defaults
+D 50 .data vt TObjSample
+D 68 .bss springModel
+D 6C .bss springMaterial
+D 70 .bss springEntry
+D 78 .rodata triSpringViewRadius
+D 7C .rodata triSpringPulseBase
+D 80 .rodata triSpringPulseScale
+D 84 .rodata triSpringOne
+D 8C .data sample1DisplayName
+D 90 .rodata triSpringBound0
+D 94 .rodata triSpringBound1
+D 98 .rodata triSpringBound2
+D 9C .rodata triSpringBound3
+D 9C .data sample1FieldTypes
+D 9C .bss springTick
+D A0 .bss triSpringUvAnim
+D AC .rodata switchOne
+D AC .data sample2ClassName
+D B0 .data vt TObjSample2
+D BC .rodata switchNearbyRange
+D C0 .rodata switchPanelHeight
+D E4 .bss triSpringEffectMaterial
+D E8 .data sample2DisplayName
+D E8 .bss triSpringEffect
+D EC .bss triSpringEntry
+D F8 .rodata ironballZero
+D F8 .data stageSlotB
+D 11C .bss triSpringLastTimer
+D 120 .bss switchModel
+D 124 .rodata ironballBound0
+D 124 .bss switchPanelDraw
+D 128 .rodata ironballBound1
+D 128 .bss switchStateDraw
+D 12C .rodata ironballBound3
+D 12C .bss switchStateMaterial
+D 130 .bss switchPanelMaterial
+D 134 .bss switchOnHandle
+D 138 .bss switchOn2Handle
+D 13C .bss switchOn3Handle
+D 140 .bss switchOffHandle
+D 144 .bss switchOff2Handle
+D 148 .bss switchOff3Handle
+D 14C .bss switchEntry
+D 168 .rodata ringShadowScale
+D 180 .rodata scrollRingStopped
+D 180 .bss setCollisionEntry
+D 194 .rodata ringObjectBound1
+D 198 .rodata scrollRingDrift
+D 19C .rodata scrollRingBurstA
+D 1A0 .rodata scrollRingBurstB
+D 1A4 .rodata ringOne
+D 1B4 .rodata ringShadowLift
+D 1B4 .bss ironballEntry
+D 1B8 .rodata ringSize
+D 1BC .rodata ringAngleScale
+D 1C0 .rodata ringNoGround
+D 1DC .rodata ringShadowRadius
+D 1E0 .rodata ringLargeRange
+D 1E0 .bss stageUvAnim
+D 1E8 .rodata ringShadowRange
+D 1EC .rodata ringShadowShrink
+D 1F0 .rodata ringShadowFade
+D 1F4 .rodata ringCreateStage43A
+D 1F8 .rodata ringCreateStage43B
+D 1FC .rodata ringCreateStage43C
+D 200 .rodata ringCreateDefaultA
+D 204 .rodata ringCreateDefaultB
+D 208 .rodata ringCreateDefaultC
+D 210 .rodata jumpPanelPitchOffset
+D 214 .rodata jumpPanelOne
+D 218 .rodata jumpPanelBound1
+D 21C .rodata jumpPanelSledHalfHeight
+D 220 .rodata jumpPanelFront
+D 224 .rodata jumpPanelSledBack
+D 224 .bss dashpanelModel
+D 228 .rodata jumpPanelBound0
+D 228 .bss dashpanelMaterial
+D 22C .rodata jumpPanelPlayerHalfHeight
+D 22C .bss dashpanelEffect
+D 230 .rodata jumpPanelZero
+D 230 .bss dashpanelEntry
+D 238 .rodata jumpPanelIntBias
+D 240 .rodata jumpPanelAngleScale
+D 244 .rodata jumpPanelBias
+D 248 .rodata jumpPanelTwo
+D 260 .bss ringModel
+D 264 .bss ringLargeModel
+D 268 .bss ringObjectEntry
+D 288 .rodata checkpointPassHeight
+D 28C .rodata checkpointPassReach
+D 290 .rodata checkpointZero
+D 294 .rodata checkpointPassSpeed
+D 294 .bss scrollRingObjectEntry
+D 298 .rodata checkpointOne
+D 29C .rodata checkpointByteScale
+D 2C0 .rodata checkpointStarDamping
+D 2C4 .rodata checkpointStarScale
+D 2C8 .bss jumpPanelModel
+D 2CC .bss jumpPanelMaterial
+D 2D0 .bss jumpPanelUV
+D 2D4 .data springFieldNames
+D 2D4 .bss jumpPanelFX
+D 2E0 .data springPartParams
+D 2F8 .rodata reelZero
+D 2FC .rodata reelWindSpeed
+D 300 .rodata reelEase
+D 304 .rodata reelBounce
+D 308 .rodata reelUnwindSpeed
+D 30C .rodata reelHeightScale
+D 310 .rodata reelHookDepth
+D 314 .rodata reelHangDepth
+D 318 .rodata reelLaunchBoost
+D 318 .bss jumpPanelEntry
+D 31C .rodata reelOne
+D 31C .data springClassName
+D 320 .rodata reelCatchStart
+D 320 .data vt SpringClass
+D 324 .rodata reelCatchReach
+D 328 .rodata reelCatchLow
+D 32C .rodata reelBlinkScale
+D 330 .rodata reelAngleScale
+D 334 .rodata reelMinHeight
+D 338 .rodata reelBound1
+D 33C .rodata reelBound2
+D 340 .rodata reelBound3
+D 344 .rodata reelBound4
+D 348 .rodata reelBound5
+D 348 .bss dashRingModel
+D 34C .bss dashRingLight
+D 350 .rodata containerHalf
+D 350 .bss dashRingLightMaterial
+D 354 .rodata containerNoGround
+D 354 .bss dashRingMaterial
+D 358 .rodata containerPileReach
+D 358 .bss dashRingUV
+D 35C .rodata containerZero
+D 35C .bss dashRingTexture0
+D 360 .rodata containerPileHeight
+D 360 .bss dashRingTexture1
+D 364 .rodata containerAngleScale
+D 364 .bss dashRingTexture2
+D 368 .bss dashRingFX
+D 388 .rodata containerBias
+D 38C .data springTextureName
+D 390 .rodata cannonBarrelTip
+D 394 .data springModelName
+D 3A4 .data springDisplayName
+D 3A8 .rodata cannonZero
+D 3AC .rodata cannonSmokeShade
+D 3AC .bss dashRingEntry
+D 3B0 .rodata cannonOne
+D 3B4 .data springFieldTypes
+D 3B8 .rodata cannonSmokeAlphaB
+D 3B8 .data triSpringModels
+D 3C4 .rodata cannonSmokeColor
+D 3C8 .data triSpringDraws
+D 3D4 .rodata cannonSmokeColorG
+D 3D8 .rodata cannonBarrelDrop
+D 3D8 .data triSpringMaterials
+D 3DC .rodata cannonRadToAngle
+D 3E0 .rodata cannonRecoil
+D 3E0 .bss checkpointStar
+D 3E4 .rodata cannonShakePower
+D 3E4 .bss checkpointModel
+D 3E8 .bss checkpointEffect
+D 3EC .bss checkpointLight
+D 3F0 .bss checkpointStarEffect
+D 3F4 .bss checkpointLightMaterial
+D 3F8 .bss checkpointStarEffectMaterial
+D 3FC .rodata cannonCatchStart
+D 3FC .bss checkpointBoundHandle
+D 400 .rodata cannonCatchReach
+D 400 .bss checkpointEntry
+D 428 .rodata laserFenceWidthScale
+D 428 .data triSpringModelNames
+D 42C .rodata laserFenceOne
+D 430 .rodata laserFenceHalf
+D 430 .bss reelClump
+D 434 .rodata laserFenceMinEdit
+D 434 .bss reelMaterial
+D 438 .rodata laserFenceMinSize
+D 438 .bss reelTexture0
+D 43C .rodata laserFenceFlip
+D 43C .bss reelTexture1
+D 440 .rodata laserFenceMaxEdit
+D 440 .bss reelTexture2
+D 444 .bss reelEntry
+D 454 .rodata bigRingsBaseSpeed
+D 470 .bss woodContainerResource
+D 474 .data triSpringLabels
+D 474 .bss woodContainerPieces
+D 480 .bss woodContainerUnkEC
+D 484 .rodata bigRingsBound0
+D 484 .bss woodContainerEntry
+D 488 .rodata cageZero
+D 48C .rodata cagePropEase
+D 4A8 .rodata cagePropTopSpeed
+D 4B0 .bss ironContainerResource
+D 4B4 .bss ironContainerPieces
+D 4C0 .bss ironContainerEntry
+D 4C8 .rodata cagePropFullTurn
+D 4D8 .rodata cageSwingScale
+D 4DC .rodata cageSwingRate
+D 4E0 .rodata cageRangeYScale
+D 4E8 .rodata cageHalf
+D 4F0 .rodata cageThree
+D 4F0 .bss unbreakableContainerResource
+D 4F4 .data triSpringChoices
+D 4F4 .bss unbreakableContainerPieces
+D 4F8 .rodata cageRadiusScale
+D 500 .bss unbreakableContainerEntry
+D 504 .rodata cageInsideReach
+D 50C .rodata cageBound1
+D 510 .rodata cageBound2
+D 518 .rodata targetOne
+D 51C .rodata targetAlphaScale
+D 520 .rodata targetAngleScale
+D 524 .rodata targetBullsEye
+D 528 .rodata targetEscapeReach
+D 52C .rodata targetFullSpeed
+D 530 .rodata targetFullTurn
+D 530 .bss cannonResource
+D 534 .rodata targetGlowFade
+D 534 .bss cannonEffect
+D 538 .rodata targetZero
+D 538 .bss cannonEntry
+D 53C .rodata targetRestSpeed
+D 550 .rodata fanSpinRate
+D 554 .rodata fanSpinStep
+D 554 .data triSpringCclInfo
+D 558 .rodata fanFullTurn
+D 55C .rodata fanStopSpeed
+D 560 .rodata fanSoundReach
+D 564 .rodata fanBaseSize
+D 568 .rodata fanBaseLift
+D 568 .bss cannonPtclMaterial
+D 56C .rodata fanBaseSlow
+D 570 .rodata fanOne
+D 570 .bss laserFenceLaser
+D 574 .bss laserFenceModel
+D 578 .rodata fanHalf
+D 578 .bss laserFenceEntry
+D 580 .rodata fanThree
+D 588 .rodata fanBaseHeight
+D 58C .rodata fanBaseStrength
+D 5A8 .bss bigRingsModel
+D 5AC .bss bigRingsEffect
+D 5B0 .bss bigRingsMaterial
+D 5B4 .bss bigRingsState
+D 5B8 .bss bigRingsEntry
+D 5C0 .data CL_TObjTriSpring
+D 5C4 .rodata weightOne
+D 5C8 .rodata weightZero
+D 5D0 .rodata weightHalfDepth
+D 5DC .rodata weightHalfWidth
+D 5E8 .rodata weightTopMargin
+D 5E8 .bss cagePieces
+D 5EC .rodata weightBlinkScale
+D 5F0 .data vt TObjTriSpring
+D 5F4 .bss cageEntry
+D 610 .rodata weightColliMargin
+D 614 .rodata weightBound0
+D 618 .rodata weightBound1
+D 620 .bss targetResource
+D 624 .bss targetEntry
+D 62C .data triSpringNodeName
+D 630 .rodata breakableWeightZero
+D 634 .data triSpringEffectNodeName
+D 640 .rodata breakableWeightOne
+D 640 .data triSpringEffectName
+D 648 .rodata breakableWeightHalfDepth
+D 650 .data triSpringDisplayName
+D 650 .bss cannonSmokeBoundHandle
+D 654 .rodata breakableWeightHalfWidth
+D 658 .rodata breakableWeightUpAccel
+D 658 .bss fanModel
+D 65C .rodata breakableWeightUpMax
+D 65C .bss fanSoundSlot
+D 660 .rodata breakableWeightDownAccel
+D 660 .data triSpringFieldTypes
+D 660 .bss fanEntry
+D 664 .rodata breakableWeightDownMax
+D 668 .rodata breakableWeightTopMargin
+D 66C .rodata breakableWeightNear
+D 690 .rodata breakableWeightColliMargin
+D 690 .bss weightModel
+D 694 .rodata breakableWeightBound0
+D 694 .bss weightBroken
+D 698 .rodata breakableWeightBound1
+D 698 .data switchStateNames
+D 698 .bss weightLaser
+D 69C .bss weightMaterial
+D 6A0 .rodata pawnPieceSpeed
+D 6A0 .bss weightTexture0
+D 6A4 .bss weightTexture1
+D 6A8 .bss weightTexture2
+D 6AC .rodata pawnIconOffset
+D 6AC .bss weightEntry
+D 6B8 .rodata pawnWarpAngle
+D 6C4 .rodata pawnShadowSize
+D 6D0 .rodata pawnFootShadowSize
+D 6D8 .bss weightLastTimer
+D 6DC .rodata pawnShoulderNoTarget
+D 6E0 .data switchLabels
+D 6E0 .bss breakableWeightModel
+D 6E4 .bss breakableWeightBroken
+D 6E8 .rodata pawnFacing
+D 6E8 .bss breakableWeightLaser
+D 6EC .bss breakableWeightMaterial
+D 6F0 .bss breakableWeightTexture0
+D 6F4 .rodata pawnNoTarget
+D 6F4 .bss breakableWeightTexture1
+D 6F8 .bss breakableWeightTexture2
+D 6FC .bss breakableWeightEntry
+D 700 .rodata pawnAngleUp
+D 70C .rodata pawnOne
+D 710 .rodata pawnRadToAngle
+D 714 .rodata pawnZero
+D 718 .rodata pawnGunAimZ
+D 71C .rodata pawnGunAimY
+D 728 .data switchTypeNames
+D 728 .bss breakableWeightLastTimer
+D 730 .rodata pawnStirSpeed
+D 730 .bss pawnTexDict
+D 734 .rodata pawnWalkStep2
+D 734 .bss pawnFxReady
+D 738 .rodata pawnRunStep1
+D 738 .bss pawnFxAnim
+D 73C .rodata pawnRunStep2
+D 740 .rodata pawnNoHeight
+D 744 .rodata pawnShieldSpeed
+D 748 .rodata pawnPieceGravity
+D 748 .bss pawnFxData
+D 74C .rodata pawnShadowRadius
+D 74C .data switchRefNames
+D 750 .rodata pawnShadowFade
+D 754 .rodata pawnAimReach
+D 758 .rodata pawnLandScale
+D 75C .rodata pawnMinusOne
+D 760 .rodata pawnRunReach
+D 764 .rodata pawnWalkPace
+D 764 .data switchSoundNames
+D 768 .rodata pawnColliTilt
+D 76C .rodata pawnColliReach
+D 76C .data switchCclInfo
+D 770 .rodata pawnWanderFall
+D 774 .rodata pawnStirShapeSize
+D 778 .rodata pawnShapeSize
+D 7A8 .rodata pawnMin18
+D 7A8 .data switchClassName
+D 7AC .rodata pawnMax18
+D 7AC .data switchVtable
+D 7B0 .rodata pawnBound0
+D 7B4 .rodata pawnBound1
+D 7B8 .rodata pawnBound2
+D 7BC .rodata pawnBound3
+D 7C0 .rodata pawnBound4
+D 7C4 .rodata pawnBound5
+D 7D4 .rodata enemyShotModelIds
+D 7DC .rodata enemyShotSize
+D 7E0 .rodata enemyShotOne
+D 7E4 .rodata enemyShotRangePad
+D 7E8 .rodata enemyShotRadToAngle
+D 7E8 .data switchPanelNodeName
+D 7F0 .data switchPanelMaterialName
+D 7F8 .data switchModelName
+D 800 .rodata enemyShotBlastStart
+D 804 .data switchDisplayName
+D 808 .rodata enemyShotZero
+D 814 .data switchFieldTypes
+D 818 .rodata enemyShotBlastSize
+D 81C .rodata enemyShotFadeStep
+D 820 .rodata enemyShotFadeEnd
+D 840 .data setCollisionLabels
+D 858 .bss pawnFxFrame
+D 868 .rodata enemyMGunSpeed
+D 868 .bss pawnEntry
+D 86C .rodata enemyMGunSize
+D 870 .rodata enemyMGunOne
+D 874 .rodata enemyMGunZero
+D 878 .rodata enemyMGunRangePad
+D 87C .rodata enemyMGunRadToAngle
+D 87C .data setCollisionShapeNames
+D 884 .rodata machineGunBulletSpeed
+D 888 .rodata machineGunBulletRange
+D 894 .data setCollisionSizeXNames
+D 898 .bss enemyShotCount
+D 8A0 .bss itemBoxModel
+D 8A4 .bss itemBoxMaterial
+D 8A8 .bss itemBoxGlowMaterial
+D 8AC .bss itemBoxSignMaterial
+D 8B0 .bss itemBoxTexture0
+D 8B4 .bss itemBoxTexture1
+D 8B8 .data setCollisionSizeYNames
+D 8B8 .bss itemBoxTexture2
+D 8BC .rodata shieldSplinterSpinX
+D 8BC .bss itemBoxEntry
+D 8C0 .rodata shieldSplinterSpinY
+D 8C4 .rodata shieldSplinterSpinZ
+D 8C8 .rodata shieldSplinterGravity
+D 8C8 .data setCollisionSizeZNames
+D 8CC .rodata shieldSplinterMaxFall
+D 8E8 .bss itembaloonResource
+D 8F0 .rodata enemyShieldZero
+D 8F0 .bss itembaloonObjectEntry
+D 8F4 .rodata enemyShieldRadius
+D 8F8 .rodata enemyShieldBound
+D 8FC .rodata enemyShieldOne
+D 908 .rodata enemyShieldRadToAngle
+D 91C .bss scrolllitemObjectEntry
+D 940 .rodata itemboxBurstLift
+D 944 .rodata itemboxScaleReset
+D 948 .rodata itemBoxBlinkScale
+D 948 .bss poleModel
+D 94C .rodata itemBoxOne
+D 94C .bss poleEntry
+D 968 .rodata itemBoxRange
+D 970 .rodata itembaloonOne
+D 974 .rodata scrollItembaloonBound2
+D 978 .bss pRainTex
+D 97C .bss RainTexDictionary
+D 980 .rodata itembaloonZero
+D 980 .bss pEfRain
+D 984 .rodata itembaloonMinusOne
+D 98C .rodata itembaloonBounce
+D 9B0 .bss caseObjEntry
+D 9B4 .rodata poleBaseUp
+D 9C0 .rodata poleOne
+D 9C4 .rodata poleZero
+D 9C8 .rodata poleMinusOne
+D 9CC .rodata poleRadToAngle
+D 9EC .bss rollDoorEntry
+D A0C .rodata poleTurnToAngle
+D A10 .rodata poleReachSquared
+D A10 .data setCollisionVtable
+D A18 .bss lensFlareTexDict
+D A1C .rodata poleMinSpeed
+D A1C .bss efLensTop
+D A24 .rodata poleShaftScale
+D A28 .rodata poleHalf
+D A30 .bss lensFlareEntry
+D A44 .rodata poleUpLimit
+D A48 .rodata poleUpNear
+D A4C .rodata poleSideNarrow
+D A4C .data setCollisionDisplayName
+D A50 .rodata poleDownLimit
+D A54 .rodata poleDownNear
+D A58 .rodata poleFrontLimit
+D A5C .rodata poleBackLimit
+D A60 .rodata poleCrossMin
+D A64 .rodata poleMaxSpeed
+D A64 .data setCollisionFieldTypes
+D A68 .rodata poleMinRange
+D A6C .rodata poleMaxRange
+D A70 .data ironballModels
+D A98 .bss signalEntry
+D AC4 .data ironballModelNames
+D AC8 .bss propellerLoaded
+D ACC .bss propellerResources
+D AE4 .bss propellerCreateArgA
+D AE8 .bss propellerCreateArgB
+D AEC .bss propellerPathEntries
+D AF0 .rodata rollDoorHalfWidth
+D AF4 .rodata rollDoorFifteen
+D AF4 .data ironballFieldNames
+D AF8 .rodata rollDoorFloor
+D AFC .rodata rollDoorHalfDepth
+D B00 .rodata rollDoorRadToAngle
+D B04 .rodata rollDoorPushBack
+D B08 .rodata rollDoorBlurScale
+D B0C .rodata rollDoorAlphaScale
+D B18 .data ironballFields0
+D B30 .data ironballFields1
+D B38 .data ironballCclInfo
+D B48 .rodata lensFlareForward
+D B54 .rodata lensFlareBaseDepth
+D B58 .rodata lensFlareZero
+D B64 .bss propellerEntry
+D B68 .rodata lensFlareOne
+D B6C .rodata lensFlareGlowStart
+D B70 .rodata lensFlareGlowScale
+D B74 .rodata lensFlareGlowOffset
+D B78 .rodata lensFlareGlowAlpha
+D B7C .rodata lensFlareGlowSize
+D B80 .rodata lensFlareFadeScale
+D B84 .rodata lensFlareFadeStart
+D B88 .rodata lensFlareCenterX
+D B8C .rodata lensFlareCenterY
+D B90 .rodata signalShadowNormal
+D B90 .bss efSparkleTexture
+D B94 .bss efSparkleMaterial0
+D B98 .bss efSparkleMaterial1
+D B9C .rodata signalConeOffset
+D B9C .bss efSparkleMaterial2
+D BA0 .bss efSparkleMaterial3
+D BA4 .bss efSparkleTexDict
+D BA8 .bss itempanelVertices
+D BAC .rodata signalViewRadius
+D BB4 .rodata signalShadowScale
+D BB8 .rodata signalShadowMin
+D BBC .rodata signalBlinkScale
+D BC0 .rodata signalBobScale
+D BD8 .rodata propellerArmOffset
+D BE4 .rodata propellerHeadOffset
+D BF0 .rodata propellerOne
+D BF4 .rodata propellerDropScale
+D BF8 .rodata propellerZeroSpin
+D BFC .rodata propellerPitchStart
+D C08 .data CL_TObjIronball
+D C08 .bss goalRingModel
+D C0C .data vt TObjIronball
+D C0C .bss goalRingModel2
+D C10 .bss goalRingBackModel
+D C14 .bss goalRingEffectModel
+D C18 .bss goalRingBoundHandle
+D C1C .bss goalRingEntry
+D C48 .rodata propellerStartDrop
+D C48 .data ironballDisplayName
+D C48 .bss systemObject1Entry
+D C50 .rodata efSparklePatternSpeedA
+D C54 .rodata efSparkleDampingA
+D C58 .rodata efSparkleGrowthA
+D C58 .data ironballFieldTypes
+D C5C .rodata efSparkleLiftA
+D C60 .rodata efSparklePatternSpeedB
+D C64 .rodata efSparkleDampingB
+D C68 .rodata efSparkleGrowthB
+D C6C .rodata efSparkleLiftB
+D C70 .rodata efSparklePatternSpeedC
+D C74 .rodata efSparkleDampingC
+D C78 .rodata efSparkleGrowthC
+D C78 .bss systemObject2Entry
+D C7C .rodata efSparkleLiftC
+D C88 .data dashpanelFieldNames
+D CA4 .data dashpanelVtable
+D CA8 .bss systemObject3Entry
+D CB0 .rodata itempanelScale
+D CC8 .rodata itempanelHalfSize
+D CD8 .bss systemObject4Entry
+D CE0 .data dashpanelTextureName
+D CE8 .rodata goalRingZero
+D CEC .rodata goalRingEffectHeight
+D CEC .data dashpanelModelName
+D CF0 .rodata goalRingStartScale
+D CFC .data dashpanelEffectName
+D D0C .bss lightCollisionEntry
+D D10 .data dashpanelDisplayName
+D D24 .data dashpanelFieldTypes
+D D28 .data scrollRingParamA
+D D2C .data scrollRingShade
+D D30 .data scrollRingParamC
+D D38 .bss lightCollisionManager
+D D3C .bss lightCollisionHead
+D D40 .rodata lightCollisionNoSize
+D D40 .bss lightCollisionSlots
+D D48 .rodata lightCollisionHalf
+D D50 .rodata lightCollisionThree
+D D50 .bss lightCollisionClump
+D D54 .bss lightCollisionAtomic
+D D58 .rodata lightCollisionDefaultSize
+D D58 .bss lightCollisionGeometry
+D D5C .bss lightCollisionMaterial
+D D60 .rodata InvokeZero
+D D60 .data ringObjectFieldNames
+D D60 .bss lightCollisionFrame
+D D64 .rodata InvokeDefaultScale
+D D68 .rodata InvokeDefaultDepth
+D D6C .rodata InvokeHalf
+D D6C .bss invokeCollisionEntry
+D D70 .rodata pushPullSwitchZero
+D D74 .rodata pushPullSwitchDepth
+D D7C .rodata pushPullSwitchOne
+D D80 .rodata pushPullSwitchTopOffset
+D D84 .rodata pushPullSwitchReachScale
+D D88 .rodata pushPullSwitchReachBias
+D D98 .bss pushPullSwitchModel
+D D9C .bss pushPullSwitchMaterials
+D DA4 .bss pushPullSwitchAtomic
+D DA8 .bss pushPullSwitchTexture0
+D DAC .rodata searcherDefaultTargetVec
+D DAC .bss pushPullSwitchTexture1
+D DB0 .bss pushPullSwitchTexture2
+D DB4 .data ringObjectFields0
+D DB4 .bss pushPullSwitchTexture3
+D DB8 .rodata searcherBack
+D DB8 .bss pushPullSwitchTexture4
+D DBC .bss pushPullSwitchTexture5
+D DC0 .bss pushPullSwitchEntry
+D DC4 .rodata searcherZeroAngle
+D DD0 .rodata searcherFacing
+D DDC .rodata searcherNoTarget
+D DDC .data ringObjectFields1
+D DE8 .rodata searcherAngleUp
+D DF0 .bss searcherModels
+D DF4 .rodata searcherShadowScale
+D E0C .rodata searcherZero
+D E0C .data ringObjectFields2
+D E10 .rodata searcherDegToAngle
+D E14 .rodata searcherIconShowTime
+D E20 .rodata searcherNoGround
+D E24 .rodata searcherShadowRadius
+D E24 .bss searcherTexDict
+D E28 .rodata searcherShadowAlphaMin
+D E28 .bss searcherObjectGlobalAChain
+D E2C .rodata searcherShadowAlphaMax
+D E30 .rodata searcherOne
+D E34 .rodata searcherSearchRange
+D E34 .bss searcherObjectGlobalA
+D E38 .rodata searcherTargetLift
+D E3C .rodata searcherMinusOne
+D E3C .data ringObjectFields3
+D E48 .bss searcherObjectGlobalBChain
+D E50 .rodata searcherAimReach
+D E50 .data ringCclInfo
+D E54 .rodata searcherFallLimit
+D E54 .bss searcherObjectGlobalB
+D E60 .rodata searcherBobHeight
+D E64 .rodata searcherDefaultWalkSpeed
+D E68 .bss searcherSELimit
+D E6C .bss searcherObjectEntry
+D E7C .rodata searcherDefaultShadowFade
+D E84 .rodata searcherMax04
+D E86 .rodata searcherMax08
+D E88 .rodata searcherMax0A
+D E8C .rodata searcherMin14
+D E8C .data ringClassName
+D E90 .rodata searcherMax14
+D E94 .rodata searcherMax10
+D E98 .rodata searcherMax18
+D E98 .bss searcherSoundLimitInstance
+D E9C .data scatteredRingClassName
+D EA0 .rodata gadgetBombPieceSpeed
+D EA0 .bss needleFxClump
+D EA4 .bss needleFxAnim
+D EA8 .bss needleFxData
+D EAC .rodata needleSoundPos
+D EB8 .rodata needleBodyScale
+D EC4 .rodata needleScale
+D ED0 .rodata shotVelocity
+D EDC .rodata shotMuzzle
+D EE8 .rodata mgunMuzzle
+D EEC .bss needleFxFrame
+D EF0 .bss TEnemyGadgetLaser::pClumpStatic
+D EF4 .rodata mgunAimDir
+D F00 .rodata laserBeamStep
+D F14 .bss TEnemyGadgetBomber::pClumpStatic
+D F1C .data scrollRingObjectFieldNames
+D F20 .bss formgateObjectModel
+D F24 .rodata gadgetBombPieceScale
+D F24 .bss formgateObjectShade
+D F28 .bss formgateObjectBeam
+D F2C .bss formgateObjectMaterial
+D F30 .rodata gadgetBombPieceSpin
+D F30 .bss formgateObjectMaterials
+D F3C .rodata gadgetBombViewRadius
+D F3C .bss formgateObjectShadeMaterial
+D F40 .rodata gadgetBombPieceGravity
+D F40 .bss formgateObjectBeamMaterial
+D F44 .rodata gadgetBombScaleXZ
+D F44 .bss formgateObjectBeamUV
+D F48 .rodata gadgetBombDrag
+D F48 .bss formgateObjectTexture0
+D F4C .rodata gadgetBombDragY
+D F4C .bss formgateObjectTexture1
+D F50 .rodata gadgetBombGravity
+D F50 .bss formgateObjectTexture2
+D F54 .rodata gadgetBombBounce
+D F54 .bss formgateObjectTexture3
+D F58 .rodata gadgetBombBounceY
+D F58 .bss formgateObjectTexture4
+D F5C .rodata gadgetBombHardBounce
+D F5C .bss formgateObjectTexture5
+D F60 .bss formgateObjectTexture6
+D F64 .bss formgateObjectTexture7
+D F68 .bss formgateObjectTexture8
+D F6C .bss formgateDefaultRender
+D F70 .rodata gadgetBombLift
+D F70 .bss formgateObjectBeamFX
+D F74 .rodata gadgetBombShadowLift
+D F78 .rodata gadgetBombScaleY
+D F80 .rodata gadgetOne
+D F8C .data scrollRingVtableA
+D F94 .rodata bomberDropHeight
+D F98 .rodata gadgetLaserViewRadius
+D FA8 .rodata laserBeamGrowth
+D FB4 .bss formgateObjectPositions
+D FB8 .rodata gadgetMinAim
+D FBC .rodata gadgetMaxAim
+D FC0 .rodata mgunFireRate
+D FCC .data ringModelName
+D FD4 .rodata machineGunZero
+D FD8 .rodata machineGunAimZ
+D FD8 .bss formgateObjectEntry
+D FDC .data ringLargeModelName
+D FEC .rodata searcherGroundUnkE8
+D FEC .data scrollRingFieldVtable
+D FF0 .rodata searcherGroundYaw
+D FF4 .rodata searcherGroundUnkF4
+D FF8 .rodata searcherGroundRadiusScale
+D FFC .rodata searcherGroundDegreesToAngle
+D 1000 .rodata searcherGroundRadius
+D 1008 .data scatteredRingVtable
+D 1008 .bss bobsleighModel
+D 100C .bss bobsleighLauncherModel
+D 1010 .bss bobsleighLauncherMaterial
+D 1014 .bss bobsleighLauncherUvAnim
+D 1020 .rodata formgateSubMorphRadius
+D 1024 .rodata formgateMaxWidth
+D 1024 .bss bobsleighLastTimer
+D 1028 .bss bobsleighFoundAtomic
+D 1030 .bss EffSparkTp
+D 1038 .data scrollRingVtableB
+D 1038 .bss noInputCollisionObjectEntry
+D 1040 .rodata formgateBlinkScale
+D 1044 .rodata formgateWidthScale
+D 1060 .rodata formgateMinWidth
+D 1068 .bss hintringObjectClump
+D 106C .bss hintringObjectAtomic
+D 1070 .bss hintringObjectMaterial
+D 1074 .rodata sledShadowOffset
+D 1074 .bss hintringObjectModel
+D 1078 .data scrollRingVtableC
+D 1078 .bss hintringBoundHandle
+D 107C .bss hintringObjectEntry
+D 1098 .rodata bobsleighGoalSignalOffset
+D 10A4 .rodata bobsleighStartSignalOffset
+D 10A8 .data ringObjectDisplayName
+D 10A8 .bss setDamageCollisionEntry
+D 10B0 .rodata bobsleighOne
+D 10B4 .rodata bobsleighRadToAngle
+D 10B4 .data ringObjectFieldTypes
+D 10B8 .rodata bobsleighZero
+D 10BC .rodata bobsleighGlideRate
+D 10BC .data scrollRingObjectDisplayName
+D 10C0 .rodata bobsleighBaseSpeed
+D 10D0 .data scrollRingObjectFieldTypes
+D 10D8 .bss bushMatAnim
+D 10E0 .data stageMissionFlags
+D 10E8 .rodata bobsleighSeatReach
+D 10EC .rodata bobsleighGlideHeight
+D 10F0 .rodata bobsleighJumpSpeed
+D 10F0 .bss bushEntry
+D 10F4 .rodata bobsleighGravity
+D 10F8 .rodata bobsleighViewRadius
+D 10FC .rodata sledShadowFade
+D 1100 .rodata sledShadowMin
+D 1104 .rodata sledShadowWidth
+D 1108 .rodata sledShadowLength
+D 110C .rodata bobsleighPartViewRadius
+D 1120 .bss butterflyMatAnim
+D 1138 .bss butterflyEntry
+D 1168 .bss floatJModel
+D 116C .bss floatjEntry
+D 1184 .rodata hintBallOne
+D 1188 .rodata hintBallOffsetXZ
+D 118C .rodata hintBallOffsetY
+D 1198 .rodata hintBallSpinScale
+D 119C .bss flowerEntry
+D 11A0 .rodata hintBallSpreadScale
+D 11CC .bss froggreenMatAnim
+D 11D0 .rodata hintringFarthest
+D 11D4 .rodata hintringInsideLift
+D 11D8 .rodata hintringTouchRange
+D 11D8 .data stageSlotA
+D 11DC .rodata hintringInsideForward
+D 11E4 .bss froggreenEntry
+D 11FC .rodata bushEditDefault
+D 1200 .rodata bushEditMin
+D 1214 .rodata butterflyEditLimit
+D 1214 .bss ivyjumpMatAnim
+D 122C .bss ivyjumpEntry
+D 1248 .rodata floatJScale
+D 124C .rodata floatjEditMin
+D 1258 .bss kazariobjMatAnim
+D 125C .rodata flowerEditDefault
+D 1270 .bss kazariobjEntry
+D 1274 .rodata flowerEditSmall
+D 1278 .rodata flowerEditMin
+D 12A0 .bss leafaaEntry
+D 12D0 .data jumpPanelSledSpeed
+D 12D4 .bss mushroomMatAnim
+D 12EC .bss mushroomEntry
+D 1310 .data jumpPanelFieldNames
+D 1318 .rodata froggreenFrameStep
+D 1318 .bss palmEntry
+D 131C .data jumppanelInfo
+D 134C .bss pepeMatAnim
+D 1358 .rodata ivyjumpFrameStep
+D 135C .data CL_TObjJumppanel
+D 1360 .data vt TObjJumppanel
+D 1364 .bss pepeEntry
+D 1390 .bss pondEntry
+D 139C .data jumpPanelTexture
+D 13A8 .data jumpPanelModelName
+D 13B0 .rodata mushroomFrameStep
+D 13B8 .data jumpPanelUVName
+D 13C0 .bss powderEntry
+D 13C8 .rodata palmCclScale
+D 13CC .data jumpPanelDisplayName
+D 13E0 .data jumpPanelFieldTypes
+D 13F0 .rodata pepeFrameStep
+D 13F8 .bss rainfloorResource
+D 1400 .data dashRingTextureNames
+D 1404 .bss rainfloorEntry
+D 1428 .rodata powderEditDefault
+D 1430 .rodata powderEditUnset
+D 1434 .data dashRingFieldNames
+D 1448 .rodata powderEditMin
+D 1454 .data dashRingVtable
+D 1460 .bss rainfruitEntry
+D 1490 .data dashRingTexture
+D 1490 .bss rainfruitmiModel
+D 1494 .bss rainfruitmiEntry
+D 149C .data dashRingModelName
+D 14AC .data dashRingLightName
+D 14C0 .rodata rainfruitmiZero
+D 14C0 .data dashRingUVName
+D 14C4 .rodata rainfruitmiOne
+D 14C4 .bss rainivyEntry
+D 14D4 .data dashRingDisplayName
+D 14E4 .rodata rainfruitmiRadius
+D 14E4 .data dashRingFieldTypes
+D 14E8 .rodata rainfruitmiBound
+D 14E8 .data checkpointStarMaterials
+D 14F0 .data checkpointEffectMaterials
+D 14F8 .rodata rainivyEditMin1
+D 14F8 .bss rainleafResource
+D 14FC .data checkpointStarOffset
+D 1504 .bss rainleafEntry
+D 1514 .data checkpointFieldNames
+D 1518 .rodata rainivyEditMin0
+D 151C .rodata rainivyFrameStep
+D 1528 .data checkpointClassName
+D 1538 .data checkpointVtable
+D 153C .bss rainmushTable
+D 1550 .bss rainmushEntry
+D 155C .rodata rainleafFrameScale
+D 1574 .data checkpointStarName
+D 1584 .data checkpointModelName
+D 1588 .bss raintreeResource
+D 1594 .data checkpointEffectName
+D 1594 .bss raintreeEntry
+D 15A8 .data checkpointBonusTexture1
+D 15B0 .data checkpointBonusTexture2
+D 15B8 .data checkpointBonusTexture3
+D 15C0 .data checkpointLightName
+D 15C4 .bss redweedEntry
+D 15CC .rodata raintreeEditMin
+D 15D0 .rodata raintreeFrameScale
+D 15D4 .data checkpointLightTexture
+D 15E0 .data checkpointStarEffectName
+D 15E4 .rodata redweedEditDefault1
+D 15E8 .rodata redweedEditMin1
+D 15EC .data checkpointDisplayName
+D 15F0 .bss sidaEntry
+D 1600 .data checkpointFieldTypes
+D 1604 .rodata redweedEditMin0
+D 161C .rodata sidaEditDefault
+D 1620 .rodata sidaEditMin
+D 1620 .data reelTextureNames
+D 1628 .bss springMushResource
+D 1634 .bss springMushEntry
+D 165C .data reelFieldNames
+D 1668 .rodata stopRainHalf
+D 1668 .bss stoprainEntry
+D 166C .rodata stoprainEditMin
+D 1680 .data reelFields0
+D 1688 .data reelCclInfo
+D 1698 .bss tsukushiMatAnim
+D 16B0 .bss tsukushiEntry
+D 16C4 .data reelClassName
+D 16C8 .data reelVtable
+D 1704 .data reelModelName
+D 1714 .data reelDisplayName
+D 1720 .data reelFieldTypes
+D 1734 .data containerFieldNames
+D 1748 .rodata aligatorFrameStep
+D 1754 .data containerKindNames
+D 175C .rodata bushsqEditDefault
+D 175C .data containerCclInfo
+D 1760 .rodata bushsqEditUnset
+D 1764 .rodata bushsqEditMin
+D 1774 .rodata bushZenmaiOne
+D 1778 .rodata bushZenmaiZero
+D 177C .rodata bushZenmaiMinSize
+D 1790 .rodata dispfruitEditUnset
+D 17A4 .rodata dispfruitEditDefault
+D 17B0 .rodata dispfruitEditMin
+D 17CC .data CL_TObjContainer
+D 17D0 .data vt TObjContainer
+D 17E4 .rodata mushanimEditDefault
+D 17EC .rodata mushanimEditUnset
+D 17F8 .rodata mushanimEditMin
+D 1824 .rodata treeleafEditDefault
+D 1828 .rodata treeleafEditUnset
+D 182C .rodata treeleafEditMin
+D 188C .rodata waterplantEditDefault
+D 1890 .rodata waterplantEditUnset
+D 1894 .rodata waterplantEditMin
+D 18B0 .rodata setParticleSpeedTemplate
+D 18BC .rodata setParticleZero
+D 18C0 .rodata setParticleOne
+D 18C8 .rodata bobJumpCollisionBound0
+D 18C8 .data woodContainerPieceTable
+D 18E0 .rodata flowerBound2
+D 18F0 .rodata flowerCommonOne
+D 18FC .rodata flowerCommonHalf
+D 1904 .rodata flowerBound0
+D 1908 .rodata flowerBound1
+D 191C .rodata chaoCageReach
+D 191C .data woodContainerOnePieceTable
+D 1924 .rodata chaoZero
+D 1928 .rodata chaoQuarter
+D 192C .rodata chaoMinusQuarter
+D 1940 .rodata chaoBound1
+D 1944 .rodata chaoBound2
+D 1944 .data CL_TObjContWood
+D 1948 .rodata chaoBound3
+D 1948 .data vt TObjContWood
+D 1964 .rodata hintcolliAngleToDegrees
+D 1968 .rodata hintcolliTwo
+D 198C .data woodContainerOneModelName
+D 1990 .rodata secollisionBias
+D 19A0 .data woodContainerModelName
+D 19B0 .data woodContainerDisplayName
+D 19C4 .data woodContainerFieldTypes
+D 19C8 .rodata keyDisappearDirection
+D 19D4 .rodata keyObjectCageRange
+D 19D8 .rodata keyDisappearRise
+D 19DC .rodata keyDisappearBurstA
+D 19E0 .rodata keyDisappearBurstB
+D 19F8 .data ironContainerPieceTable
+D 1A08 .rodata bobsleighShadowNormal
+D 1A14 .rodata bobsleighConeOffset
+D 1A20 .data CL_TObjContIron
+D 1A24 .rodata bobsleighShadowBase
+D 1A24 .data vt TObjContIron
+D 1A58 .rodata bobsleighSignalRest
+D 1A5C .rodata bobsleighSignalViewRadius
+D 1A60 .rodata bobsleighShadowScale
+D 1A64 .rodata bobsleighShadowMin
+D 1A68 .rodata bobsleighSignalBlinkScale
+D 1A94 .data ironContainerModelName
+D 1AA4 .data ironContainerDisplayName
+D 1AB8 .data ironContainerFieldTypes
+D 1AF0 .data unbreakableContainerPieceTable
+D 1B1C .data CL_TObjContUnbreakable
+D 1B20 .data vt TObjContUnbreakable
+D 1B44 .rodata itemBoxRandCount
+D 1B48 .rodata itemBoxRandScale
+D 1B50 .rodata itemBoxBias
+D 1B6C .rodata captureIconOffset
+D 1B78 .rodata captureShrinkStep
+D 1B84 .rodata captureShineColor
+D 1B90 .data unbreakableContainerModelName
+D 1B94 .rodata captureShineScale
+D 1BA0 .rodata captureShadowSize
+D 1BA0 .data unbreakableContainerDisplayName
+D 1BB4 .data unbreakableContainerFieldTypes
+D 1BB8 .data cannonBarrelPitch
+D 1BBC .data cannonBarrelLength
+D 1BC0 .data cannonBarrelHeight
+D 1BC8 .data cannonEffectMaterials
+D 1BCC .rodata captureZero
+D 1BD0 .rodata captureSearchDrop
+D 1BD4 .rodata captureBubbleSink
+D 1BD8 .rodata captureRiseSpeed
+D 1BDC .rodata captureBubbleMax
+D 1BE0 .rodata captureSearchRange
+D 1BE4 .rodata captureHoldDrop
+D 1BE8 .rodata captureHoldPull
+D 1BEC .rodata captureOneAndHalf
+D 1BF0 .rodata captureMinusOne
+D 1BF4 .rodata captureShadowMin
+D 1BF8 .rodata captureShadowMax
+D 1BFC .rodata captureOne
+D 1C00 .rodata captureShadowFade
+D 1C04 .rodata captureShadowWidth
+D 1C08 .rodata captureShadowDepth
+D 1C0C .rodata captureHalfTurn
+D 1C10 .rodata captureHalf
+D 1C14 .rodata captureDefaultRate
+D 1C18 .rodata captureReturnNear
+D 1C1C .rodata captureCarryRange
+D 1C28 .rodata captureFarAway
+D 1C54 .rodata captureMoveRangeMin
+D 1C58 .rodata captureMoveRangeMax
+D 1C5C .rodata captureScopeRangeMin
+D 1C60 .rodata captureScopeRangeMax
+D 1C64 .rodata captureIntervalMin
+D 1C68 .rodata captureIntervalMax
+D 1C6C .rodata captureWeaponSpeedMin
+D 1C70 .rodata captureWeaponSpeedMax
+D 1C84 .rodata captureCollisionZero
+D 1C94 .data cannonFieldNames
+D 1D04 .data cannonTrajectoryColour
+D 1D08 .data cannonBarrelOffset
+D 1D14 .data cannonSeatPoint
+D 1D20 .data cannonMemberKinds
+D 1D54 .data CL_TObjCannonSmoke
+D 1D58 .data vt TObjCannonSmoke
+D 1D84 .data cannonModelName
+D 1D94 .data cannonEffectName
+D 1DA4 .data cannonVtable
+D 1DE0 .data cannonDisplayName
+D 1DF0 .data cannonFieldTypes
+D 1E18 .data cannonPtclInfo
+D 1E48 .data cannonPtclVtable
+D 1E9C .data laserFenceFieldNames
+D 1EDC .data laserFenceKindFields
+D 1EE4 .rodata flyerColZero
+D 1EE8 .rodata flyerColUnk14Min
+D 1EEC .rodata flyerColUnk14Max
+D 1F34 .data laserFenceValueFields
+D 1F48 .data laserFenceCclInfo
+D 1F88 .data laserFenceClassName
+D 1F8C .data laserFenceVtable
+D 1FC8 .data laserFenceLaserName
+D 1FD8 .data laserFenceModelName
+D 1FE8 .data laserFenceDisplayName
+D 1FFC .data laserFenceFieldTypes
+D 203C .data bigRingsFieldNames
+D 2058 .rodata eventPlayerNumbers
+D 2094 .rodata eventSphereRadius
+D 20B0 .rodata eventMessageShadowX
+D 20B4 .rodata eventMessageShadowY
+D 20B8 .rodata eventMessageZero
+D 20BC .rodata eventMessageY
+D 20C0 .rodata bobcontainerNoGround
+D 20C4 .rodata bobcontainerPileReach
+D 20C8 .rodata bobcontainerZero
+D 20CC .rodata bobcontainerPileHeight
+D 20D0 .rodata bobcontainerOne
+D 216C .data bigRingsVtable
+D 21A8 .data bigRingsModelName
+D 21B8 .data bigRingsTexture
+D 21C0 .data bigRingsEffectName
+D 21D4 .data bigRingsDisplayName
+D 21E4 .data bigRingsFieldTypes
+D 2200 .data cageModels
+D 223C .data cagePieceTable
+D 2284 .data cageModelNames
+D 22A4 .data cageFieldNames
+D 22DC .data cageFields0
+D 2300 .data cageFields1
+D 2320 .data cageFields2
+D 2340 .data cageFields3
+D 239C .data vt TObjCage
+D 2430 .data cageDisplayName
+D 243C .data cageFieldTypes
+D 246C .data targetFieldNames
+D 24A0 .data targetKindFields
+D 24DC .data targetModeFields
+D 24E8 .data targetCclInfo
+D 2524 .data targetClassName
+D 2528 .data targetVtable
+D 2588 .data targetModelName
+D 2598 .data targetDisplayName
+D 25A8 .data targetFieldTypes
+D 25B0 .data fanLiftFloor
+D 25B4 .data fanFallCap
+D 25B8 .data fanLiftCeiling
+D 25BC .data fanFallScale
+D 2644 .data fanFieldNames
+D 269C .data fanKindFields0
+D 26BC .data fanKindFields1
+D 26E0 .data fanFlagFields
+D 2724 .data fanVtable
+D 2760 .data fanModelName
+D 276C .data fanDisplayName
+D 2778 .data fanFieldTypes
+D 2788 .data weightUpMax
+D 278C .data weightDownMax
+D 2790 .data weightUpAccel
+D 2794 .data weightDownAccel
+D 27B0 .data weightTextureNames
+D 281C .data weightFieldNames
+D 289C .data weightFields0
+D 28C8 .data weightFields1
+D 28E0 .data weightFields2
+D 28F8 .data weightFields3
+D 2910 .data weightCclInfo
+D 2980 .data weightVtable
+D 29BC .data weightModelName
+D 29CC .data weightLaserName
+D 29E0 .data weightBrokenName
+D 29F8 .data weightDisplayName
+D 2A08 .data weightFieldTypes
+D 2A18 .data breakableWeightBreakTime
+D 2A1C .data breakableWeightBlinkTime
+D 2A20 .data breakableWeightBlinkPeriod
+D 2A24 .data breakableWeightBlinkGray
+D 2A48 .data breakableWeightTextureNames
+D 2AB4 .data breakableWeightFieldNames
+D 2B34 .data breakableWeightFields0
+D 2B60 .data breakableWeightFields1
+D 2B78 .data breakableWeightFields2
+D 2B90 .data breakableWeightFields3
+D 2BA8 .data breakableWeightCclInfo
+D 2BD8 .data weightExtCclInfo
+D 2C24 .data weightExtVtable
+D 2CA8 .data breakableWeightModelName
+D 2CBC .data breakableWeightLaserName
+D 2CD0 .data breakableWeightBrokenName
+D 2CE8 .data breakableWeightVtable
+D 2D1C .bss aligatorPath
+D 2D24 .data breakableWeightDisplayName
+D 2D24 .bss aligatorEntry
+D 2D3C .data breakableWeightFieldTypes
+D 2D48 .data pawnModels
+D 2D50 .bss bushsqMatAnim
+D 2D68 .bss bushsqEntry
+D 2D98 .bss bushzenmaiMatAnim
+D 2DB0 .bss bushzenmaiEntry
+D 2DE0 .bss dispfruitMatAnim
+D 2DF8 .bss dispfruitEntry
+D 2E2C .bss reafredgreenEntry
+D 2E5C .bss mushanimEntry
+D 2E74 .data pawnMotions0
+D 2E8C .bss redleavesEntry
+D 2EB8 .bss treeleafMatAnim
+D 2ED0 .bss treeleafEntry
+D 317C .data pawnMotions1
+D 31D8 .data pawnMotions2
+D 3244 .data pawnMotions3
+D 33B8 .data pawnModelIds
+D 344C .data pawnFieldNames
+D 34A4 .data pawnFields0
+D 3528 .data pawnFields1
+D 3588 .data pawnFields2
+D 35D4 .data pawnFields3
+D 35E4 .data pawnFields4
+D 3634 .data pawnFields5
+D 366C .data pawnFields6
+D 3694 .data pawnFields7
+D 36D0 .data pawnFields8
+D 3700 .data pawnVtable
+D 3924 .data pawnFxFiles
+D 393C .data pawnFiles
+D 3948 .data pawnDisplayName
+D 3954 .data pawnFieldTypes
+D 3960 .data enemyShotCclInfo
+D 3990 .data enemyShotClumps
+D 3998 .data enemyShotAtomics
+D 39A0 .data enemyShotMaterial
+D 39B0 .data CL_EnemyShot
+D 39B4 .data vt ENEMY_SHOT
+D 39E0 .data enemyMGunCclInfo
+D 3A1C .data CL_EnemyMGun
+D 3A20 .data vt ENEMY_MGUN
+D 3A50 .data shieldSplinterModels
+D 3A64 .data enemyShieldCclInfo
+D 3A94 .data shieldSplinterModelIds
+D 3AC4 .data shieldSplinterVtable
+D 3AF0 .data vt ENEMY_SHIELD
+D 3B38 .data itemBoxTextureNames
+D 3BB8 .data itemBoxIcons
+D 3C54 .data itemBoxSignTextures
+D 3C74 .data itemBoxFieldNames
+D 3CF8 .data itemBoxItemFields
+D 3D3C .data itemBoxModeFields
+D 3D44 .data itemBoxCclInfo
+D 3D80 .data itemBoxClassName
+D 3D84 .data itemBoxVtable
+D 3DC0 .data itemBoxSignName0
+D 3DC8 .data itemBoxSignName1
+D 3DD4 .data itemBoxSignName2
+D 3DE0 .data itemBoxModelFile
+D 3DF4 .data itemBoxDisplayName
+D 3E04 .data itemBoxFieldTypes
+D 3E20 .data itembaloonObjectFieldNames
+D 3EA4 .data scrollItembaloonFields0
+D 3ED8 .data itembaloonCclInfo
+D 3F18 .data CL_TObjItembaloon
+D 3F78 .data scrolllitemObjectFieldNames
+D 3FA0 .data vt TObjScrollItembaloon
+D 3FE4 .data itembaloonModelName
+D 3FF8 .data vt TObjItembaloon
+D 403C .data itembaloonObjectDisplayName
+D 4050 .data itembaloonObjectFieldTypes
+D 4054 .data scrolllitemObjectDisplayName
+D 4068 .data scrolllitemObjectFieldTypes
+D 40FC .data poleFieldNames
+D 414C .data poleFlagFields
+D 4254 .data poleVtable
+D 4290 .data poleModelName
+D 42A0 .data poleDisplayName
+D 42AC .data poleFieldTypes
+D 42C4 .data texDir
+D 42CC .data poi_Rain
+D 432C .data rainInfo
+D 4344 .data RainTexlist
+D 434C .data vt EfRain
+D 436C .data rainTextureFilename
+D 4424 .data caseObjFieldNames
+D 45B8 .data caseObjVtable
+D 4620 .data caseObjDisplayName
+D 462C .data caseObjFieldTypes
+D 4678 .data rollDoorFieldNames
+D 46F8 .data rollDoorVtable
+D 4758 .data rollDoorDisplayName
+D 4768 .data rollDoorFieldTypes
+D 4770 .bss waterplantMatAnim
+D 4774 .data efLensTable
+D 4788 .bss waterplantEntry
+D 47B8 .bss watersurfaceEntry
+D 47F0 .bss objSetparticleEntry
+D 4820 .bss bobJumpCollisionObjectEntry
+D 4850 .bss flowerObjectModelC
+D 4854 .bss flowerObjectModelA
+D 4858 .bss flowerObjectModelBA
+D 485C .bss flowerObjectModelBB
+D 4860 .bss flowerObjectWarp
+D 4864 .bss flowerObjectAnimC
+D 4868 .bss flowerObjectWarpMaterial
+D 486C .bss flowerObjectWarpUV
+D 4870 .bss flowerObjectWarpFX
+D 48BC .bss flowerObjectEntry
+D 48E8 .bss flowerHeadX
+D 48EC .bss flowerHeadZ
+D 48F4 .bss flowerAboveZ
+D 4900 .bss chaoModel
+D 4904 .bss chaoAnim
+D 4908 .bss chaoObjectEntry
+D 4938 .bss warpEntry
+D 495C .data lensFlareFieldNames
+D 4968 .bss hintcolliObjectEntry
+D 497C .data lensFlareModeNames
+D 4990 .data CL_TObjEFLens
+D 49A8 .bss objSecollisionEntry
+D 49AC .data CL_TObjEFLensSet
+D 49C0 .data CL_TObjEFLensTmp
+D 49C4 .data vt TObjEFLensTmp
+D 49DC .bss tutaetcEntry
+D 49FC .data lensFlareTxdPath
+D 4A08 .bss keyObjectResource
+D 4A0C .bss keyObjectEntry
+D 4A14 .data lensFlareTexLens
+D 4A1C .data lensFlareTexPanlight
+D 4A28 .data vt TObjEFLensSet
+D 4A38 .bss wanibreakEntry
+D 4A68 .bss bobStopClump
+D 4A6C .data vt TObjEFLens
+D 4A6C .bss bobSignalClump
+D 4A70 .bss bobSignalShadeClump
+D 4A74 .bss bobStopMaterial
+D 4A78 .bss bobStopSignalMaterial
+D 4A7C .bss bobSignalMaterial
+D 4A80 .bss bobSignalFirstMaterial
+D 4A84 .bss bobSignalShadeMaterial
+D 4A88 .bss bobsleighTexture0
+D 4A8C .bss bobsleighTexture1
+D 4A90 .bss bobsleighTexture2
+D 4A94 .bss bobsleighTexture6
+D 4A98 .bss bobsleighTexture7
+D 4A9C .bss bobsleighTexture3
+D 4AA0 .bss bobsleighTexture4
+D 4AA4 .data lensFlareDisplayName
+D 4AA4 .bss bobsleighTexture5
+D 4AAC .bss s31bobObjectdummyEntry
+D 4AB0 .data lensFlareFieldTypes
+D 4AF0 .bss raincollisionEntry
+D 4B20 .bss captureModels
+D 4B38 .bss captureObjectGlobalArrayChain
+D 4B44 .bss captureObjectGlobalArray
+D 4B58 .data signalFieldNames
+D 4B9C .data signalConeColors
+D 4BA8 .data signalVtable
+D 4BE4 .bss captureObjectEntry
+D 4C0C .data signalDisplayName
+D 4C10 .bss captureCollisionEntry
+D 4C1C .data signalFieldTypes
+D 4C20 .data propellerCclInfo
+D 4C60 .data CL_TObjPropeller
+D 4C80 .data propellerHookRadius
+D 4C84 .data propellerDropTime
+D 4C88 .data vt TObjPropeller
+D 4CA0 .bss wallObjectGlobalAChain
+D 4CAC .bss wallObjectGlobalA
+D 4CC0 .bss wallObjectEntry
+D 4D04 .bss flyerObjectEntry
+D 4D30 .bss flyerColObjectEntry
+D 4D74 .bss turtleObjectGlobalAChain
+D 4D80 .bss turtleObjectGlobalA
+D 4D98 .bss turtleObjectEntry
+D 4DC8 .bss eventFrameCount
+D 4DCC .bss eventFrameDepth
+D 4DD4 .data propellerDisplayName
+D 4DE0 .data efSparkleSpriteInfo
+D 4E00 .bss EventScript::scriptData
+D 4E08 .data efSparkleTextureEntry
+D 4E10 .data vt EfSparkle
+D 4E30 .data efSparkleTexDictName
+D 4E48 .data itempanelObjects
+D 4ECC .data itempanelTextures
+D 4F50 .data CL_TObjItempanelControl
+D 4F74 .data vt TObjItempanelControl
+D 4FD8 .data goalRingEffectMaterials
+D 4FF0 .data goalRingFieldNames
+D 4FF4 .data goalRingCclInfo
+D 5034 .data CL_TObjGoalring
+D 5044 .data vt TObjGoalring
+D 5080 .data goalRingModelName
+D 5094 .data goalRingModel2Name
+D 50A8 .data goalRingBackModelName
+D 50BC .data goalRingEffectModelName
+D 50CC .data goalRingDisplayName
+D 50DC .data goalRingFieldTypes
+D 50EC .data systemObject1ClassName
+D 50F0 .data vt TObjSystem1
+D 5128 .data systemObject1DisplayName
+D 5144 .data systemObject2ClassName
+D 5148 .data vt TObjSystem2
+D 5180 .data systemObject2DisplayName
+D 519C .data systemObject3ClassName
+D 51A0 .data vt TObjSystem3
+D 51D8 .data systemObject3DisplayName
+D 51F4 .data systemObject4ClassName
+D 51F8 .data vt TObjSystem4
+D 5230 .data systemObject4DisplayName
+D 5288 .data lightCollisionFieldNames
+D 53F4 .data lightCollisionFields0
+D 5488 .data lightCollisionFields1
+D 54E0 .data lightCollisionFields2
+D 5514 .data lightCollisionFields3
+D 555C .data lightCollisionFields4
+D 5594 .data lightCollisionFields5
+D 55A8 .data lightCollisionColor
+D 55BC .data lightCollisionClassName
+D 55D8 .data lightCollisionManagerClassName
+D 55EC .data lightCollisionManagerVtable
+D 5618 .data lightCollisionVtable
+D 5654 .data lightCollisionDisplayName
+D 5664 .data lightCollisionFieldTypes
+D 58D4 .data InvokeScaleX
+D 58DC .data InvokeScaleY
+D 58E4 .data InvokeScaleZ
+D 58EC .data InvokeUniqueId
+D 58FC .data InvokeOnlyLeader
+D 5908 .data invokeCollisionFieldNames
+D 591C .data InvokeUnused
+D 5928 .data InvokeBigElevator
+D 593C .data InvokeEnergyUp
+D 594C .data InvokeShutter
+D 595C .data InvokeBallOn
+D 5970 .data InvokeBallOff
+D 5984 .data InvokeSenkan
+D 5990 .data InvokeHakai
+D 599C .data InvokeFallAshiba
+D 59B0 .data InvokeModeNames
+D 59D8 .data InvokeVtable
+D 5A18 .data invokeCollisionDisplayName
+D 5A28 .data invokeCollisionFieldTypes
+D 5A60 .data pushPullSwitchTextureNames
+D 5A88 .data pushPullSwitchFieldNames
+D 5AAC .data pushPullSwitchModeNames
+D 5B8C .data pushPullSwitchVtable
+D 5BC8 .data pushPullSwitchModelName
+D 5BD4 .data pushPullSwitchDisplayName
+D 5BE8 .data pushPullSwitchFieldTypes
+D 5E80 .data searcherMotions0
+D 5EE0 .data searcherMotions1
+D 6008 .data searcherTexturesA
+D 6074 .data searcherTexturesB
+D 60C8 .data searcherModelIds
+D 61AC .data searcherObjectFieldNames
+D 61F4 .data searcherFields0
+D 621C .data searcherFields1
+D 6248 .data searcherFields2
+D 6294 .data searcherFields3
+D 62C8 .data searcherFields8
+D 62D4 .data searcherMin00
+D 62D5 .data searcherMax00
+D 62D6 .data searcherMin01
+D 62D7 .data searcherMax01
+D 62D8 .data searcherMin02
+D 62D9 .data searcherMax02
+D 62DA .data searcherMin03
+D 62DB .data searcherMax03
+D 62DC .data searcherMin04
+D 62DE .data searcherMin08
+D 62E0 .data searcherMin0A
+D 62E4 .data searcherMin10
+D 62E8 .data searcherMin18
+D 62EC .data searcherMin1C
+D 62EE .data searcherMax1C
+D 62F0 .data searcherMin1E
+D 62F2 .data searcherMax1E
+D 6328 .data searcherSoundLimitClassName
+D 632C .data searcherSoundLimitVtable
+D 63B0 .data searcherFiles
+D 6468 .data searcherObjectDisplayName
+D 6478 .data searcherObjectFieldTypes
+D 6488 .data gadgetLaserColliInfo
+D 64CC .data gadgetNeedleClassName
+D 64E4 .data gadgetShotClassName
+D 64FC .data gadgetMGunClassName
+D 6514 .data gadgetLaserClassName
+D 652C .data gadgetBomberClassName
+D 6548 .data gadgetSearchLightClassName
+D 6560 .data CL_TEnemyGadgetBomb
+D 6564 .data laserModelIds
+D 65A0 .data bomberMotions
+D 660C .data bomberModelIds
+D 6614 .data gadgetBombCclInfo
+D 6644 .data vt TEnemyGadgetBomb
+D 6670 .data vt TEnemyGadgetSearchLight
+D 66C0 .data vt TEnemyGadgetBomber
+D 6710 .data vt TEnemyGadgetLaser
+D 6760 .data vt TEnemyGadgetMGun
+D 67B0 .data vt TEnemyGadgetShot
+D 6800 .data vt TEnemyGadgetNeedle
+D 685C .data CL_TMachineGun
+D 6860 .data vt TMachineGun
+D 6890 .data searcherGroundVolumeInfo
+D 68C0 .data searcherGroundVtable
+D 6940 .data formgateObjectTextureNames
+D 6990 .data formgateObjectFieldNames
+D 6A2C .data formgateSubCclInfo
+D 6A8C .data CL_TObjFormGateSub
+D 6A90 .data vt TObjFormGateSub
+D 6ABC .data formgateObjectModelName
+D 6ACC .data formgateObjectShadeName
+D 6AE4 .data formgateObjectBeamName
+D 6AF8 .data formgateObjectBeamTexture
+D 6B00 .data formgateObjectBeamUVName
+D 6B10 .data vt TObjFormGate
+D 6B4C .data formgateObjectDisplayName
+D 6B5C .data formgateObjectFieldTypes
+D 6B94 .data bobsleighSeatDistance
+D 6B98 .data bobsleighCameraRaceDistance
+D 6B9C .data bobsleighCameraDistance
+D 6BA0 .data bobsleighSeatPitch
+D 6BA4 .data bobsleighCameraRacePitch
+D 6BA8 .data bobsleighCameraPitch
+D 6BB4 .data bobsleighHurtTime
+D 6BB8 .data bobsleighHurtGrace
+D 6BC0 .data bobsleighSpeedBlend
+D 6BC4 .data bobsleighCameraHeight
+D 6BC8 .data bobsleighCameraBack
+D 6BCC .data bobsleighArrowLift
+D 6BD0 .data bobsleighParamDefault08
+D 6BD4 .data bobsleighParamDefault0C
+D 6BD8 .data bobsleighParamDefault10
+D 6BDC .data bobsleighParamDefault14
+D 6BE0 .data bobsleighParamDefault18
+D 6BE4 .data bobsleighParamDefault24
+D 6BE8 .data bobsleighParamDefault28
+D 6C08 .data bobsleighHitVolume
+D 6C0C .data bobsleighDrawReach
+D 6C10 .data bobsleighSeatTypes
+D 6C60 .data bobsleighSeatOffsets
+D 6C84 .data vt TObjBobsleigh
+D 6D00 .data bobsleighModelName
+D 6D14 .data bobsleighLauncherModelName
+D 6D2C .data bobsleighLauncherTexture
+D 6D38 .data bobsleighLauncherUvAnimName
+D 6D5C .data CL_EffSpark
+D 6D60 .data vt EffSpark
+D 6D8C .data effSparkModelName
+D 6DC0 .data noInputCollisionObjectFieldNames
+D 6DF0 .data noInputCollisionKindFields0
+D 6E04 .data noInputCollisionKindFields1
+D 6E24 .data noInputCollisionKindFields2
+D 6E30 .data noInputCollisionKindFields3
+D 6F48 .data noInputCollisionVtable
+D 6F84 .data noInputCollisionObjectDisplayName
+D 6FA0 .data noInputCollisionObjectFieldTypes
+D 6FA8 .data hintringColors
+D 705C .data hintringObjectResourceA
+D 7074 .data hintringObjectResourceB
+D 70B4 .data hintringObjectFieldNames
+D 70DC .data hintringFields0
+D 70E4 .data hintringInsideScale
+D 70FC .data vt HintBall
+D 711C .data hintringObjectClumpName
+D 7130 .data hintringObjectTextureName
+D 7138 .data hintringVtable
+D 7174 .data hintringObjectDisplayName
+D 7184 .data hintringObjectFieldTypes
+D 7188 .data setDamageCollisionFieldSlot
+D 7190 .data setDamageCollisionFieldX
+D 7194 .data setDamageCollisionFieldY
+D 7198 .data setDamageCollisionFieldZ
+D 719C .data setDamageCollisionFieldNames
+D 71AC .data setDamageCollisionVolumes
+D 720C .data setDamageCollisionClassString
+D 7224 .data setDamageCollisionClassName
+D 7228 .data setDamageCollisionVtable
+D 7264 .data setDamageCollisionDisplayName
+D 7278 .data setDamageCollisionFieldTypes
+D 7290 .data bushModelFile
+D 72A4 .data bushFieldNames
+D 72A8 .data bushCclInfo
+D 72E4 .data CL_TObjBush
+D 72E8 .data vt TObjBush
+D 7324 .data bushDisplayName
+D 732C .data bushFieldTypes
+D 7450 .data butterflyTable
+D 74FC .data butterflyFieldNames
+D 755C .data butterflyDisplayName
+D 7568 .data butterflyFieldTypes
+D 7574 .data floatjFieldNames
+D 7578 .data floatJCclInfo
+D 75B4 .data CL_TObjFloatJ
+D 75B8 .data vt TObjFloatJ
+D 75F4 .data floatjModelName
+D 7608 .data floatjDisplayName
+D 7610 .data floatjFieldTypes
+D 76C4 .data flowerFieldNames
+D 774C .data flowerDisplayName
+D 7754 .data flowerFieldTypes
+D 780C .data froggreenModelFiles
+D 78D4 .data froggreenFieldNames
+D 79F0 .data froggreenDisplayName
+D 79FC .data froggreenFieldTypes
+D 7A44 .data ivyjumpJumpKeys
+D 7AD4 .data ivyjumpModelFiles
+D 7B84 .data ivyjumpFieldNames
+D 7C88 .data ivyjumpDisplayName
+D 7C90 .data ivyjumpFieldTypes
+D 7CE0 .data kazariobjTable
+D 7D08 .data kazariobjFieldNames
+D 7D10 .data kazariobjCclInfo
+D 7DB0 .data CL_TObjKazariObj
+D 7DB4 .data vt TObjKazariObj
+D 7DF0 .data kazariobjDisplayName
+D 7DFC .data kazariobjFieldTypes
+D 7E10 .data leafAAModelFile
+D 7E28 .data leafaaFieldNames
+D 7E38 .data CL_TObjLeafAA
+D 7E3C .data vt TObjLeafAA
+D 7E78 .data leafaaDisplayName
+D 7E80 .data leafaaFieldTypes
+D 7EF8 .data mushroomModelFiles
+D 7F50 .data mushroomFieldNames
+D 8008 .data mushroomDisplayName
+D 8014 .data mushroomFieldTypes
+D 8040 .data palmModelFiles
+D 8070 .data palmFieldNames
+D 8078 .data palmCclInfo
+D 80B4 .data CL_TObjPalm
+D 80B8 .data vt TObjPalm
+D 80F4 .data palmDisplayName
+D 80FC .data palmFieldTypes
+D 8130 .data pepeModelFile
+D 8164 .data pepeFieldNames
+D 81E8 .data pepeDisplayName
+D 81F0 .data pepeFieldTypes
+D 8284 .data pondTable
+D 82F0 .data pondFieldNames
+D 8308 .data CL_TObjPond
+D 830C .data vt TObjPond
+D 8348 .data pondDisplayName
+D 8350 .data pondFieldTypes
+D 8394 .data powderModelFiles
+D 83F0 .data powderFieldNames
+D 8414 .data CL_TObjPowder
+D 8418 .data vt TObjPowder
+D 8454 .data powderDisplayName
+D 845C .data powderFieldTypes
+D 8474 .data rainfloorFieldNames
+D 856C .data rainfloorAnimName
+D 8580 .data rainfloorDisplayName
+D 858C .data rainfloorFieldTypes
+D 8C54 .data rainfruitTable
+D 8DC4 .data rainfruitFieldNames
+D 8F38 .data rainfruitDisplayName
+D 8F44 .data rainfruitFieldTypes
+D 8F50 .data rainfruitmiCclInfo
+D 8F90 .data CL_TObjRainfruitmi
+D 8FAC .data vt TObjRainfruitmi
+D 8FFC .data rainfruitmiModelName
+D 9010 .data rainfruitmiDisplayName
+D 905C .data rainivyModelFile
+D 90A0 .data rainivyFieldNames
+D 9128 .data rainivyDisplayName
+D 9130 .data rainivyFieldTypes
+D 9138 .data rainleafFrameStep
+D 9140 .data rainleafAnimKeys
+D 9188 .data rainleafFieldNames
+D 92B4 .data rainleafAnimName
+D 92C8 .data rainleafDisplayName
+D 92D4 .data rainleafFieldTypes
+D 92D8 .data rainmushAnimKeys
+D 9324 .data rainmushFieldNames
+D 946C .data rainmushAnimName0
+D 9480 .data rainmushAnimName1
+D 9494 .data rainmushDisplayName
+D 94A0 .data rainmushFieldTypes
+D 94A8 .data raintreeFrameStep
+D 94AC .data raintreeAnimKeys
+D 94C8 .data raintreeFieldNames
+D 96B0 .data raintreeAnimName
+D 96C4 .data raintreeDisplayName
+D 96D0 .data raintreeFieldTypes
+D 9730 .data redweedModelFile
+D 9774 .data redweedFieldNames
+D 97F8 .data redweedDisplayName
+D 9800 .data redweedFieldTypes
+D 9818 .data sidaModelFile
+D 9830 .data sidaFieldNames
+D 9840 .data CL_TObjSida
+D 9844 .data vt TObjSida
+D 9880 .data sidaDisplayName
+D 9888 .data sidaFieldTypes
+D 98B8 .data springMushFieldNames
+D 9958 .data springMushAnimName
+D 9970 .data springMushDisplayName
+D 997C .data springMushFieldTypes
+D 9998 .data stoprainFieldNames
+D 99A4 .data stopRainCclInfo
+D 99E4 .data CL_TObjStopRain
+D 99E8 .data vt TObjStopRain
+D 9A24 .data stoprainDisplayName
+D 9A30 .data stoprainFieldTypes
+D 9AA0 .data tsukushiModelFiles
+D 9AF0 .data tsukushiFieldNames
+D 9B38 .data CL_TObjTsukushi
+D 9B3C .data vt TObjTsukushi
+D 9B78 .data tsukushiDisplayName
+D 9B84 .data tsukushiFieldTypes
+D FFA0 .bss EventScript::saveLightBuffer
+D 10380 .bss unbrBobcontResource
+D 10384 .bss unbrBobcontPieces
+D 10390 .bss unbrBobcontObjectEntry
+D 103C0 .bss noOttottoCollisionEntry
+D 15100 .data aligatorModelFile
+D 1515C .data aligatorFieldNames
+D 151F0 .data aligatorPathName
+D 15204 .data aligatorDisplayName
+D 15210 .data aligatorFieldTypes
+D 1522C .data bushsqModelFile
+D 15244 .data bushsqFieldNames
+D 15258 .data bushsqVtable
+D 15294 .data bushsqDisplayName
+D 1529C .data bushsqFieldTypes
+D 152B4 .data bushZenmaiModelFile
+D 152CC .data bushzenmaiFieldNames
+D 152D0 .data bushZenmaiCclInfo
+D 15310 .data CL_TObjBushZenmai
+D 15314 .data vt TObjBushZenmai
+D 15350 .data bushzenmaiDisplayName
+D 1535C .data bushzenmaiFieldTypes
+D 15374 .data dispfruitModelFile
+D 1538C .data dispfruitFieldNames
+D 153D4 .data vt TObjDispFruit
+D 15410 .data dispfruitDisplayName
+D 1541C .data dispfruitFieldTypes
+D 15488 .data reafredgreenTable
+D 154E0 .data reafredgreenFieldNames
+D 1556C .data reafredgreenDisplayName
+D 1557C .data reafredgreenFieldTypes
+D 155BC .data mushanimModelFile
+D 155E8 .data mushanimFieldNames
+D 1569C .data mushanimDisplayName
+D 156A8 .data mushanimFieldTypes
+D 156E8 .data redleavesModelFile
+D 15714 .data redleavesFieldNames
+D 15798 .data redleavesDisplayName
+D 157A4 .data redleavesFieldTypes
+D 157BC .data treeleafModelFile
+D 157D4 .data treeleafFieldNames
+D 1581C .data vt TObjTreeLeaf
+D 15858 .data treeleafDisplayName
+D 15864 .data treeleafFieldTypes
+D 16870 .data waterPlantModelFile
+D 16888 .data waterplantFieldNames
+D 168CC .data CL_TObjWaterPlant
+D 168D0 .data vt TObjWaterPlant
+D 1690C .data waterplantDisplayName
+D 16918 .data waterplantFieldTypes
+D 16938 .data waterSurfaceModelFile
+D 1695C .data CL_TObjWaterSurface
+D 16960 .data vt TObjWaterSurface
+D 1699C .data watersurfaceDisplayName
+D 195E8 .data objSetparticleFieldNames
+D 19624 .data objSetparticleTypeNames
+D 1963C .data CL_TObjSetParticle
+D 19640 .data vt TObjSetParticle
+D 1967C .data objSetparticleTypeFormat
+D 19684 .data objSetparticleDisplayName
+D 19698 .data objSetparticleFieldTypes
+D 196D8 .data bobJumpCollisionObjectFieldNames
+D 196E8 .data bobJumpCclInfo
+D 19718 .data bobPreJumpCclInfo
+D 19760 .data CL_TObjBobJumpCollision
+D 1977C .data CL_TObjBobPreJumpCollision
+D 19780 .data vt TObjBobPreJumpCollision
+D 197AC .data vt TObjBobJumpCollision
+D 197E8 .data bobJumpCollisionObjectDisplayName
+D 19804 .data bobJumpCollisionObjectFieldTypes
+D 1981C .data flowerAppearReach
+D 1984C .data flowerObjectFieldNames
+D 19874 .data flowerFields0
+D 19888 .data flowerFields1
+D 19894 .data flowerCommonCclInfo
+D 1999C .data flowerHeadY
+D 199A8 .data flowerAboveX
+D 199AC .data flowerAboveY
+D 199B0 .data flowerCommonVtable
+D 199EC .data flowerObjectWarpTexture
+D 199F8 .data flowerObjectModelCName
+D 19A08 .data flowerObjectAnimCName
+D 19A18 .data flowerObjectModelAName
+D 19A28 .data flowerObjectModelBAName
+D 19A3C .data flowerObjectModelBBName
+D 19A50 .data flowerObjectWarpName
+D 19A60 .data flowerObjectWarpUVName
+D 19A70 .data flowerObjectDisplayName
+D 19A80 .data flowerObjectFieldTypes
+D 19A88 .data chaoScale
+D 19AA0 .data chaoObjectFieldNames
+D 19AA8 .data chaoCclInfo
+D 19AE4 .data CL_TObjChao
+D 19AE8 .data vt TObjChao
+D 19B24 .data chaoModelName
+D 19B30 .data chaoAnimName
+D 19B3C .data chaoObjectDisplayName
+D 19B48 .data chaoObjectFieldTypes
+D 19B6C .data warpFieldNames
+D 19B7C .data warpCclInfo
+D 19BB8 .data CL_TObjWarp
+D 19BBC .data vt TObjWarp
+D 19BF8 .data warpDisplayName
+D 19C00 .data warpFieldTypes
+D 19C9C .data hintcolliObjectFieldNames
+D 19CF4 .data hintcolliFields0
+D 19D20 .data hintcolliFields1
+D 19D34 .data hintcolliFields2
+D 19D54 .data hintcolliFields3
+D 19D60 .data hintcolliFields4
+D 19E70 .data hintcolliVtable
+D 19EAC .data hintcolliObjectDisplayName
+D 19EC0 .data hintcolliObjectFieldTypes
+D 1D1A4 .data objSecollisionFieldNames
+D 1D1FC .data objSecollisionFields0
+D 1D22C .data objSecollisionFields1
+D 1D250 .data objSecollisionFields2
+D 1D258 .data secollisionInfo
+D 1D298 .data CL_TObjSECollision
+D 1D29C .data vt TObjSECollision
+D 1D2D8 .data objSecollisionDisplayName
+D 1D2EC .data objSecollisionFieldTypes
+D 1DA00 .data tutaetcTable
+D 1DB8C .data tutaetcDisplayName
+D 1DB98 .data keyObjectCclInfo
+D 1DBD0 .data CL_TObjKey
+D 1DBD4 .data vt TObjKey
+D 1DC0C .data keyObjectModelName
+D 1DC14 .data keyObjectDisplayName
+D 1DCD0 .data wanibreakModelFiles
+D 1DD40 .data wanibreakFieldNames
+D 1DE58 .data wanibreakDisplayName
+D 1DE64 .data wanibreakFieldTypes
+D 1DE68 .data s31bobDummyModels
+D 1DF04 .data bobsleighSignalReach
+D 1DF08 .data bobsleighAttackCclInfo
+D 1E028 .data bobsleighVacuumCclInfo
+D 1E09C .data CL_TObjBobsleighAttack
+D 1E0A0 .data bobsleighVacuumWideRadius
+D 1E0B8 .data CL_TObjBobsleighVacuum
+D 1E0EC .data bobsleighConeColors
+D 1E0F8 .data bobsleighLightFirstFade
+D 1E0FC .data bobsleighLightFade
+D 1E124 .data CL_TObjBobsleighLight
+D 1E1C8 .data s31bobDummyNames
+D 1E20C .data s31bobObjectdummyClassName
+D 1E210 .data vt TObjS31Bob
+D 1E28C .data vt TObjBobsleighLight
+D 1E2B8 .data vt TObjBobsleighSignal
+D 1E2E4 .data vt TObjBobsleighGoal
+D 1E310 .data bobsleighVacuumVtable
+D 1E33C .data bobsleighAttackVtable
+D 1E368 .data s31bobObjectdummyDisplayName
+D 1E4C4 .data TEnemyPawn_Strategy::FuncTbl
+D 1E608 .data vt TEnemyPawn_Strategy
+D 1E6DC .data vt TEnemyStrategy<13TObjEnemyPawn>
+D 1E898 .data itemBoxEffects
+D 1E970 .data raincollisionFieldNames
+D 1E9B4 .data rainCollisionCclInfo
+D 1E9F8 .data CL_TObjRainCollision
+D 1E9FC .data vt TObjRainCollision
+D 1EA38 .data raincollisionDisplayName
+D 1EA48 .data raincollisionFieldTypes
+D 1EAB0 .data captureMotions
+D 1EBD4 .data captureTexturesA
+D 1EC04 .data captureTexturesB
+D 1EC8C .data captureObjectFieldNames
+D 1ECC0 .data captureTypeNames
+D 1ECD8 .data captureAppearNames
+D 1ECE0 .data captureTypeMin
+D 1ECE1 .data captureTypeMax
+D 1ECE2 .data captureAppearMin
+D 1ECE3 .data captureAppearMax
+D 1ECFC .data vt TObjEnemyCapture
+D 1EE64 .data captureFiles
+D 1EE74 .data captureObjectDisplayName
+D 1EE84 .data captureObjectFieldTypes
+D 1EE98 .data captureCollisionFieldNames
+D 1EE9C .data captureCollisionMin
+D 1EEA0 .data captureCollisionMax
+D 1EEBC .data CL_TObjCaptureCollision
+D 1EEC0 .data vt TObjCaptureCollision
+D 1EEFC .data captureCollisionDisplayName
+D 1EF10 .data captureCollisionFieldTypes
+D 1F660 .data wallObjectFieldNames
+D 1F82C .data vt TObjEnemyWall
+D 1F8D4 .data wallObjectDisplayName
+D 1F8E0 .data wallObjectFieldTypes
+D 1FA48 .data flyerObjectFieldNames
+D 1FAE0 .data vt TObjEnemyFlyer
+D 1FBC4 .data flyerObjectDisplayName
+D 1FBD4 .data flyerObjectFieldTypes
+D 1FBE0 .data flyerColCclInfo
+D 1FC60 .data flyerColObjectFieldNames
+D 1FCB4 .data flyerColKindNames
+D 1FCCC .data flyerColKindMin
+D 1FCCD .data flyerColKindMax
+D 1FCE4 .data CL_TObjFlyerCollision
+D 1FCE8 .data vt TObjFlyerCollision
+D 1FD24 .data flyerColObjectDisplayName
+D 1FD38 .data flyerColObjectFieldTypes
+D 201E0 .data turtleObjectFieldNames
+D 20258 .data vt TObjEnemyTurtle
+D 203BC .data turtleObjectDisplayName
+D 203CC .data turtleObjectFieldTypes
+D 20440 .data eventFileKinds
+D 20630 .data eventCheeseOffset
+D 2063C .data vt EventManager
+D 20668 .data eventTexdictFormat
+D 20678 .data eventCheckRule
+D 206B8 .data eventCheckNullAnimFormat
+D 206E4 .data eventCheckNullFormat
+D 20708 .data eventCheckAnimFormat
+D 20734 .data eventCheckNodeFormat
+D 207FC .data eventTmbExtension
+D 20850 .data eventSceneFormat
+D 2094C .data eventBgmNames
+D 209A0 .data eventScriptSuffixes
+D 209D4 .data eventFontSuffixes
+D 20A44 .data eventScriptFormat
+D 20A54 .data eventFontFormat
+D 20A6C .data unbrBobcontObjectFieldNames
+D 20A8C .data bobcontainerKindNames
+D 20A94 .data bobcontainerCclInfo
+D 20AD8 .data CL_TObjBobcontainer
+D 20ADC .data vt TObjBobcontainer
+D 20BD8 .data unbrBobcontPieceTable
+D 20C2C .data unbrBobcontOnePieceTable
+D 20C5C .data CL_TObjBobcontUnbreakable
+D 20C60 .data vt TObjBobcontUnbreakable
+D 20CD0 .data unbrBobcontOneModelName
+D 20CE4 .data unbrBobcontModelName
+D 20CF4 .data unbrBobcontObjectDisplayName
+D 20D0C .data unbrBobcontObjectFieldTypes
+D 20D24 .data noOttottoCollisionFieldNames
+D 20D34 .data noOttottoCclInfo
+D 20DB0 .data CL_TObjSetNoOttottoCollision
+D 20DB4 .data vt TObjSetNoOttottoCollision
+D 20DF0 .data noOttottoCollisionDisplayName
+D 20E08 .data noOttottoCollisionFieldTypes
+D 243C8 .data eventSubtitles1
+D 2989C .data eventSubtitles2
+D 2F410 .data eventSubtitles4
+D 343B4 .data eventSubtitles5
+D 3927C .data eventSubtitles0
+D 3DA28 .data eventSubtitles6
+D 4291C .data eventSubtitles3

@@ -129,7 +129,12 @@ void SettingsLoad(const std::filesystem::path& path);
 void SettingsApplyRenderer();  // after the renderer exists (also re-applies live changes)
 void SettingsSave();
 // Keeps the game language on the launcher / ini one (options_hex.cpp); called every frame.
-void SyncGameLanguage();           // write current settings back to SonicHeroes.ini
+void SyncGameLanguage();
+// Debug test tools (debug_tools.cpp, only with -DSH_DEBUG_TOOLS=ON); called every frame.
+void DebugToolsFrame(PPCContext& ctx);
+// debugHeroes.exe start: --team N --stage N on the command line, else the picker window.
+// Returns false when the player closed it (do not start the game).
+bool DebugToolsStart();           // write current settings back to SonicHeroes.ini
 void SettingsUpdateFrame();    // once per presented frame
 
 // ---- mods (mods.cpp) ----

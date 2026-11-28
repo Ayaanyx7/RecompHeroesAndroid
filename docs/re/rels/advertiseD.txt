@@ -1,0 +1,59 @@
+# advertiseD: 437 funcs, 42 named
+@advertiseD/adv_e3rom.cpp 0-101C
+ 0 advE3Rom_kick
+ 48 advE3Rom_setMode
+ C0 advE3Rom_stopSe
+ EC advE3Rom_exec
+ 908 advE3Rom_ct
+ 988 advE3Rom_create
+ A18 advE3Rom_onExec
+ A6C advE3Rom_initialize
+ A94 advE3Rom_finalize
+ ABC advE3Rom_nullVirt5
+ AC0 advE3Rom_nullVirt6
+ AC4 advBase_nullVirt0
+ AC8 advBase_nullVirt1
+ ACC advBase_nullVirt2
+ AD0 advBase_nullVirt3
+ AD4 advBase_nullVirt4
+ AD8 advE3Rom_setFlag
+ AEC advE3Rom_pause
+ B1C advE3Rom_resume
+ B4C advE3Rom_getVolL
+ B84 advE3Rom_cbVolL
+ BF4 advE3Rom_getVolR
+ C34 advE3Rom_cbVolR
+ C84 advE3Rom_disp
+ FDC advE3Rom_advanceTimer
+~ 101C-4A84 61fn (adv_title..adv_fileselect)
+@advertiseD/adv_mainmenu.cpp 4A84-5CBC +20fn
+ 52EC Create
+ 54CC Finalize
+~ 5CBC-8808 58fn (adv_player..adv_story)
+@advertiseD/prolog.c 8808-88C4 +1fn
+ 880C _unresolved
+ 8810 _epilog
+ 8860 _prolog
+~ 88C4-890C 2fn (adv_story_tail)
+@advertiseD/adv_challenge.cpp 890C-C1F0 +74fn
+ 89E4 TAdvChallengeEme::ctor
+ 8B8C TAdvChallengeEmblem::ctor
+ 8E18 TAdvChallengeArrow::ctor
+ 8FA8 TAdvChallengeTitle::ctor
+~ C1F0-D090 14fn (adv_option)
+@advertiseD/adv_audio.cpp D090-DAB0 +9fn
+ D090 ADV_AUDIO::SetMode
+ D288 .Exec
+ D32C .Disp
+~ DAB0-EDB8 37fn (adv_cg)
+@advertiseD/adv_2p.cpp EDB8-1086C +28fn
+ 101A0 ADV_2P::ctor
+~ 1086C-112CC 21fn (adv_pal..adv_bar)
+@advertiseD/adv_bg.cpp 112CC-122CC +25fn
+ 1151C TAdvBg::Exec
+@advertiseD/adv_staffroll.cpp 122CC-13744 +22fn
+ 1263C ADV_STAFFROLL_StrCpy
+ 12A10 ADV_STAFFROLL_GetLineNum
+~ 13744-14728 13fn (adv_draw)
+@advertiseD/adv_window.cpp 14728-1532C +10fn
+ 14728 ADV_WINDOW::Disp

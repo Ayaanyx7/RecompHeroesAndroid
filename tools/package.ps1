@@ -7,6 +7,13 @@ $bin = Join-Path $root "build\main\bin"
 $out = Join-Path $root "dist\SonicHeroes"
 $zip = Join-Path $root "dist\SonicHeroes-PC.zip"
 
+# Never ship the debug test tools: they live only in debugHeroes.exe, and SonicHeroes.exe must not
+# contain them (their environment variable names are a marker).
+$exeBytes = [System.IO.File]::ReadAllBytes((Join-Path $bin "SonicHeroes.exe"))
+if ([System.Text.Encoding]::ASCII.GetString($exeBytes).Contains("SH_DBG_STAGE")) {
+  throw "build\main\bin\SonicHeroes.exe contains the debug tools: rebuild it without SH_DEBUG_TOOLS"
+}
+
 if (Test-Path $out) {
   # Keep a tester's own game\ / saves\ if this folder was already used; replace only program files.
   Get-ChildItem $out -File | Where-Object { $_.Extension -in ".exe", ".dll", ".txt", ".pak" } | Remove-Item -Force

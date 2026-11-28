@@ -1,0 +1,245 @@
+// Debug tools for testing, only in debugHeroes.exe (CMake target; SonicHeroes.exe never has them and
+// tools/package.ps1 refuses one that does). Start: picker window or --team N --stage N [--lang N].
+// Environment variables:
+//   SH_DBG_STAGE=<id>  overrides the stage (ACTIONSTAGE_NUMBER: 2 Seaside Hill, 3 Ocean Palace, ...)
+//   SH_DBG_LOG=1       log the game manager's state changes
+// Game manager (DOL object 0x8029C310, Exec sub_8001B120): +0x0C state (5 = in a stage),
+// +0x28 index into the stage queue, +0x2C current stage, +0x3C.. stage queue (u32 ids, 0 = end).
+#define NOMINMAX
+#include <windows.h>
+#include <shellapi.h>
+
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+
+#include "runtime.h"
+#include "debug_picker.inc"
+
+namespace sh {
+namespace {
+constexpr uint32_t kManager = 0x8029C310u;
+
+int g_team = 0, g_stage = -1;
+
+int EnvInt(const char* name, int def) {
+    const char* v = std::getenv(name);
+    return v != nullptr && *v ? std::atoi(v) : def;
+}
+}  // namespace
+
+bool DebugToolsStart() {
+    int team = -1, stage = -1, argc = 0;
+    wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    for (int i = 1; argv && i + 1 < argc; ++i) {
+        if (_wcsicmp(argv[i], L"--team") == 0)
+            team = _wtoi(argv[i + 1]);
+        else if (_wcsicmp(argv[i], L"--stage") == 0)
+            stage = _wtoi(argv[i + 1]);
+        else if (_wcsicmp(argv[i], L"--lang") == 0)  // 0 en 1 de 2 fr 3 es 4 it, this run only
+            g_settings.language = _wtoi(argv[i + 1]);
+    }
+    if (argv)
+        LocalFree(argv);
+    if (team < 0 || stage < 0) {
+        if (!DebugPicker(&team, &stage))
+            return false;
+    }
+    g_team = team;
+    g_stage = EnvInt("SH_DBG_STAGE", stage);
+    Log("dbg: team %d stage %d", g_team, g_stage);
+    return true;
+}
+
+namespace {
+// ACTION Action (decomp src/game/action.cpp), the object at 0x8029C310.
+constexpr uint32_t kSetTeam = 0x8001934Cu;          // (Action, player, team)
+constexpr uint32_t kSetStageConnect = 0x8001936Cu;  // (Action, index, stage)
+constexpr uint32_t kInitStageTeam = 0x8001938Cu;    // (Action): queue zeroed, teams = -1
+constexpr uint32_t kSetPlayMode = 0x800191F8u;      // (Action, playMode 0 = 1P, gameRule)
+constexpr uint32_t kSetGoalAction = 0x80019898u;    // (Action, teamNo): stage clear (mode 5/7 only)
+constexpr uint32_t kSetModeSwitch = 0x8001F4E8u;    // (MODESWITCH*, index, value)
+constexpr uint32_t kModeSwitchPtr = 0x8042C180u;    // MODESWITCH*: +0x38 mode (0/1/4 menus, 2 Action)
+constexpr uint32_t kMenuHost = 0x80303EC8u;         // EasySelect: +4 = 5 makes the menu module exit
+constexpr uint32_t kHintTask = 0x8042C610u;         // DispMessageTask* (in a stage)
+constexpr uint32_t kHintShow = 0x8011137Cu;         // (task, variant (-1 any), lineId) -> 0 if busy
+
+// Calls a guest function with up to 3 arguments from inside a hook, keeping the caller's registers.
+uint32_t Call(PPCContext& ctx, uint32_t fn, uint32_t a0, uint32_t a1 = 0, uint32_t a2 = 0) {
+    PPCContext saved = ctx;
+    ctx.r[3] = a0;
+    ctx.r[4] = a1;
+    ctx.r[5] = a2;
+    ctx.lr = 0;
+    CallGuest(ctx, fn);
+    const uint32_t ret = uint32_t(ctx.r[3]);
+    ctx = saved;
+    return ret;
+}
+
+bool Focused() {
+    DWORD pid = 0;
+    GetWindowThreadProcessId(GetForegroundWindow(), &pid);
+    return pid == GetCurrentProcessId();
+}
+
+bool KeyPressed(int vk) {  // edge-triggered, only while our window has focus
+    static bool down[256];
+    const bool now = Focused() && (GetAsyncKeyState(vk) & 0x8000) != 0;
+    const bool hit = now && !down[vk];
+    down[vk] = now;
+    return hit;
+}
+
+void BootIntoStage(PPCContext& ctx) {
+    const uint32_t ms = Read32(kModeSwitchPtr);
+    Call(ctx, kInitStageTeam, kManager);
+    Call(ctx, kSetStageConnect, kManager, 0, uint32_t(g_stage));
+    Call(ctx, kSetTeam, kManager, 0, uint32_t(g_team));
+    Call(ctx, kSetPlayMode, kManager, 0, 0);
+    Call(ctx, kSetModeSwitch, ms, 0x27, 0);  // not story
+    Call(ctx, kSetModeSwitch, ms, 0x18, 0);  // not a demo
+    Call(ctx, kSetModeSwitch, ms, 0x28, 0);  // normal rules
+    Write32(kMenuHost + 4u, 5u);
+    Log("dbg: boot -> team %d stage %d", g_team, g_stage);
+}
+
+void ShowHint(PPCContext& ctx, int id) {
+    const uint32_t task = Read32(kHintTask);
+    if (task == 0) {
+        Log("dbg: hint %d: no DispMessageTask", id);
+        return;
+    }
+    const uint32_t r = Call(ctx, kHintShow, task, 0xFFFFFFFFu, uint32_t(id));
+    Log("dbg: hint %d -> %u", id, r);
+}
+
+// Hint table of the current stage: *(task+0x80) -> {s16 id; s16 variant; u32 text; s16 len; s16 start}
+// entries of 12 bytes, ended by id 0. variant = speaking character (-1 = any).
+bool HintBusy(uint32_t task) { return Read32(task + 0x2Cu) != 0 || Read32(task + 0x58u) != 0xFFFFFFFFu; }
+
+extern "C" void aurora_capture_next_frame(void (*cb)(void*, uint32_t, uint32_t, const uint8_t*), void* user);
+
+void SaveShot(void* user, uint32_t w, uint32_t h, const uint8_t* rgba) {
+    std::string* path = static_cast<std::string*>(user);
+    if (FILE* f = std::fopen(path->c_str(), "wb")) {
+        const uint32_t hdr[6] = {0x52464853u, w, h, w * 4u, 0u, 0u};  // burst2png's SHFR format
+        std::fwrite(hdr, 1, sizeof hdr, f);
+        std::fwrite(rgba, 1, size_t(w) * h * 4u, f);
+        std::fclose(f);
+    }
+    delete path;
+}
+
+void Shot(const char* name) {
+    static const char* dir = std::getenv("SH_DBG_SHOTS");
+    if (dir == nullptr)
+        return;
+    aurora_capture_next_frame(SaveShot, new std::string(std::string(dir) + "/" + name + ".raw"));
+}
+
+// SH_DBG_HINTS=all: every line of the stage's hint table, one after another (each waits for the
+// previous to finish). SH_DBG_SHOTS=<dir>: two captures per line (h<id>_<variant>_a/_b.raw).
+void HintCycler(PPCContext& ctx) {
+    static int index = 0, phase = 0, timer = 0;
+    static bool done = false;
+    const uint32_t task = Read32(kHintTask);
+    if (done || task == 0)
+        return;
+    const uint32_t table = Read32(task + 0x80u);
+    const uint32_t e = table + uint32_t(index) * 12u;
+    const int16_t id = int16_t(Read16(e)), var = int16_t(Read16(e + 2u));
+    char name[64];
+    switch (phase) {
+        case 0:  // wait until idle, then show the next line
+            if (id == 0) {
+                Log("dbg: hints done (%d lines)", index);
+                done = true;
+                return;
+            }
+            if (HintBusy(task) || ++timer < 30)
+                return;
+            timer = 0;
+            Log("dbg: hint #%d id %d variant %d -> %u", index, id, var,
+                Call(ctx, kHintShow, task, uint32_t(int32_t(var)), uint32_t(int32_t(id))));
+            phase = 1;
+            return;
+        case 1:
+            if (++timer == 45) {
+                std::snprintf(name, sizeof name, "h%03d_%d_a", id, var);
+                Shot(name);
+            } else if (timer == 150) {
+                std::snprintf(name, sizeof name, "h%03d_%d_b", id, var);
+                Shot(name);
+            } else if (timer > 150 || (timer > 50 && !HintBusy(task))) {
+                if (timer > 150 && HintBusy(task))
+                    return;
+                timer = 0;
+                phase = 0;
+                ++index;
+            }
+            return;
+    }
+}
+}  // namespace
+
+// Every frame (hook_GXCopyDisp). Boot: once the title/main menu runs, the stage and team picked at
+// start are set up like the game's own debug stage select does (fn_800C7E34) and the menu exits
+// into Action. In a stage: F5 = stage clear, F6/F7 = previous/next hint line, F8 = same line again.
+// SH_DBG_HINTS=all cycles through every hint line (HintCycler); SH_DBG_CLEAR_FRAMES=<n> clears the
+// stage n frames after it starts.
+void DebugToolsFrame(PPCContext& ctx) {
+    static const bool log = EnvInt("SH_DBG_LOG", 0) != 0;
+    static bool booted = false;
+    static int menuFrames = 0;
+    const uint32_t state = Read32(kManager + 0x0Cu);
+    const uint32_t ms = Read32(kModeSwitchPtr);
+    const uint32_t mode = ms ? Read32(ms + 0x38u) : ~0u;
+    if (log) {
+        static uint32_t last = ~0u, lastStage = ~0u, lastMode = ~0u;
+        const uint32_t cur = Read32(kManager + 0x2Cu);
+        if (state != last || cur != lastStage || mode != lastMode) {
+            Log("dbg: mode %u action %u stage %u", mode, state, cur);
+            last = state;
+            lastStage = cur;
+            lastMode = mode;
+        }
+    }
+    if (!booted && g_stage > 0) {
+        menuFrames = (mode == 0 || mode == 1 || mode == 4) ? menuFrames + 1 : 0;
+        static const int wait = EnvInt("SH_DBG_BOOT_FRAMES", 30);
+        if (menuFrames >= wait) {
+            BootIntoStage(ctx);
+            booted = true;
+        }
+        return;
+    }
+    if (state != 5u)
+        return;
+    static int line = EnvInt("SH_DBG_HINT_FIRST", 0);
+    if (KeyPressed(VK_F5)) {
+        Call(ctx, kSetGoalAction, kManager, 0);
+        Log("dbg: stage clear");
+    }
+    if (KeyPressed(VK_F6))
+        ShowHint(ctx, line = line > 0 ? line - 1 : 0);
+    if (KeyPressed(VK_F7))
+        ShowHint(ctx, ++line);
+    if (KeyPressed(VK_F8))
+        ShowHint(ctx, line);
+    static const bool all = [] {
+        const char* v = std::getenv("SH_DBG_HINTS");
+        return v != nullptr && std::strcmp(v, "all") == 0;
+    }();
+    if (all)
+        HintCycler(ctx);
+    static int clearAt = EnvInt("SH_DBG_CLEAR_FRAMES", 0);
+    static int inStage = 0;
+    if (clearAt > 0 && ++inStage == clearAt) {
+        Call(ctx, kSetGoalAction, kManager, 0);
+        Log("dbg: stage clear (auto)");
+    }
+}
+}  // namespace sh
