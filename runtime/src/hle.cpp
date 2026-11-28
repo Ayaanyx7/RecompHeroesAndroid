@@ -252,6 +252,7 @@ void hook_fn_80199E98(PPCContext& ctx, uint8_t* base) {
 // GXCopyDisp: everything drawn for this frame is in the EFB; show it before the copy/clear.
 uint32_t g_present_count = 0;
 void hook_GXCopyDisp(PPCContext& ctx, uint8_t* base) {
+    sh::SyncGameLanguage();
     {  // Debug: SH_MEMDUMP_DIR=<dir> SH_MEMDUMP="s1,s2,..." writes MEM1 (24 MB) at those seconds.
         static const char* dir = std::getenv("SH_MEMDUMP_DIR");
         static const char* when = std::getenv("SH_MEMDUMP");

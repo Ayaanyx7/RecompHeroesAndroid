@@ -606,3 +606,42 @@ void hle_fn_1_BF80(PPCContext& ctx, uint8_t* base) {
     }
     ctx.lr = lr;
 }
+
+namespace sh {
+// Game language: byte +0x13 of the DOL settings block at *(r13 - 0x6BE0), in the game's order
+// 0 jp, 1 en, 2 fr, 3 es, 4 de, 5 it, 6 ko (OnLangChange reads it; the Text*.utx table follows it).
+// The game boots in English and a loaded save puts its own language there, so the launcher / ini
+// language is written over it every frame. A change made in the game's own Options (the options
+// screen ran in the last 30 s) is taken over instead and saved to the ini. Changes from the PC menu
+// apply on the next start, like before (the game only reloads its texts when it changes it itself).
+void SyncGameLanguage() {
+    static const uint8_t kToGame[5] = {1, 4, 2, 3, 5};  // ours: 0 en, 1 de, 2 fr, 3 es, 4 it
+    static int session = -1;
+    static int seen = -1;
+    if (session < 0)
+        session = std::clamp(g_settings.language, 0, 4);
+    const uint32_t p = Read32(0x8042C180u);
+    if (p < 0x80000000u || p >= 0x81800000u - 0x20u)
+        return;
+    const uint8_t cur = ppc_ld8(g_base, p + 0x13u);
+    const uint8_t want = kToGame[session];
+    if (cur == want) {
+        seen = cur;
+        return;
+    }
+    const bool options = gxc::g_opt_alive_frame != 0 && gxc::g_hud_frame - gxc::g_opt_alive_frame < 60u * 30u;
+    if (options && seen >= 0 && cur != seen) {
+        for (int i = 0; i < 5; ++i)
+            if (kToGame[i] == cur) {
+                session = i;
+                g_settings.language = i;
+                SettingsSave();
+                seen = cur;
+                Log("idioma: cambiado en Opciones del juego (%d), guardado en el ini", i);
+                return;
+            }
+    }
+    ppc_st8(g_base, p + 0x13u, want);
+    seen = want;
+}
+}  // namespace sh

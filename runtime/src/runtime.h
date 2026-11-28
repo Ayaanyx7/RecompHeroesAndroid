@@ -127,7 +127,9 @@ struct Settings {
 extern Settings g_settings;
 void SettingsLoad(const std::filesystem::path& path);
 void SettingsApplyRenderer();  // after the renderer exists (also re-applies live changes)
-void SettingsSave();           // write current settings back to SonicHeroes.ini
+void SettingsSave();
+// Keeps the game language on the launcher / ini one (options_hex.cpp); called every frame.
+void SyncGameLanguage();           // write current settings back to SonicHeroes.ini
 void SettingsUpdateFrame();    // once per presented frame
 
 // ---- mods (mods.cpp) ----

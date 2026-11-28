@@ -234,8 +234,8 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
     Category lang{T("Idioma"), {}};
     auto [g, s] = integer(m.language);
     lang.opts.push_back({T("Idioma del juego"),
-                         T("Idioma de los textos y las voces del juego. Se aplica al reiniciar el juego. Con una partida "
-                         "guardada manda el idioma elegido en Opciones > Configurar idioma del propio juego."),
+                         T("Idioma de los textos del juego y de este menú. Se aplica al reiniciar el juego. Si lo "
+                         "cambias en Opciones > Idioma del propio juego, también cambia aquí."),
                          Kind::Choice, g, s, {"English", "Deutsch", "Français", "Español", "Italiano"}, 0, 0, 1,
                          language});
     cats.push_back(std::move(lang));
