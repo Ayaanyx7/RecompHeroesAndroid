@@ -113,7 +113,7 @@ Open an issue. Say where and when it happened, and attach `SonicHeroes.log`.
 
 - Stage results screen in `16:9`: a thin seam can show where the two halves of a panel meet.
 - HUD problems on `16:9`: some HUD elements are misplaced or stretched. Working on those actively.
-- Graphics pipeline caches while playing, causing stutters and fps drops
+- Graphics pipeline caches while playing, causing stutters and fps drops.
 - Check the issue tracker before reporting a new bug.
 
 ## Building
