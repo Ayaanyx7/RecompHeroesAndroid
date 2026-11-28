@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/heroeslogo_fullhq.png" alt="HeroesRecomp" width="640">
+  <img src="docs/correctres_heroesrecomp_logo.png" alt="HeroesRecomp" width="640">
 </p>
 
 <p align="center">
