@@ -28,3 +28,4 @@
 /*.txt
 SonicHeroes.ini
 saves/
+!/CMakeLists.txt
