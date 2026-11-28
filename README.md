@@ -39,7 +39,7 @@ All of the game's PowerPC code (`main.dol` plus its 18 REL modules) is translate
 - Available in English, German, French, Spanish and Italian. Supports full screen.
 
 ### PC Settings menu
-- Built into the game's own **Options** screen as an extra hexagon. Also opens anytime with **F1** or **Select**.
+- Built into the game's own **Options** screen. Also opens anytime with **F1** or **Select**.
 - **Display:** internal resolution (native or a multiple of 640×480), MSAA, anisotropic filtering, V-Sync, full screen, window size and frame rate.
 - **Interface:** HUD filtering, button icon style (GameCube / Xbox / PlayStation), 2D pillarboxing.
 - **Sound:** per-category volumes.
@@ -57,11 +57,9 @@ All of the game's PowerPC code (`main.dol` plus its 18 REL modules) is translate
 - One folder per mod in `mods/`, extracted exactly as downloaded.
 
 ### Other improvements
-- Holds the last frame while new shaders compile, instead of flashing missing geometry.
 - Emulated memory card (`saves/MemoryCardA.raw`), written in the background so saving never stutters.
 - High-level emulation of the DSP's AX audio microcode (ADPCM / PCM, envelopes, looping, stereo mix).
 - Keyboard and controller support (SDL3).
-- Replaceable art: drop a PNG with the same name in `custom/` to replace the recomp's own icons and titles.
 
 ## Controls
 
@@ -101,7 +99,8 @@ Open an issue. Say where and when it happened, and attach `SonicHeroes.log`.
 
 ## Known Issues
 
-- Stage results screen in 16:9: a thin seam can show where the two halves of a panel meet.
+- Stage results screen in `16:9`: a thin seam can show where the two halves of a panel meet.
+- Several related 16:9 HUD problems, working on those actively.
 - Check the issue tracker before reporting a new bug.
 
 ## Building
