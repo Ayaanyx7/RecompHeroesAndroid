@@ -175,3 +175,6 @@
     de sombra pedía mipmaps y el gancho HD la rechazaba). Verificado en pistas en español.
 40. **Selección de equipo: Rouge sin pestañas ni alas 1 frame** (fallo usuario 2026-11-29). Al cambiar a Team Dark,
     durante 1 frame Rouge sale sin pestañas ni alas (partes con transparencia).
+    Repro (SonicHeroes.exe, partida en ranura 1): SH_AUTOINPUT="13:S;15:S;19:A;21:A;27:A;33:A;36:D;37:A;41:>"
+    (Modo 1J > Desafío > selección; ">" cambia de equipo). Frames con pipelines compilando ya se retienen
+    (aurora.cpp, take_skipped_draws): buscar otra causa (textura/TLUT de las alas aún sin cargar ese frame).
