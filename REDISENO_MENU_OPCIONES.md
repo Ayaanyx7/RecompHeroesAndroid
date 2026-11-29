@@ -262,3 +262,10 @@ Las traducciones exactas salen de `pc_menu_text.inc`; esta tabla es orientativa.
 - El título se traduce según el idioma (ya lo hacía). Sin números en los deslizadores (no había).
 - La sección "Nitpicks" pasa a llamarse Otros / Other / Sonstiges / Autres / Altro (id `sec_other`).
 - La `y` de "Display" se leía como "Displau". Problema: la g y la p del disco solo bajan 2 filas, así que la u con cola parecía una u. Solución: nueva `y` hecha con los palos de la u más el lazo y la cola de la g (`MakeY`). Caché de palabras versionada (`<lang>_<id>_v2.png`) para que los PNG viejos no tapen los nuevos.
+
+## 8. Ronda 3 (2026-11-29) — HECHO
+- Sonidos: el menú pide los sonidos (mover 0xE007, aceptar 0xE008, volver 0xE009) con `aurora_pcmenu_take_sounds`. Los toca el propio juego desde la pausa (`wrap_fn_80019BFC`) o desde la pantalla de Opciones (`hle_fn_1_BF80`). Problema: `Sound()` usa r3..r6. Solución: en la pausa se repone r3 (self) después.
+  - De dónde salen los ID: 0xE009 aparece 24 veces en el código del juego junto a E007 y E008. Se toma como cancelar; sin oírlo (las pruebas van sin sonido).
+- Letra de las opciones más pequeña (1.9 → 1.65); los títulos no cambian.
+- Deslizadores con el valor en % a la derecha (el deslizador se acorta 120 para dejarle sitio).
+- Barra de scroll de la derecha cuadrada y plana: sin redondeo, sin sombra y sin brillo.

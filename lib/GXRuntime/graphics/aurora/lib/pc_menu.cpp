@@ -37,6 +37,10 @@ std::string g_status;
 std::atomic<bool> g_optionsScreen{false};
 bool g_open = false;
 int g_cat = 0, g_row = 0;
+// Menu sounds asked for this frame (1 cursor, 2 decide, 4 back): the game plays them from its own
+// frame (pause_options.cpp / options_hex.cpp take them with aurora_pcmenu_take_sounds).
+std::atomic<uint32_t> g_sounds{0};
+void snd(uint32_t bit) { g_sounds.fetch_or(bit); }
 std::atomic<const AuroraMenuAssets*> g_assets{nullptr};
 std::atomic<bool> g_debug{false};  // debugHeroes.exe: info triangle (Help) and descriptions
 
@@ -1242,6 +1246,7 @@ void draw(const AuroraRecompMenu* mp) {
     g_catTarget += dir;
     g_catTime = now;
     g_catDir = dir;
+    snd(1);
     g_cat = wrap_cat(g_catTarget);
     g_row = 0;
     g_scroll = g_scrollTarget = g_selY = 0.f;
@@ -1249,11 +1254,15 @@ void draw(const AuroraRecompMenu* mp) {
   auto change_row = [&](Opt& o, int dir) {
     if (change(o, dir)) {
       changed = true;
+      snd(1);
       g_kickDir = o.kind == Kind::Toggle ? 1 : dir;
       g_kickTime = now;
     }
   };
-  auto start_close = [&] { set_open(mp, false); };
+  auto start_close = [&] {
+    snd(4);
+    set_open(mp, false);
+  };
 
   // Input: pad, keyboard. Back (west face button, as in the game's menus: GameCube B, PS square),
   // also east, Esc, Backspace, F1, SELECT; Help (north, I key) only in debugHeroes.
@@ -1261,12 +1270,14 @@ void draw(const AuroraRecompMenu* mp) {
     if (pressed({ImGuiKey_Escape, ImGuiKey_GamepadFaceLeft, ImGuiKey_GamepadFaceRight, ImGuiKey_Backspace, ImGuiKey_F1,
                  ImGuiKey_GamepadBack},
                 false)) {
-      if (g_info)
+      if (g_info) {
         g_info = false;
-      else
+        snd(4);
+      } else
         start_close();
     } else if (debug && pressed({ImGuiKey_GamepadFaceUp, ImGuiKey_I}, false)) {
       g_info = !g_info;
+      snd(g_info ? 2 : 4);
     } else if (pressed({ImGuiKey_GamepadL1, ImGuiKey_Q, ImGuiKey_PageUp}, false)) {
       switch_cat(-1);
     } else if (pressed({ImGuiKey_GamepadR1, ImGuiKey_E, ImGuiKey_PageDown, ImGuiKey_Tab}, false)) {
@@ -1274,12 +1285,15 @@ void draw(const AuroraRecompMenu* mp) {
     } else {
       Category& c = cats[g_cat];
       const int n = static_cast<int>(c.opts.size());
+      const int rowBefore = g_row;
       if (pressed({ImGuiKey_GamepadDpadUp, ImGuiKey_GamepadLStickUp, ImGuiKey_UpArrow, ImGuiKey_W}))
         g_row = (g_row + n - 1) % n;
       if (pressed({ImGuiKey_GamepadDpadDown, ImGuiKey_GamepadLStickDown, ImGuiKey_DownArrow, ImGuiKey_S}))
         g_row = (g_row + 1) % n;
       if (io.MouseWheel != 0.f)
         g_row = std::clamp(g_row - static_cast<int>(io.MouseWheel), 0, n - 1);
+      if (g_row != rowBefore)
+        snd(1);
       Opt& o = c.opts[g_row];
       if (pressed({ImGuiKey_GamepadDpadLeft, ImGuiKey_GamepadLStickLeft, ImGuiKey_LeftArrow, ImGuiKey_A}))
         change_row(o, -1);
@@ -1500,7 +1514,7 @@ void draw(const AuroraRecompMenu* mp) {
       // No border and fainter: the selected row's letters carry the yellow outline instead.
       dl->AddRectFilled(a, b, rgba(70, 135, 255, (0.08f + 0.04f * pulse) * rowsA), 12.f * s);
     }
-    const float kName = 1.9f * s, kValue = 1.9f * s;
+    const float kName = 1.65f * s, kValue = 1.65f * s;  // option text a bit smaller than the mockup (user)
     for (int i = 0; i < nrows; ++i) {
       Opt& opt = cur.opts[i];
       const float top = L.listY0 + L.pitch * (static_cast<float>(i) - g_scroll);
@@ -1551,10 +1565,12 @@ void draw(const AuroraRecompMenu* mp) {
       const float kick = sel && now - g_kickTime < 0.15 ? 1.f - static_cast<float>(now - g_kickTime) / 0.15f : 0.f;
       if (opt.kind == Kind::Slider) {
         const float f = static_cast<float>(opt.get() - opt.lo) / static_cast<float>(std::max(1, opt.hi - opt.lo));
-        const float x0 = L.sliderX0 + slide, x1 = L.sliderX1 + slide, xv = x0 + (x1 - x0) * f;
+        // The mockup's slider (shadow, thin rest of the line, thick filled part, handle), shortened
+        // to leave room for the value in % at its right end.
+        constexpr float kPctW = 120.f;  // room for "100 %"
+        const float x0 = L.sliderX0 + slide, x1 = L.sliderX1 - kPctW + slide, xv = x0 + (x1 - x0) * f;
         const ImU32 white = rgba(255, 255, 255, a), shadow = rgba(0, 0, 10, 0.6f * a);
         const float so = 3.f * s;
-        // Shadow, thin rest of the line, thick filled part, handle.
         dl->AddRectFilled(P(x0, cy - 7.f) + ImVec2(so, so), P(xv, cy + 7.f) + ImVec2(so, so), shadow, 3.f * s);
         dl->AddLine(P(xv, cy) + ImVec2(so, so), P(x1, cy) + ImVec2(so, so), shadow, 3.f * s);
         dl->AddLine(P(xv, cy), P(x1, cy), rgba(255, 255, 255, 0.85f * a), 3.f * s);
@@ -1563,6 +1579,13 @@ void draw(const AuroraRecompMenu* mp) {
         const ImVec2 ha = P(xv - 7.f, cy - 22.f), hb = P(xv + 7.f, cy + 22.f);
         dl->AddRectFilled(ha + ImVec2(so, so), hb + ImVec2(so, so), shadow, 4.f * s);
         dl->AddRectFilled(ha, hb, sel ? rgba(255, 236, 140, a) : white, 4.f * s);
+        const std::string vt = value_text(opt);
+        const float k = kValue * 0.9f, tw = text_w(vt.c_str(), k);
+        const ImVec2 vp(P(L.sliderX1 + slide, 0).x - tw, P(0, cy).y - mid_off(k));
+        if (sel)
+          text_ol(dl, vp, k, white, vt.c_str(), rgba(255, 205, 40, a));
+        else
+          text(dl, vp, k, white, vt.c_str());
       } else {
         const float ar = 17.f;  // arrow half height (base)
         const ImU32 ac = sel ? rgba(255, 255, 255, a) : rgba(255, 255, 255, 0.75f * a);
@@ -1600,17 +1623,14 @@ void draw(const AuroraRecompMenu* mp) {
   // ---- 7. Scroll bar (soft blue) ----
   {
     const ImVec2 ta = P(L.sbX0, L.sbY0), tb = P(L.sbX1, L.sbY1);
-    const float r = (tb.x - ta.x) * 0.5f;
-    dl->AddRectFilled(ta, tb, rgba(12, 25, 116, 0.78f * cA), r);
+    dl->AddRectFilled(ta, tb, rgba(12, 25, 116, 0.78f * cA));
     const float vis = static_cast<float>(L.rows) / static_cast<float>(std::max(L.rows, nrows));
     const float maxFirst = static_cast<float>(std::max(0, nrows - L.rows));
     const float pos = maxFirst > 0.f ? g_scroll / maxFirst : 0.f;
     const float inset = 4.f * s, th = std::max((tb.y - ta.y - inset * 2.f) * vis, 60.f * s);
     const float y0 = ta.y + inset + (tb.y - ta.y - inset * 2.f - th) * pos;
     const ImVec2 ha(ta.x + inset, y0), hb(tb.x - inset, y0 + th);
-    dl->AddRectFilled(ha, hb, rgba(55, 73, 204, cA), r - inset);
-    dl->AddRectFilled(ImVec2(ha.x + 3.f * s, ha.y + 6.f * s), ImVec2((ha.x + hb.x) * 0.5f, hb.y - 6.f * s),
-                      rgba(255, 255, 255, 0.10f * cA), r - inset);
+    dl->AddRectFilled(ha, hb, rgba(55, 73, 204, cA));  // square and flat: no rounding, shadow or shine (user)
   }
 
   // ---- 8. Button prompts: Help (debugHeroes only) and Back, each in a pill ----
@@ -1741,6 +1761,7 @@ void aurora_pcmenu_set_options_screen(bool visible) { aurora::pcmenu::g_optionsS
 // Open the menu on its first page (the game's PC hexagon). Any thread.
 void aurora_pcmenu_request_open() { aurora::pcmenu::g_requestOpen = true; }
 bool aurora_pcmenu_is_open() { return aurora::pcmenu::g_open; }
+uint32_t aurora_pcmenu_take_sounds() { return aurora::pcmenu::g_sounds.exchange(0); }
 // Short status line shown at the bottom left ("" hides it). Any thread.
 void aurora_pcmenu_set_status(const char* text) {
   std::lock_guard lk{aurora::pcmenu::g_mutex};

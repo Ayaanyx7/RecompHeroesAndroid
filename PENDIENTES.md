@@ -249,3 +249,4 @@
     según mando, triángulo de información solo en debugHeroes. Corregida la s final de "PC Settings".
     Falta: probar con teclado y mando reales y entrando desde el hexágono; preguntas abiertas en el MD.
 55. **Menú PC, ronda 2** — HECHO (usuario 2026-11-29). Botones PNG por mando (L1/R1, △, □), flecha de volver nueva en píldora, fila seleccionada sin borde con contorno amarillo, Nitpicks → Otros, `y` de Display arreglada.
+56. **Menú PC, ronda 3** — HECHO (usuario 2026-11-29). Sonidos del juego en el menú (mover, aceptar, volver), letra de opciones más pequeña, % en deslizadores, barra de scroll cuadrada sin sombras ni brillos. Falta confirmar de oído que 0xE009 es el sonido de volver.

@@ -36,6 +36,7 @@
 #include "runtime.h"
 
 extern "C" void aurora_pcmenu_request_open();
+extern "C" uint32_t aurora_pcmenu_take_sounds();
 namespace gxruntime::gxcore {
 extern std::uint32_t g_hud_frame;
 extern std::uint32_t g_opt_alive_frame;
@@ -621,6 +622,15 @@ void hle_fn_1_BF80(PPCContext& ctx, uint8_t* base) {
     const uint32_t lr = ctx.lr;
     const uint32_t obj = ctx.r[3];
     Frame frame(ctx);
+    // Sounds of the PC options menu open over this screen, played by the game (cursor, decide, back).
+    if (const uint32_t snd = aurora_pcmenu_take_sounds()) {
+        if (snd & 1u)
+            Sound(ctx, base, kSeCursor);
+        if (snd & 2u)
+            Sound(ctx, base, kSeDecide);
+        if (snd & 4u)
+            Sound(ctx, base, 0xE009u);  // the game's back / cancel sound
+    }
     gxc::g_opt_alive_frame = gxc::g_hud_frame != 0 ? gxc::g_hud_frame : 1;
     ctx.r[3] = obj;
     sub_800A8120(ctx, base);

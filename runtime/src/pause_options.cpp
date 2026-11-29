@@ -28,6 +28,7 @@
 
 extern "C" void aurora_pcmenu_request_open();
 extern "C" bool aurora_pcmenu_is_open();
+extern "C" uint32_t aurora_pcmenu_take_sounds();
 namespace gxruntime::gxcore {
 extern std::uint32_t g_hud_frame;
 struct PauseOpt {
@@ -569,6 +570,16 @@ void PauseOptionsInit() {
 PPC_EXTERN_FUNC(sub_80019BFC_orig);
 void wrap_fn_80019BFC(PPCContext& ctx, uint8_t* base) {
     const uint32_t self = ctx.r[3];
+    // Sounds of the PC options menu open over this screen, played by the game (cursor, decide, back).
+    if (const uint32_t snd = aurora_pcmenu_take_sounds()) {
+        if (snd & 1u)
+            Sound(ctx, base, kSeCursor);
+        if (snd & 2u)
+            Sound(ctx, base, kSeDecide);
+        if (snd & 4u)
+            Sound(ctx, base, 0xE009u);  // the game's back / cancel sound
+        ctx.r[3] = self;  // Sound() passes its arguments in r3..r6
+    }
     const uint32_t player = sh::Read32(self + 0x24u);
     const int lang = std::clamp(sh::g_settings.language, 0, 4);
     uint32_t head = 0, quit = 0;
