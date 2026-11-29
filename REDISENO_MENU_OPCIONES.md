@@ -25,7 +25,7 @@ para el pak (arte propio, sin datos del juego) en `assets\pak\menu\`.
 | P6 | Barra de scroll a la derecha, **azul suave** | HECHO |
 | P7 | L1, R1, Help △ y Volver □ son **botones de interfaz** según el mando: PS4, Xbox, PC (teclado), GameCube… | HECHO |
 | P8 | **Cuadrado = volver**, como en otros menús | HECHO (y ○/Esc también cierran) |
-| P9 | El mismo menú sirve al abrirlo desde la pausa (Opciones) y desde el **hexágono** del menú Opciones | HECHO (pausa probada; hexágono: misma llamada, sin probar navegando) |
+| P9 | El mismo menú sirve al abrirlo desde la pausa (Opciones) y desde el **hexágono** del menú Opciones | HECHO (probado desde la pausa y desde el hexágono navegando por los menús) |
 | P10 | Diseño ajustado a **16:9** y a **4:3** (4:3 según la segunda maqueta, con menos detalles y el texto ocupando toda la pantalla) | HECHO |
 | P11 | **Triángulo de información** (Help △): solo en **debugHeroes**, nunca en SonicHeroes; marcador de sitio para un trabajo futuro (información de la opción + gif/vídeo pequeño). En 4:3 también está | HECHO |
 | P12 | El **rectángulo rojo** de las secciones lo genero yo, con el color de la maqueta | HECHO |
@@ -181,7 +181,7 @@ Las traducciones exactas salen de `pc_menu_text.inc`; esta tabla es orientativa.
 | B6 | Disposición 4:3 | HECHO |
 | B7 | Triángulo de información solo en debugHeroes (panel de marcador de sitio) | HECHO |
 | C1 | Integrar A2 en B (los títulos reales en lugar del provisional) | HECHO |
-| C2 | Probar en testdist: es/en, 16:9 y 4:3, pausa y hexágono, mando y teclado; capturas al lado de la maqueta | PARCIAL (B: es/en, 16:9 y 4:3, pausa, debugHeroes y SonicHeroes, mando simulado; falta el hexágono navegando y el teclado real) |
+| C2 | Probar en testdist: es/en, 16:9 y 4:3, pausa y hexágono, mando y teclado; capturas al lado de la maqueta | PARCIAL (B: es/en, 16:9 y 4:3, pausa, debugHeroes y SonicHeroes, mando simulado; hexágono navegando probado el 2026-11-29; falta el teclado y el mando reales) |
 | C3 | Commit, push, desplegar en dist, PENDIENTES.md e INFORME.md | PENDIENTE |
 
 ## 5. Diario (problemas y soluciones)
@@ -248,3 +248,4 @@ Las traducciones exactas salen de `pc_menu_text.inc`; esta tabla es orientativa.
 - ¿El título se traduce ("Opciones PC" en español) o queda siempre "PC Settings"? Por defecto se
   traduce.
 - ¿Se muestra el valor numérico en los deslizadores (por ejemplo "75 %")? La maqueta no lo pone.
+- C2: entrada desde el hexágono probada navegando (título → partida → Menú principal → Opciones → hexágono PC → A). El menú abre con el fondo desenfocado de la pantalla de Opciones. Problema aparente: los colores del fondo se veían cambiados. Causa: la hoja de contactos de prueba leía el volcado en BGR. Solución: comprobado con crop.py; el fondo era correcto.
