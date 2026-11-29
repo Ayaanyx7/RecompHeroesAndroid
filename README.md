@@ -3,6 +3,10 @@
 </p>
 
 <p align="center">
+  <a href="https://x.com/HeroesRecomp"><img src="https://img.shields.io/badge/X-@HeroesRecomp-000000?logo=x&logoColor=white" alt="X: @HeroesRecomp"></a>
+</p>
+
+<p align="center">
   <a href="#minimum-system-requirements">Requirements</a> ·
   <a href="#features">Features</a> ·
   <a href="#controls">Controls</a> ·
