@@ -218,3 +218,7 @@
 48. **Fuente HD: la w sale cortada** — HECHO (fallo usuario 2026-11-29). Las letras anchas se encajaban con
     1 px de sobra por lado y el quad del juego acaba donde su tinta: los lados de la w quedaban fuera. Ahora
     ese margen solo lo tienen las letras finas (l, i, !); las anchas se encajan en la tinta del juego.
+49. **Brillo "No": Rouge pierde el color** — HECHO (fallo usuario 2026-11-29). Traje, puños y botas negros. Su material
+    es solo mapas de entorno (env x luz + env x alfa, sin textura con UV): leerlos en negro lo dejaba negro.
+    Ahora el brillo solo se quita donde el mapa de entorno va sobre una textura con UV; un material hecho solo
+    de mapas de entorno conserva su color (gxcore.cpp). Verificado con volcado TEV en Team Dark.

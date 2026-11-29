@@ -765,6 +765,7 @@ DrawPlan GxCoreState::build_draw_plan(const ar::ConsumedDraw& draw,
   const bool shine_off = !g_texgen_normal_source && player_draw;
   std::uint32_t shine_texgens = 0;  // env-map texgens of a playable character with shine off
   std::uint32_t env_texgens = 0;    // texgens from normals (env maps), any draw
+  std::uint32_t uv_texgens = 0;     // texgens from texture coordinates (base textures)
   key.has_pos_mtx_idx = walk.has_pos_mtx_idx ? 1u : 0u;
   key.has_tex_mtx_idx = walk.has_tex_mtx_idx ? 1u : 0u;
   key.tex_mtx_idx_mask = walk.tex_mtx_idx_mask;
@@ -842,16 +843,15 @@ DrawPlan GxCoreState::build_draw_plan(const ar::ConsumedDraw& draw,
       tg.sourcerow = static_cast<std::uint8_t>(bits(info, 5, 7));
       if (tg.sourcerow >= 1u && tg.sourcerow <= 4u)
         env_texgens |= 1u << i;
-      if (shine_off && tg.sourcerow >= 1u && tg.sourcerow <= 4u) {
-        tg.sourcerow = 0xFFu;  // no normal input needed: its TEV texture reads black (below)
-        shine_texgens |= 1u << i;
-      }
+      else if (tg.sourcerow >= static_cast<std::uint8_t>(TexSourceRow::Tex0))
+        uv_texgens |= 1u << i;
       tg.embosssourceshift = static_cast<std::uint8_t>(bits(info, 3, 12));
       tg.embosslightshift = static_cast<std::uint8_t>(bits(info, 3, 15));
     } else {
       tg.sourcerow =
           static_cast<std::uint8_t>(TexSourceRow::Tex0) +
           static_cast<std::uint8_t>(i);
+      uv_texgens |= 1u << i;
     }
     // Regular / Color0 / Color1 / Emboss are all generated (item 5). Emboss
     // needs the NBT binormal/tangent vertex inputs; without them in the layout
@@ -859,6 +859,17 @@ DrawPlan GxCoreState::build_draw_plan(const ar::ConsumedDraw& draw,
     if (static_cast<TexGenType>(tg.texgentype) == TexGenType::EmbossMap &&
         !walk.has_nbt)
       ++counters.unsupported_texgen;
+  }
+  // Shine off only where the env map is a reflection over a base texture (UV texgen). A material
+  // made only of env maps (Rouge's suit: env x light + env x alpha) takes its colour from them:
+  // reading black there turned it black.
+  if (uv_texgens == 0u)
+    env_texgens = 0u;
+  if (shine_off && env_texgens != 0u) {
+    for (std::uint32_t i = 0; i < num_tex_gens; ++i)
+      if (env_texgens & (1u << i))
+        key.tex_gens[i].sourcerow = 0xFFu;  // no normal input needed: its TEV texture reads black
+    shine_texgens = env_texgens;
   }
   const std::uint32_t tex_format = draw.texture.format;
   if (draw.texture.valid &&

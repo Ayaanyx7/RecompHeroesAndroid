@@ -289,6 +289,8 @@ Fecha: 2026-11-27 · Objetivo: G9SE8P (GameCube, USA)
    - Brillo "No" en Grand Metropolis: el mismo modelo se dibuja también fuera de las tres funciones
      envueltas (sin marca). Las texturas de mapa de entorno vistas en dibujos marcados marcan también los
      dibujos sin marca que las usan; los demás objetos (otro mapa de entorno) no cambian.
+     Solo donde el mapa de entorno va sobre una textura con UV: el traje de Rouge es solo mapas de
+     entorno (su color) y se queda como está.
 9. **Giro de los anillos (acelera, frena y cambia de sentido): comportamiento original, no es un fallo.**
    - El Exec de cada anillo (`stage01D` `fn_3_8FF0`, recompilado como `sub_908090E4`) hace en cada frame `angX += 0x40` y `spin += 7.0 · sin(angX)`. Solo el tipo 4 usa `spin += 1.0`.
    - La velocidad oscila entre +7° y −7° por frame, con un periodo de 65536/64 = 1024 frames (~17 s).
