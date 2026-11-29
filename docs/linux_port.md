@@ -37,7 +37,8 @@ Resultado: `~/shbuild/bin/SonicHeroes` (Dawn enlazado estático). Junto al binar
   fuente e iconos GC. Título "PC Settings" sale del disco (el respaldo con fuente del sistema no existe).
 - Perfilador (`SH_PROFILE`) y `SH_WATCH`: solo Windows (en Linux usar `perf`).
 - debugHeroes en Linux (selector Win32).
-- Empaquetado: tar.gz (+ AppImage).
+- AppImage (el tar.gz ya sale con `tools/package-linux.sh` -> `dist-linux/SonicHeroes-Linux.tar.gz`, ~40 MB;
+  depende de libpng16, libfreetype, zlib, bz2 y brotli del sistema, presentes en escritorios normales).
 - Probar en Linux real con GPU (WSL solo da lavapipe).
 
 ## Probado (2026-11-29, WSL + Xvfb, GLES por software)
@@ -47,4 +48,5 @@ OpenGL ES de Mesa; con GPU real usará Vulkan. Instalador Linux sin probar aún 
 
 ## Estado
 - [x] 1 CMake + GXRuntime  - [x] 2 capa plataforma  - [ ] 3 texto sin GDI+ (PNG e icono hechos; fuente HD e
-  iconos de botones pendientes)  - [ ] 4 instalador (v1 escrito, sin probar)  - [ ] 5 empaquetado
+  iconos de botones pendientes)  - [ ] 4 instalador (v1 escrito, sin probar)  - [x] 5 empaquetado tar.gz
+  (AppImage pendiente)
