@@ -1,4 +1,13 @@
 #include "pipeline_cache.hpp"
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 #include "clear.hpp"
 #include "../fs_helper.hpp"
@@ -1058,6 +1067,9 @@ static NewPipelineAsyncCallback make_async_create(const gxcore::PipelineConfig& 
 #endif
 
 static void pipeline_worker() {
+#ifdef _WIN32
+  SetThreadDescription(GetCurrentThread(), L"pipeline");
+#endif
 #ifdef TRACY_ENABLE
   tracy::SetThreadName("Pipeline compilation thread");
 #endif

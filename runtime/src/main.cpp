@@ -439,10 +439,12 @@ static int RunGameImpl() {
             SettingsUpdateFrame();
             PerfMenuMs(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count());
         });
+        SetThreadDescription(GetCurrentThread(), L"render");
         StartProfiler("render");  // this thread renders from here on
         dol_aurora_run_threaded(
             [](void*) -> int {
                 ThreadsInit();  // this thread becomes the guest's fiber host
+                SetThreadDescription(GetCurrentThread(), L"game");
                 StartProfiler();
                 try {
                     CallGuest(g_ctx, PPC_CONFIG_ENTRY);

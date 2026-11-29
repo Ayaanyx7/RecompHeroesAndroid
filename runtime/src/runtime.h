@@ -33,6 +33,7 @@ uint64_t TimebaseNow();
 uint64_t HostTicksToTimebase(uint64_t host_ticks);
 void MachineInit();
 void RaiseIrq();  // something became pending: check at the next safe point
+void WakeIdle();  // RaiseIrq from another host thread, also ending the guest idle wait now
 // Deliver an exception (4 external, 8 decrementer) through the guest OS handler table.
 void DeliverException(PPCContext& ctx, uint32_t exc, uint32_t resume_pc);
 void FuncTableInit();
@@ -103,7 +104,7 @@ bool RunInstaller(const std::filesystem::path& game_dir);  // false: user cancel
 enum class Aspect { Standard4x3, Wide16x9, Auto };
 struct Settings {
     Aspect aspect = Aspect::Standard4x3;
-    float internal_scale = 0.f;  // 0 = native window pixels, else multiple of 640x480
+    float internal_scale = 0.f;  // 0 = native window pixels, < 0 = fraction of native, else multiple of 640x480
     unsigned window_width = 0, window_height = 0;
     bool fullscreen = false;
     bool vsync = false;

@@ -178,11 +178,30 @@ fn sample_area(frag_position: vec4<f32>) -> vec4<f32> {
 
 // END AREA SAMPLER REGION
 
+// Upscale from a reduced internal resolution: bilinear plus contrast-adaptive sharpening
+// (AMD CAS style) so the image keeps detail on weak GPUs that render below native.
+fn sample_sharp(uv: vec2<f32>) -> vec4<f32> {
+    let texel = 1.0 / vec2<f32>(textureDimensions(t));
+    let c = textureSampleLevel(t, s, uv, 0.0).rgb;
+    let n = textureSampleLevel(t, s, uv + vec2<f32>(0.0, -texel.y), 0.0).rgb;
+    let so = textureSampleLevel(t, s, uv + vec2<f32>(0.0, texel.y), 0.0).rgb;
+    let e = textureSampleLevel(t, s, uv + vec2<f32>(texel.x, 0.0), 0.0).rgb;
+    let w = textureSampleLevel(t, s, uv + vec2<f32>(-texel.x, 0.0), 0.0).rgb;
+    let mn = min(c, min(min(n, so), min(e, w)));
+    let mx = max(c, max(max(n, so), max(e, w)));
+    let amp = sqrt(clamp(min(mn, vec3<f32>(1.0) - mx) / max(mx, vec3<f32>(0.0001)), vec3<f32>(0.0), vec3<f32>(1.0)));
+    let wgt = -amp * (1.0 / 6.5);
+    let col = (c + wgt * (n + so + e + w)) / (vec3<f32>(1.0) + 4.0 * wgt);
+    return vec4<f32>(clamp(col, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
+}
+
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     var color = textureSample(t, s, in.uv);
     if (uniforms.sampler_mode == 1u) {
         color = sample_area(in.position);
+    } else if (uniforms.sampler_mode == 2u) {
+        color = sample_sharp(in.uv);
     }
     return vec4(color.rgb, 1.0);
 }
@@ -640,13 +659,19 @@ const TextureWithSampler& resample_present_source(const wgpu::CommandEncoder& en
   const auto& source = present_source();
   const uint32_t width = viewport_extent(viewport.width);
   const uint32_t height = viewport_extent(viewport.height);
+  // Plain bilinear: the present blit already scales with the source's linear sampler, so an
+  // extra full-screen pass (write + read of a window-sized texture) would only cost bandwidth.
+  const bool sharpen = window::frame_buffer_upscale_sharpen() && source.size.width < width;
+  if (g_Resampler == SAMPLER_BILINEAR && !sharpen) {
+    return source;
+  }
   if (!g_resampledFrameBuffer.view || g_resampledFrameBuffer.size.width != width ||
       g_resampledFrameBuffer.size.height != height || g_resampledFrameBuffer.format != source.format) {
     g_resampledFrameBuffer = create_render_texture(width, height, false);
   }
 
   const ResampleUniformBlock uniform{
-      .samplerMode = sampler_mode(g_Resampler),
+      .samplerMode = sharpen ? 2u : sampler_mode(g_Resampler),
       .frameWidth = static_cast<float>(width),
       .frameHeight = static_cast<float>(height),
   };

@@ -410,7 +410,11 @@ AuroraWindowSize get_window_size() {
 
   int fb_w = native_fb_w;
   int fb_h = native_fb_h;
-  if (g_frameBufferScale > 0.f) {
+  if (g_frameBufferScale < 0.f) {
+    // Fraction of the window's pixels (weak GPUs): -0.75 = 75%, upscaled with sharpening at present.
+    fb_w = std::max(1, static_cast<int>(std::lround(static_cast<float>(native_fb_w) * -g_frameBufferScale)));
+    fb_h = std::max(1, static_cast<int>(std::lround(static_cast<float>(native_fb_h) * -g_frameBufferScale)));
+  } else if (g_frameBufferScale > 0.f) {
     const auto [baseW, baseH] = vi::configured_fb_size();
     const auto [scaledW, scaledH] =
         scale_frame_buffer_to_aspect(static_cast<int>(baseW), static_cast<int>(baseH), g_frameBufferScale,
@@ -520,9 +524,14 @@ void request_frame_buffer_resize() {
   }
 }
 
+bool frame_buffer_upscale_sharpen() { return g_frameBufferScale < 0.f; }
+
 void set_frame_buffer_scale(float scale) {
+  // < 0: fraction of native pixels (-1..-0.25); 0: native; > 0: multiple of 640x480.
   if (scale < 0.f) {
-    scale = 0.f;
+    scale = std::clamp(scale, -1.f, -0.25f);
+    if (scale == -1.f)
+      scale = 0.f;
   }
   if (g_frameBufferScale == scale) {
     return;

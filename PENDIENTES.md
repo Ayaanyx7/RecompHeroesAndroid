@@ -147,5 +147,11 @@
     formato vértice compacto, agrupar draws mismo estado/bind group, repartir hilos render/Dawn, no recalcular
     frames estáticos, opción resolución interna baja + FSR 1. Validar antes/después e imagen idéntica; lo que
     no compense, descartarlo y apuntarlo en INFORME.
+    Hecho (2026-11-29): resolución interna 75 %/50 % + enfoque CAS; quitada pasada de re-muestreo redundante;
+    publicación FIFO 8 KB (espera de tokens del juego 3,8 → 0,3 ms/frame); idle despierta con la valla.
+    Corrección de medida: CPU real (ciclos) en selección de equipo render ~23 % de un núcleo, juego ~11 %,
+    worker ~11 % (los 0,45/0,3/0,2 "núcleos" de antes eran sesgo de ticks). Coste por draw muy repartido
+    (build_draw_plan ~27 % del render, resto 2-5 % cada cosa). Siguiente: decodificar vértices en GPU o
+    repartir build_draw_plan en hilos si en CPU lenta el render no llega.
 33. **Menú de opciones PC: nada de modal gigante.** Debe ser nativo y funcionar como las opciones de Sonic Heroes:
     los rombos se van, queda el rombo a la izquierda y las opciones a la derecha. Quitar las fotos (previews).

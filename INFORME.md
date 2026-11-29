@@ -203,10 +203,28 @@ Fecha: 2026-11-27 · Objetivo: G9SE8P (GameCube, USA)
      (cada 100 ms, máx. 5). `SH_DVD_LOG=1` aperturas, `=2` cada lectura con hora, `=3` además la pila guest.
      Perfilador: `SH_PROFILE=@ini:dur` (reloj de perf.log), `SH_PROFILE_STACKS=1` -> `prof_stacks.txt`,
      `python tools\prof_stacks.py prof_stacks.txt [exe]` lo simboliza; `bash tools/prof_top.sh [exe]` da las funciones
-     más calientes. Simbolizar siempre con el exe de `build\mainin` (el .pdb de dist puede estar viejo).
+     más calientes. Simbolizar siempre con el exe de `build\main\bin` (el .pdb de dist puede estar viejo).
+     `SH_PROFILE_THREAD=game|render|<nombre>` (hilos con nombre: `render-worker`, `pipeline`, `timer`);
+     `python tools\prof_inline.py prof_samples.txt <exe>` reparte por funcion/linea inline. Ojo: el CPU por hilo
+     de Windows (ticks) y el perfilador van alineados al timer de 1 ms y se sesgan; para CPU real por hilo usar
+     `QueryThreadCycleTime` (seleccion de equipo: render ~1,05 Gciclos/s, juego ~0,5, render-worker ~0,5).
+     `SH_PERF_FENCES=1`: cada 60 frames, vallas GX y su latencia.
    - **Carga de nivel** (medido, sin arreglar): frames de 30-94 ms; el disco no pesa (<=7 ms por frame). El
      trabajo es la descompresión PRS (`Expand2`) y la espera activa del juego en `GXReadDrawSync` hasta que el
      hilo render parsea la FIFO anterior al token (ver PENDIENTES 35d).
+   - **Espera de tokens GX en juego (arreglado):** RenderWare (`fn_801ADE4C` -> `fn_801B2894`) pide
+     `GXSetDrawSync` y gira en `GXReadDrawSync` hasta que la GPU pasa el token, ~3 veces por frame. Cada espera
+     duraba lo que el hilo render tardaba en parsear lo no publicado (publicacion cada 48 KB): 1,27 ms de media,
+     3,8 ms/frame de giro en Seaside Hill (~30 % del hilo juego). Publicando cada 8 KB el render parsea en
+     paralelo: 0,10 ms por espera (0,31 ms/frame, peor 6,1 -> 0,5 ms) y menos CPU total (0,87 -> 0,73 nucleos).
+     Seleccion de equipo: valla de fin de frame 7,7 -> 6,4 ms. `SH_GX_PUBLISH_KB` para afinar (4 KB apenas mejora).
+     Ademas el bucle ocioso del SO guest despierta en cuanto el render completa una valla (`WakeIdle`, evento
+     junto al timer) en vez de dormir hasta 2 ms.
+   - **Gama baja GPU:** `internal_resolution = 75%` / `50%` (menu: Nativa 75 % / 50 %) dibuja con esa fraccion
+     de los pixeles de la ventana (56 % / 25 % del trabajo de pixel) y reescala con enfoque adaptativo al
+     contraste (estilo AMD CAS) en la pasada de presentacion. Ademas se quito una pasada a pantalla completa que
+     se hacia siempre (re-muestreo bilineal a textura intermedia + copia): con filtro bilineal la copia ya escala
+     sola. Imagen nativa identica bit a bit; menos ancho de banda en todas las GPU (sobre todo integradas).
 
 9. **Giro de los anillos (acelera, frena y cambia de sentido): comportamiento original, no es un fallo.**
    - El Exec de cada anillo (`stage01D` `fn_3_8FF0`, recompilado como `sub_908090E4`) hace en cada frame `angX += 0x40` y `spin += 7.0 · sin(angX)`. Solo el tipo 4 usa `spin += 1.0`.

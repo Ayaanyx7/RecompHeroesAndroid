@@ -10,6 +10,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <cstdlib>
 #include <condition_variable>
 #include <cstdio>
 #include <deque>
@@ -42,8 +43,18 @@ struct GxChunk {
 };
 
 // Publish mid-frame once this much FIFO is buffered so parsing overlaps the
-// game producing the rest of the frame.
-constexpr std::size_t kPublishBytes = 48 * 1024;
+// game producing the rest of the frame. Small: RenderWare waits on draw-sync
+// tokens (GXSetDrawSync + GXReadDrawSync spin) ~3 times per frame, and each
+// wait lasts as long as the render thread needs to parse the unpublished
+// backlog. 48 KB: 1.27 ms per wait (3.8 ms/frame of game-thread spinning in
+// Seaside Hill); 8 KB: 0.11 ms (0.32 ms/frame), less total CPU too.
+constexpr std::size_t kPublishBytes = 8 * 1024;
+// SH_GX_PUBLISH_KB overrides the mid-frame publish size (tuning).
+const std::size_t g_publish_bytes = [] {
+    const char* v = std::getenv("SH_GX_PUBLISH_KB");
+    const long kb = v ? std::strtol(v, nullptr, 10) : 0;
+    return kb > 0 && kb <= 256 ? static_cast<std::size_t>(kb) * 1024u : kPublishBytes;
+}();
 
 std::mutex g_mutex;
 std::condition_variable g_ready_cv;   // render thread waits for chunks
@@ -72,7 +83,7 @@ std::unique_ptr<GxChunk> take_free_locked() {
         return c;
     }
     auto c = std::make_unique<GxChunk>();
-    c->fifo.reserve(kPublishBytes + 4096);
+    c->fifo.reserve(g_publish_bytes + 4096);
     return c;
 }
 
@@ -181,7 +192,7 @@ void gx_thread_write(u64 value, u8 size) {
     for (unsigned i = 0; i < size; ++i)
         be[i] = static_cast<std::uint8_t>(value >> ((size - 1u - i) * 8u));
     f.insert(f.end(), be, be + size);  // capacity reserved: no zero-fill, no realloc
-    if (f.size() >= kPublishBytes)
+    if (f.size() >= g_publish_bytes)
         publish();
 }
 

@@ -6,11 +6,13 @@
 #include "runtime.h"
 
 #include <windows.h>
+#include <tlhelp32.h>
 
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <cstdlib>
+#include <string>
 #include <thread>
 #include <map>
 #include <unordered_map>
@@ -22,9 +24,14 @@ void StartProfiler(const char* tag) {
     const char* spec = std::getenv("SH_PROFILE");
     if (!spec)
         return;
+    // SH_PROFILE_THREAD: game (default), render, or any other thread's description
+    // (e.g. "render-worker", "pipeline"), looked up when sampling starts.
     const char* want = std::getenv("SH_PROFILE_THREAD");
-    if (std::strcmp(want ? want : "game", tag) != 0)
+    const char* w = want ? want : "game";
+    const bool named = std::strcmp(w, "game") != 0 && std::strcmp(w, "render") != 0;
+    if (std::strcmp(named ? "game" : w, tag) != 0)
         return;
+    const std::wstring wanted(w, w + std::strlen(w));
     const bool absolute = spec[0] == '@';
     const double start = std::atof(absolute ? spec + 1 : spec);
     const char* colon = std::strchr(spec, ':');
@@ -32,7 +39,7 @@ void StartProfiler(const char* tag) {
     HANDLE target = nullptr;
     DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &target,
                     THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, FALSE, 0);
-    std::thread([target, start, duration, absolute] {
+    std::thread([target, start, duration, absolute, named, wanted]() mutable {
         const auto base = (uintptr_t)GetModuleHandleW(nullptr);
         DWORD64 new_begin = 0;
         {
@@ -46,6 +53,28 @@ void StartProfiler(const char* tag) {
                 Sleep(1);
         } else {
             Sleep((DWORD)(start * 1000));
+        }
+        if (named) {
+            HANDLE found = nullptr;
+            HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+            THREADENTRY32 te{sizeof te};
+            for (BOOL ok = Thread32First(snap, &te); ok && !found; ok = Thread32Next(snap, &te)) {
+                if (te.th32OwnerProcessID != GetCurrentProcessId())
+                    continue;
+                HANDLE h = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION |
+                                          THREAD_QUERY_LIMITED_INFORMATION, FALSE, te.th32ThreadID);
+                PWSTR desc = nullptr;
+                if (h && SUCCEEDED(GetThreadDescription(h, &desc)) && desc && wanted == desc)
+                    found = h;
+                else if (h)
+                    CloseHandle(h);
+                if (desc)
+                    LocalFree(desc);
+            }
+            CloseHandle(snap);
+            if (!found)
+                return;
+            target = found;
         }
         std::unordered_map<uintptr_t, uint32_t> hits;
         std::unordered_map<HMODULE, uint32_t> module_hits;

@@ -831,7 +831,7 @@ void GpuFenceDone(bool is_token, uint16_t token) {  // any thread
     } else {
         g_pe_async.fetch_or(1u);
     }
-    RaiseIrq();
+    WakeIdle();
 }
 
 void PollPeAsync() {

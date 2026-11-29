@@ -8,6 +8,7 @@
 #include <cstdarg>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <mutex>
 
 struct AuroraStatsPerf { uint32_t queued, created, draws, merged, vert, uni, idx, stor, tex; };
@@ -128,6 +129,22 @@ void PerfGameFrame() {
             Line("%8.2f juego  %6.1f ms | retraces %u | ocioso %.1f ms | dvd %u lect %.1f ms | vallas %u %.1f ms (peor %.1f) | %s modo %u action %u",
                  t, ms, retrace - last_retrace, (idle - last_idle) * 1000.0, dvd_reads, dvd_ms, fences, fence_ms,
                  fence_max, g_rel, ms_ptr ? Read32(ms_ptr + 0x38u) : 99u, Read32(0x8029C31Cu));
+        }
+        // SH_PERF_FENCES=1: every 60 guest frames, fence count and issue->done latency (steady state).
+        static const bool fence_log = std::getenv("SH_PERF_FENCES") != nullptr;
+        if (fence_log) {
+            static unsigned acc_n = 0, acc_frames = 0;
+            static double acc_ms = 0, acc_max = 0;
+            acc_n += fences;
+            acc_ms += fence_ms;
+            if (fence_max > acc_max)
+                acc_max = fence_max;
+            if (++acc_frames == 60) {
+                Line("%8.2f vallas 60 frames: %u, total %.1f ms, media %.3f ms, peor %.2f | %s", t, acc_n, acc_ms,
+                     acc_n ? acc_ms / acc_n : 0.0, acc_max, g_rel);
+                acc_n = acc_frames = 0;
+                acc_ms = acc_max = 0;
+            }
         }
         last_retrace = retrace;
         last_idle = idle;

@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cmath>
 #include <cstdio>
 #include <fstream>
 #include <map>
@@ -101,7 +102,8 @@ const char kDefaultIni[] =
     "anisotropy = 8\n"
     "; show_fps: contador de FPS arriba a la izquierda\n"
     "show_fps = true\n"
-    "; internal_resolution: native (pixeles de la ventana) o un multiplo de 640x480 (1, 2, 3, 4...)\n"
+    "; internal_resolution: native (pixeles de la ventana), 75% / 50% de la ventana (graficas modestas,\n"
+    ";   reescalado con enfoque) o un multiplo de 640x480 (1, 2, 3, 4...)\n"
     "internal_resolution = native\n"
     "; ventana inicial (0 = segun aspecto)\n"
     "window_width = 0\n"
@@ -182,7 +184,18 @@ void SettingsLoad(const std::filesystem::path& path) {
             s.aspect = Aspect::Standard4x3;
     }
     if (auto it = kv.find("internal_resolution"); it != kv.end())
-        s.internal_scale = it->second == "native" ? 0.f : std::clamp((float)std::atof(it->second.c_str()), 0.f, 8.f);
+    {
+        // native | 75% | 50% (fraction of the window's pixels, for weak GPUs) | multiple of 640x480
+        const std::string& v = it->second;
+        if (v == "native")
+            s.internal_scale = 0.f;
+        else if (!v.empty() && v.back() == '%')
+            s.internal_scale = -std::clamp((float)std::atof(v.c_str()), 25.f, 100.f) / 100.f;
+        else
+            s.internal_scale = std::clamp((float)std::atof(v.c_str()), 0.f, 8.f);
+        if (s.internal_scale == -1.f)
+            s.internal_scale = 0.f;
+    }
     if (auto it = kv.find("window_width"); it != kv.end())
         s.window_width = (unsigned)std::atoi(it->second.c_str());
     if (auto it = kv.find("window_height"); it != kv.end())
@@ -255,7 +268,9 @@ void SettingsSave() {
     // Rewrite known keys in place, keep comments and unknown lines.
     const Settings& s = g_settings;
     char res[16];
-    if (s.internal_scale <= 0.f)
+    if (s.internal_scale < 0.f)
+        std::snprintf(res, sizeof res, "%d%%", (int)std::lround(-s.internal_scale * 100.f));
+    else if (s.internal_scale == 0.f)
         std::snprintf(res, sizeof res, "native");
     else
         std::snprintf(res, sizeof res, "%g", s.internal_scale);

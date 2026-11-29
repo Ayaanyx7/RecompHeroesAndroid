@@ -1,4 +1,13 @@
 #include "render_worker.hpp"
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -30,6 +39,9 @@ void complete_sync(const std::shared_ptr<SyncState>& sync) {
 }
 
 void worker_main() {
+#ifdef _WIN32
+  SetThreadDescription(GetCurrentThread(), L"render-worker");
+#endif
 #ifdef TRACY_ENABLE
   tracy::SetThreadName("Aurora render worker");
 #endif

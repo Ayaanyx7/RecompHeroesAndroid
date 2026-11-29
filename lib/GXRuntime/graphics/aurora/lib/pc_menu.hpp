@@ -5,7 +5,7 @@
 // Recomp options bridge (filled by the game runtime; layout shared with runtime/src/settings.cpp).
 extern "C" struct AuroraRecompMenu {
   int* aspect;            // 0 4:3, 1 16:9, 2 auto
-  float* internal_scale;  // 0 native, else multiple of 640x480
+  float* internal_scale;  // 0 native, < 0 fraction of native, else multiple of 640x480
   bool* model_shine;
   bool* texture_smooth;
   unsigned* anisotropy;

@@ -67,6 +67,7 @@ PPCFunc* LookupRel(uint32_t address) {
 }
 
 DWORD WINAPI TimerThread(void*) {
+    SetThreadDescription(GetCurrentThread(), L"timer");
     timeBeginPeriod(1);
     for (;;) {
         Sleep(1);
@@ -87,6 +88,17 @@ uint64_t TimebaseNow() {
 }
 
 void RaiseIrq() { g_ppc_irq_pending = 1; }
+
+// Wakes the guest idle wait early (another host thread made an interrupt pending, e.g. the render
+// thread finishing a GX fence) instead of letting it sleep until its timer.
+static HANDLE IdleEvent() {
+    static HANDLE e = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    return e;
+}
+void WakeIdle() {
+    RaiseIrq();
+    SetEvent(IdleEvent());
+}
 
 void MachineInit() {
     QueryPerformanceFrequency(&g_qpc_freq);
@@ -389,8 +401,10 @@ void ppc_interrupt_check(PPCContext& ctx, uint8_t*, uint32_t resume_pc) {
             const uint64_t wait_tb = std::min<uint64_t>(deadline - t, kTimebaseHz / 500);  // cap 2 ms
             LARGE_INTEGER due;
             due.QuadPart = -(LONGLONG)(wait_tb * 10000000ull / kTimebaseHz);
-            if (timer && SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE))
-                WaitForSingleObject(timer, 5);
+            if (timer && SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE)) {
+                const HANDLE handles[2] = {timer, IdleEvent()};
+                WaitForMultipleObjects(2, handles, FALSE, 5);
+            }
             const uint64_t slept = TimebaseNow() - t;
             g_idle_tb += slept;
             g_idle_total_tb.fetch_add(slept, std::memory_order_relaxed);

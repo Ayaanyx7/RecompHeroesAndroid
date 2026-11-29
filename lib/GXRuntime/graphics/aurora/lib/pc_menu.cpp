@@ -114,11 +114,17 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
     float* f = m.internal_scale;
     screen.opts.push_back({T("Resolución interna"),
                            T("Resolución a la que se dibuja el juego. Nativa usa los píxeles de tu pantalla (lo más "
-                           "nítido). 1x es la de la GameCube (640x480): bordes dentados. Más alta pide más GPU."),
-                           Kind::Choice, [f] { return std::clamp(static_cast<int>(*f), 0, 6); },
-                           [f](int v) { *f = static_cast<float>(v); },
+                           "nítido). Nativa 75% / 50%: para gráficas modestas, dibuja con menos píxeles y reescala "
+                           "con enfoque. 1x es la de la GameCube (640x480): bordes dentados. Más alta pide más GPU."),
+                           Kind::Choice,
+                           [f] {
+                             if (*f < 0.f)
+                               return *f > -0.6f ? 7 : 8;
+                             return std::clamp(static_cast<int>(*f), 0, 6);
+                           },
+                           [f](int v) { *f = v == 7 ? -0.75f : v == 8 ? -0.5f : static_cast<float>(v); },
                            {T("Nativa"), "1x  640x480", "2x  1280x960", "3x  1920x1440", "4x  2560x1920",
-                            "5x  3200x2400", "6x  3840x2880"},
+                            "5x  3200x2400", "6x  3840x2880", T("Nativa 75%"), T("Nativa 50%")},
                            0, 0, 1, key("res")});
   }
   {
