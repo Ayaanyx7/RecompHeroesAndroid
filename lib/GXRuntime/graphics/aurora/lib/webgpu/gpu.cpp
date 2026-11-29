@@ -790,6 +790,18 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
     dawn::native::DawnInstanceDescriptor dawnInstanceDescriptor;
     dawnInstanceDescriptor.backendValidationLevel = dawn::native::BackendValidationLevel::Disabled;
     dawnInstanceDescriptor.SetLoggingCallback(wgpu_log);
+#ifdef _WIN32
+    // Dawn opens vulkan-1.dll with restricted LoadLibraryEx search flags: a bare name fails (Windows error 87).
+    // Give it System32 explicitly so the Vulkan backend can find the system loader.
+    static std::string systemDir;
+    static const char* searchPaths[1];
+    if (const char* root = std::getenv("SystemRoot"); root != nullptr && *root != '\0') {
+      systemDir = std::string(root) + "\\System32\\";
+      searchPaths[0] = systemDir.c_str();
+      dawnInstanceDescriptor.additionalRuntimeSearchPathsCount = 1;
+      dawnInstanceDescriptor.additionalRuntimeSearchPaths = searchPaths;
+    }
+#endif
 #ifdef TRACY_ENABLE
     dawnInstanceDescriptor.platform = tracy_dawn_platform();
 #endif

@@ -29,6 +29,8 @@ extern "C" {
 #include <vector>
 
 namespace sh {
+extern "C" int aurora_get_backend(void);
+
 namespace {
 
 FILE* g_log = nullptr;
@@ -411,12 +413,18 @@ static int RunGameImpl() {
     cfg.vsync = g_settings.vsync;
     cfg.start_fullscreen = g_settings.fullscreen;
     cfg.msaa = g_settings.msaa;
+    cfg.backend = g_settings.renderer;
     cfg.force_untextured = GetEnvironmentVariableA("SH_UNTEXTURED", nullptr, 0) != 0;
     cfg.graphics_logging = GetEnvironmentVariableA("SH_GFX_LOG", nullptr, 0) != 0;
     char arg0[] = "SonicHeroes";
     char* argv[] = {arg0, nullptr};
     if (!dol_aurora_initialize(1, argv, &cfg))
         Fatal("Can't initialize the renderer (WebGPU)");
+    {
+        static const char* const kNames[] = {"auto", "d3d11", "d3d12", "metal", "vulkan", "opengl", "opengles", "webgpu", "null"};
+        const int b = aurora_get_backend();
+        Log("renderer: %s (pedido %s)", b >= 0 && b < 9 ? kNames[b] : "?", kNames[g_settings.renderer & 7]);
+    }
     ModsMenuInit(exe_dir / "mods");
     if (g_settings.mods) {
         ModsLoadTextures(exe_dir / "mods");

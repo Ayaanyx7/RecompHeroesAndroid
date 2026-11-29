@@ -191,6 +191,31 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
                         T("Reflejos de entorno en personajes, anillos y objetos metálicos, como en la consola."),
                         Kind::Toggle, g, s, {T("No"), T("Sí")}, 0, 0, 1, key("shine")});
   }
+  if (m.renderer != nullptr) {
+    int* r = m.renderer;
+#ifdef _WIN32
+    static const int kBackends[] = {0, 2, 1, 4};  // Auto, D3D12, D3D11, Vulkan
+    std::vector<const char*> names = {T("Auto"), "Direct3D 12", T("Direct3D 11 (experimental)"),
+                                      T("Vulkan (experimental)")};
+#else
+    static const int kBackends[] = {0, 4};  // Auto, Vulkan
+    std::vector<const char*> names = {T("Auto"), "Vulkan"};
+#endif
+    const int count = static_cast<int>(sizeof kBackends / sizeof kBackends[0]);
+    gfx.opts.push_back({T("Renderizador"),
+                        T("API gráfica. Auto elige la mejor (Direct3D 12 en Windows). Direct3D 11 y Vulkan son "
+                        "experimentales: pueden ir mejor en gráficas antiguas o con algunos drivers, o mostrar "
+                        "fallos. Se aplica al reiniciar el juego; si no arranca, se usa otra automáticamente."),
+                        Kind::Choice,
+                        [r, count] {
+                          for (int i = 0; i < count; ++i)
+                            if (kBackends[i] == *r)
+                              return i;
+                          return 0;
+                        },
+                        [r, count](int v) { *r = kBackends[std::clamp(v, 0, count - 1)]; }, names, 0, 0, 1,
+                        key("renderer")});
+  }
   cats.push_back(std::move(gfx));
 
   Category ui{T("Interfaz"), {}};

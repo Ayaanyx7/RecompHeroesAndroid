@@ -122,6 +122,7 @@ struct Settings {
     bool texture_smooth = true;  // bilinear/trilinear instead of the game's point sampling
     unsigned anisotropy = 8;
     unsigned msaa = 1;
+    int renderer = 0;  // AuroraBackend: 0 auto, 2 D3D12, 1 D3D11 (experimental), 4 Vulkan (experimental)
     int language = 0;  // game language (IPL SRAM): 0 en, 1 de, 2 fr, 3 es, 4 it
     int button_style = 0;  // button icons: 0 auto (by controller), 1 GameCube, 2 Xbox, 3 PlayStation
     bool mods = true;      // load mods/ (texture packs, disc file replacements)

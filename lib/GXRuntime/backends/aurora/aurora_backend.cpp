@@ -131,7 +131,8 @@ void log_callback(AuroraLogLevel level, const char* module, const char* message,
     }
     std::fprintf(level >= LOG_ERROR ? stderr : stdout, "[aurora:%s:%s] %s\n",
                  level_name, module ? module : "core", message ? message : "");
-    if (level >= LOG_ERROR) {
+    static const bool all_to_file = std::getenv("SH_GFX_INFO") != nullptr;
+    if (level >= LOG_ERROR || all_to_file) {
         // A GUI build has no stderr: keep renderer errors in a file next to the executable.
         static FILE* err = std::fopen("renderer_errors.log", "a");
         if (err != nullptr) {
@@ -215,7 +216,7 @@ bool dol_aurora_initialize(int argc, char** argv,
     config.appName =
         backend_config->app_name != nullptr ? backend_config->app_name
                                             : defaults.app_name;
-    config.desiredBackend = BACKEND_AUTO;
+    config.desiredBackend = static_cast<AuroraBackend>(backend_config->backend);
     config.vsync = backend_config->vsync;
     config.windowWidth = backend_config->window_width != 0
                              ? backend_config->window_width
@@ -227,7 +228,7 @@ bool dol_aurora_initialize(int argc, char** argv,
     config.startFullscreen = backend_config->start_fullscreen;
     config.msaa = backend_config->msaa;
     config.logCallback = gx_aurora::log_callback;
-    config.logLevel = backend_config->info_logging ? LOG_INFO : LOG_ERROR;
+    config.logLevel = backend_config->info_logging || std::getenv("SH_GFX_INFO") ? LOG_INFO : LOG_ERROR;
     config.mem1Size = 0;
     config.mem2Size = 0;
 

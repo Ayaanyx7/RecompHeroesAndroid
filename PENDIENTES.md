@@ -156,5 +156,8 @@
     Fallo usuario (2026-11-29): en F1 > Resolución interna, Nativa 75 %/50 % estaban al final de la lista
     (75 % solo yendo hacia atrás desde Nativa). ARREGLADO: orden Nativa, Nativa 75 %, Nativa 50 %, 1x..6x.
     PRS (`Expand2`) nativo hecho y verificado (0 diferencias en 701 llamadas); carga de fase peor 46 → 36 ms.
+37. **Renderizador D3D12/D3D11/Vulkan + port Linux** (pedido usuario 2026-11-29). Selector HECHO (F1 > Gráficos >
+    Renderizador; D3D11 y Vulkan experimentales; verificado en fase). Port Linux nativo EN CURSO: plan y estado en
+    `docs/linux_port.md`.
 33. **Menú de opciones PC: nada de modal gigante.** Debe ser nativo y funcionar como las opciones de Sonic Heroes:
     los rombos se van, queda el rombo a la izquierda y las opciones a la derecha. Quitar las fotos (previews).

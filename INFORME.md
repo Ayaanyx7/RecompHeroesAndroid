@@ -229,6 +229,13 @@ Fecha: 2026-11-27 · Objetivo: G9SE8P (GameCube, USA)
      se hacia siempre (re-muestreo bilineal a textura intermedia + copia): con filtro bilineal la copia ya escala
      sola. Imagen nativa identica bit a bit; menos ancho de banda en todas las GPU (sobre todo integradas).
 
+11. **Renderizador seleccionable (2026-11-29).** F1 > Gráficos > Renderizador, o `renderer = auto|d3d12|d3d11|vulkan`
+   en `SonicHeroes.ini` (se aplica al reiniciar). Auto = Direct3D 12 en Windows. Direct3D 11 y Vulkan van como
+   experimentales; si el pedido falla, Dawn prueba el orden normal (D3D12 -> Vulkan -> D3D11). `SonicHeroes.log`
+   dice `renderer: <usado> (pedido <pedido>)`. Probados los tres en Seaside Hill (RTX 3070): misma imagen.
+   Vulkan no arrancaba: Dawn abre `vulkan-1.dll` con flags de búsqueda restringidos y el nombre suelto falla
+   (error 87); se le pasa `%SystemRoot%\System32\` como ruta extra. `SH_GFX_INFO=1` vuelca el log info de
+   aurora/Dawn también a `renderer_errors.log`. En Linux el menú solo ofrece Auto/Vulkan.
 9. **Giro de los anillos (acelera, frena y cambia de sentido): comportamiento original, no es un fallo.**
    - El Exec de cada anillo (`stage01D` `fn_3_8FF0`, recompilado como `sub_908090E4`) hace en cada frame `angX += 0x40` y `spin += 7.0 · sin(angX)`. Solo el tipo 4 usa `spin += 1.0`.
    - La velocidad oscila entre +7° y −7° por frame, con un periodo de 65536/64 = 1024 frames (~17 s).

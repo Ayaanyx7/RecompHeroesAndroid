@@ -21,6 +21,7 @@ typedef struct AuroraBackendConfig {
     bool force_untextured;
     bool start_fullscreen;
     unsigned msaa;
+    int backend;  // AuroraBackend (0 = auto); falls back to the default order if it fails
 } AuroraBackendConfig;
 
 bool dol_aurora_initialize(int argc, char** argv,

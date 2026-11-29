@@ -49,6 +49,7 @@ struct AuroraRecompMenu {
     void (*mod_set)(int, int);
     int (*mods_restart)();
     bool* hd_font;
+    int* renderer;  // AuroraBackend, applies on restart
 };
 void aurora_set_recomp_menu(const AuroraRecompMenu* menu);
 }
@@ -113,6 +114,8 @@ const char kDefaultIni[] =
     "vsync = false\n"
     "; msaa: 1, 2, 4 u 8\n"
     "msaa = 1\n"
+    "; renderer: auto, d3d12, d3d11 (experimental) o vulkan (experimental); se aplica al reiniciar\n"
+    "renderer = auto\n"
     "; volume: volumen general 0-100\n"
     "volume = 100\n"
     "; music_volume / sfx_volume / voice_volume: musica, efectos y voces 0-100 (sobre el general)\n"
@@ -247,6 +250,10 @@ void SettingsLoad(const std::filesystem::path& path) {
         for (int i = 0; i < 5; i++)
             if (it->second == kLanguageCodes[i])
                 s.language = i;
+    if (auto it = kv.find("renderer"); it != kv.end()) {
+        const std::string& v = it->second;
+        s.renderer = v == "d3d12" ? 2 : v == "d3d11" ? 1 : v == "vulkan" ? 4 : 0;
+    }
     if (auto it = kv.find("msaa"); it != kv.end()) {
         const int m = std::atoi(it->second.c_str());
         s.msaa = (m == 2 || m == 4 || m == 8) ? (unsigned)m : 1u;
@@ -280,6 +287,7 @@ void SettingsSave() {
         {"fullscreen", s.fullscreen ? "true" : "false"},
         {"pillarbox_2d", s.pillarbox_2d ? "true" : "false"},
         {"hd_font", s.hd_font ? "true" : "false"},
+        {"renderer", s.renderer == 2 ? "d3d12" : s.renderer == 1 ? "d3d11" : s.renderer == 4 ? "vulkan" : "auto"},
         {"clear_cache_on_exit", s.clear_cache_on_exit ? "true" : "false"},
         {"hud_16_9", s.hud_wide ? "true" : "false"},
         {"model_shine", s.model_shine ? "true" : "false"},
@@ -362,7 +370,7 @@ void SettingsApplyRenderer() {
                 &g_settings.volume,    &g_settings.language, &g_settings.button_style,
                 &g_settings.music_volume, &g_settings.sfx_volume, &g_settings.voice_volume, &g_settings.hud_filter, &MenuApply,
                 &SettingsSave, &g_settings.mods, &ModsCount, &ModsName, &ModsDesc, &ModsGet, &ModsSet,
-                &ModsNeedRestart, &g_settings.hd_font};
+                &ModsNeedRestart, &g_settings.hd_font, &g_settings.renderer};
         aurora_set_recomp_menu(&menu);
         PcMenuInit();
         HdTextInit();
