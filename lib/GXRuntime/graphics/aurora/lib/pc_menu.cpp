@@ -284,7 +284,7 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
 
   // Nitpicks: quirks of the original game, smoothed only on request (all off = the console game).
   if (m.nitpick_team_select != nullptr) {
-    Category nit{T("Nitpicks"), "sec_nitpicks", {}};
+    Category nit{T("Otros"), "sec_other", {}};
     auto [g, s] = toggle(m.nitpick_team_select);
     nit.opts.push_back({T("Personajes completos al elegir equipo"),
                         T("Al cambiar de equipo en la selección, el juego oculta durante 2 fotogramas los párpados, "
@@ -953,21 +953,59 @@ float face_icon(ImDrawList* dl, ImVec2 c, float r, int style, bool help, ImU32 c
   return r * 2.f;
 }
 
-// The "back" arrow of the mockup: a hook from the upper right, pointing left. Box w x h.
+// The "back" arrow: a compact return hook, bold, with a filled head pointing left. Box w x h.
+// (The user found the thin chevron version of the mockup too big and too thin.)
 void back_arrow(ImDrawList* dl, ImVec2 a, float w, float h, ImU32 col, float th) {
   constexpr float kHalfPi = 1.5707963f;
-  const float yb = a.y + h * 0.78f, yt = a.y + h * 0.18f, r = (yb - yt) * 0.5f;
-  const float xr = a.x + w - r - th;
-  dl->PathLineTo(ImVec2(a.x + w * 0.45f, yt));
-  dl->PathLineTo(ImVec2(xr, yt));
-  dl->PathArcTo(ImVec2(xr, yt + r), r, -kHalfPi, kHalfPi, 16);
-  dl->PathLineTo(ImVec2(a.x + th * 1.5f, yb));
+  const float hh = h * 0.30f, hl = hh * 1.15f;  // head half height, head length
+  const float yb = a.y + h - hh, yt = a.y + th * 0.5f, r = (yb - yt) * 0.5f;
+  const float xr = a.x + w - r - th * 0.5f;
+  dl->PathLineTo(ImVec2(a.x + hl * 0.7f, yb));
+  dl->PathLineTo(ImVec2(xr, yb));
+  dl->PathArcTo(ImVec2(xr, yt + r), r, kHalfPi, -kHalfPi, 18);
+  dl->PathLineTo(ImVec2(xr - r * 0.55f, yt));
   dl->PathStroke(col, 0, th);
-  const float hs = h * 0.26f;
-  dl->PathLineTo(ImVec2(a.x + hs * 1.1f, yb - hs));
-  dl->PathLineTo(ImVec2(a.x + th * 0.5f, yb));
-  dl->PathLineTo(ImVec2(a.x + hs * 1.1f, yb + hs));
-  dl->PathStroke(col, 0, th);
+  dl->AddCircleFilled(ImVec2(xr - r * 0.55f, yt), th * 0.5f, col, 12);  // round tail
+  dl->AddTriangleFilled(ImVec2(a.x, yb), ImVec2(a.x + hl, yb - hh), ImVec2(a.x + hl, yb + hh), col);
+}
+
+// Text with a coloured outline (the selected row): soft shadow, the outline stamped around the
+// glyphs in 12 directions, then the letters on top.
+void text_ol(ImDrawList* dl, ImVec2 p, float k, ImU32 col, const char* s, ImU32 outline) {
+  const float alpha = static_cast<float>((col >> IM_COL32_A_SHIFT) & 0xFF) / 255.f;
+  const float r = std::max(1.f, 0.55f * k), so = std::max(1.f, 1.2f * k);
+  text(dl, ImVec2(p.x + so + r * 0.5f, p.y + so + r * 0.5f), k, rgba(0, 0, 8, 0.6f * alpha), s, false);
+  for (int i = 0; i < 12; ++i) {
+    const float an = static_cast<float>(i) * 0.5235988f;
+    text(dl, ImVec2(p.x + std::cos(an) * r, p.y + std::sin(an) * r), k, outline, s, false);
+  }
+  text(dl, p, k, col, s, false);
+}
+
+// Button prompt art (our own PNGs in menu/buttons/): 0 left shoulder, 1 right shoulder, 2 help
+// (north face button), 3 back (west face button), by prompt style (0 keyboard, 1 GameCube, 2 Xbox,
+// 3 PlayStation).
+const char* btn_name(int style, int which) {
+  static const char* const kNames[4][4] = {
+      {"btn_kb_q", "btn_kb_e", "btn_kb_i", "btn_kb_esc"},
+      {"btn_gc_l", "btn_gc_r", "btn_gc_y", "btn_gc_b"},
+      {"btn_xb_lb", "btn_xb_rb", "btn_xb_y", "btn_xb_x"},
+      {"btn_ps_l1", "btn_ps_r1", "btn_ps_triangle", "btn_ps_square"},
+  };
+  return kNames[std::clamp(style, 0, 3)][std::clamp(which, 0, 3)];
+}
+
+// Draws a button icon of height h centred at c; returns its width, 0 while the art is not loaded
+// (the caller then falls back to the drawn outline icons).
+float btn_img(ImDrawList* dl, int style, int which, ImVec2 c, float h, float alpha, bool measure = false) {
+  const Tex& t = image(btn_name(style, which));
+  if (t.state != 2 || t.h <= 0.f)
+    return 0.f;
+  const float w = h * t.w / t.h;
+  if (!measure)
+    dl->AddImage(t.id, ImVec2(c.x - w * 0.5f, c.y - h * 0.5f), ImVec2(c.x + w * 0.5f, c.y + h * 0.5f), ImVec2(0, 0),
+                 ImVec2(1, 1), IM_COL32(255, 255, 255, static_cast<int>(255.f * std::clamp(alpha, 0.f, 1.f))));
+  return w;
 }
 
 // ---- Test hooks: SH_PCMENU_KEYS="t:KEY;t:KEY" presses those keys at t seconds of the SH_BURST clock
@@ -1435,10 +1473,13 @@ void draw(const AuroraRecompMenu* mp) {
     for (int side = 0; side < 2; ++side) {
       const char* lab = shoulder_label(style, side == 1);
       const float k = L.shK * s;
-      const float tw = text_w(lab, k);
       const ImVec2 c = P(side ? L.shR : L.shL, L.shY);
-      const ImVec2 a(c.x - tw * 0.5f, c.y - mid_off(k));
-      text(dl, a, k, rgba(255, 255, 255, cA), lab);
+      // The controller's own shoulder button art (L1 / LB / L / Q); its text label until loaded.
+      float tw = btn_img(dl, style, side, c, 100.f * s, cA);
+      if (tw <= 0.f) {
+        tw = text_w(lab, k);
+        text(dl, ImVec2(c.x - tw * 0.5f, c.y - mid_off(k)), k, rgba(255, 255, 255, cA), lab);
+      }
       if (click && hover(ImVec2(c.x - tw * 0.5f - 20 * s, c.y - 45 * s), ImVec2(c.x + tw * 0.5f + 20 * s, c.y + 45 * s)))
         switch_cat(side ? 1 : -1);
     }
@@ -1456,8 +1497,8 @@ void draw(const AuroraRecompMenu* mp) {
     {
       const float y = L.listY0 + L.pitch * (g_selY - g_scroll);
       const ImVec2 a = P(L.nameX - 34.f + slide, y + L.pitch * 0.07f), b = P(L.sbX0 - 22.f + slide, y + L.pitch * 0.93f);
-      dl->AddRectFilled(a, b, rgba(70, 135, 255, (0.16f + 0.08f * pulse) * rowsA), 12.f * s);
-      dl->AddRect(a, b, rgba(150, 200, 255, (0.45f + 0.25f * pulse) * rowsA), 12.f * s, 0, 2.f * s);
+      // No border and fainter: the selected row's letters carry the yellow outline instead.
+      dl->AddRectFilled(a, b, rgba(70, 135, 255, (0.08f + 0.04f * pulse) * rowsA), 12.f * s);
     }
     const float kName = 1.9f * s, kValue = 1.9f * s;
     for (int i = 0; i < nrows; ++i) {
@@ -1498,8 +1539,13 @@ void draw(const AuroraRecompMenu* mp) {
         const float lh = line_h(k);
         const int nl = std::min<int>(2, static_cast<int>(lines.size()));
         float y = P(0, cy).y - lh * (nl - 1) * 0.5f - mid_off(k);
-        for (int l = 0; l < nl; ++l, y += lh)
-          text(dl, ImVec2(P(L.nameX + slide, 0).x, y), k, rgba(255, 255, 255, a), lines[l].c_str());
+        for (int l = 0; l < nl; ++l, y += lh) {
+          const ImVec2 tp(P(L.nameX + slide, 0).x, y);
+          if (sel)
+            text_ol(dl, tp, k, rgba(255, 255, 255, a), lines[l].c_str(), rgba(255, 205, 40, a));
+          else
+            text(dl, tp, k, rgba(255, 255, 255, a), lines[l].c_str());
+        }
       }
       // Value.
       const float kick = sel && now - g_kickTime < 0.15 ? 1.f - static_cast<float>(now - g_kickTime) / 0.15f : 0.f;
@@ -1541,8 +1587,11 @@ void draw(const AuroraRecompMenu* mp) {
         if (tw0 > room)
           k *= room / tw0;
         const float tw = text_w(vt.c_str(), k);
-        text(dl, ImVec2(P(L.valueCX + slide, 0).x - tw * 0.5f, P(0, cy).y - mid_off(k)), k,
-             sel ? rgba(255, 244, 170, a) : rgba(255, 255, 255, a), vt.c_str());
+        const ImVec2 vp(P(L.valueCX + slide, 0).x - tw * 0.5f, P(0, cy).y - mid_off(k));
+        if (sel)
+          text_ol(dl, vp, k, rgba(255, 255, 255, a), vt.c_str(), rgba(255, 205, 40, a));
+        else
+          text(dl, vp, k, rgba(255, 255, 255, a), vt.c_str());
       }
     }
     dl->PopClipRect();
@@ -1564,67 +1613,59 @@ void draw(const AuroraRecompMenu* mp) {
                       rgba(255, 255, 255, 0.10f * cA), r - inset);
   }
 
-  // ---- 8. Button prompts: Help (debugHeroes only) and Back ----
+  // ---- 8. Button prompts: Help (debugHeroes only) and Back, each in a pill ----
   {
     const ImU32 white = rgba(255, 255, 255, cA), shadow = rgba(0, 0, 10, 0.6f * cA);
-    const float r = 33.f * s, th = 3.5f * s, so = 3.f * s;
-    const float kLab = 2.1f * s;
-    auto icon = [&](ImVec2 c, bool help) {
-      face_icon(dl, c + ImVec2(so, so), r, style, help, shadow, th);
-      face_icon(dl, c, r, style, help, white, th);
-    };
-    if (!L.narrow) {
-      // Help: label, then the north button.
-      if (debug) {
-        const float iw = face_icon(dl, ImVec2(), r, style, true, white, th, true);
-        const ImVec2 c = P(L.promptR, L.helpY) + ImVec2(-iw * 0.5f, 0.f);
-        icon(c, true);
-        const char* lab = T("Ayuda");
-        const float tw = text_w(lab, kLab);
-        text(dl, ImVec2(c.x - iw * 0.5f - 22.f * s - tw, c.y - mid_off(kLab)), kLab, white, lab);
-        if (click && hover(ImVec2(c.x - iw * 0.5f - 30.f * s - tw, c.y - r), ImVec2(c.x + iw * 0.5f, c.y + r)))
-          g_info = !g_info;
-      }
-      // Back: the hook arrow, then the west button.
-      const float iw = face_icon(dl, ImVec2(), r, style, false, white, th, true);
-      const ImVec2 c = P(L.promptR, L.backY) + ImVec2(-iw * 0.5f, 0.f);
-      icon(c, false);
-      const float aw = 84.f * s, ah = 46.f * s;
-      const ImVec2 aa(c.x - iw * 0.5f - 22.f * s - aw, c.y - ah * 0.5f);
-      back_arrow(dl, aa + ImVec2(so, so), aw, ah, shadow, 4.f * s);
-      back_arrow(dl, aa, aw, ah, white, 4.f * s);
-      if (click && hover(ImVec2(aa.x - 8.f * s, c.y - r), ImVec2(c.x + iw * 0.5f, c.y + r)))
-        start_close();
-    } else {
-      // 4:3: prompts in outlined boxes at the bottom right (second mockup).
-      auto box = [&](float xr, bool help) {
-        const float iw = face_icon(dl, ImVec2(), r, style, help, white, th, true);
-        const char* lab = T("Ayuda");
-        const float cw = help ? text_w(lab, kLab) : 84.f * s;
-        const float w = cw + iw + 70.f * s, h = 96.f * s;
-        const ImVec2 b = P(xr, L.backY) + ImVec2(0.f, h * 0.5f), a(b.x - w, b.y - h);
-        dl->AddRect(a + ImVec2(so, so), b + ImVec2(so, so), shadow, 22.f * s, 0, th);
-        dl->AddRect(a, b, white, 22.f * s, 0, th);
-        const ImVec2 c(b.x - 22.f * s - iw * 0.5f, (a.y + b.y) * 0.5f);
-        icon(c, help);
-        if (help) {
-          text(dl, ImVec2(a.x + 24.f * s, c.y - mid_off(kLab)), kLab, white, lab);
-        } else {
-          const ImVec2 aa(a.x + 24.f * s, c.y - 23.f * s);
-          back_arrow(dl, aa + ImVec2(so, so), 84.f * s, 46.f * s, shadow, 4.f * s);
-          back_arrow(dl, aa, 84.f * s, 46.f * s, white, 4.f * s);
-        }
-        if (click && hover(a, b)) {
-          if (help)
-            g_info = !g_info;
-          else
-            start_close();
-        }
+    const float r = 25.f * s, th = 3.f * s, so = 2.f * s;
+    const float kLab = 1.8f * s;
+    const float ph = 76.f * s, pad = 18.f * s, gap = 14.f * s, ih = 58.f * s;
+    const float aw = 50.f * s, ah = 32.f * s, ath = 6.f * s;
+    // Button art (or the outline icon until it loads); returns its width. measure: no drawing.
+    auto icon = [&](ImVec2 c, bool help, bool measure) {
+      const float w = btn_img(dl, style, help ? 2 : 3, c, ih, cA, measure);
+      if (w > 0.f)
         return w;
-      };
-      const float bw = box(L.promptR, false);
+      if (!measure) {
+        face_icon(dl, c + ImVec2(so, so), r, style, help, shadow, th);
+        face_icon(dl, c, r, style, help, white, th);
+      }
+      return face_icon(dl, ImVec2(), r, style, help, white, th, true);
+    };
+    // A pill whose right edge is at xr (screen) and centre at cy: [label or arrow][gap][button].
+    auto pill = [&](float xr, float cy, bool help) {
+      const char* lab = T("Ayuda");
+      const float iw = icon(ImVec2(), help, true);
+      const float cw = help ? text_w(lab, kLab) : aw;
+      const float w = pad + cw + gap + iw + pad;
+      const ImVec2 a(xr - w, cy - ph * 0.5f), b(xr, cy + ph * 0.5f);
+      dl->AddRectFilled(a, b, rgba(0, 0, 12, 0.45f * cA), ph * 0.5f);
+      dl->AddRect(a, b, rgba(255, 255, 255, 0.30f * cA), ph * 0.5f, 0, 2.f * s);
+      icon(ImVec2(b.x - pad - iw * 0.5f, cy), help, false);
+      if (help) {
+        text(dl, ImVec2(a.x + pad, cy - mid_off(kLab)), kLab, white, lab);
+      } else {
+        const ImVec2 aa(a.x + pad, cy - ah * 0.5f);
+        back_arrow(dl, aa + ImVec2(so, so), aw, ah, shadow, ath);
+        back_arrow(dl, aa, aw, ah, white, ath);
+      }
+      if (click && hover(a, b)) {
+        if (help)
+          g_info = !g_info;
+        else
+          start_close();
+      }
+      return w;
+    };
+    const float xr = P(L.promptR, 0).x;
+    if (!L.narrow) {
+      pill(xr, P(0, L.backY).y, false);
       if (debug)
-        box(L.promptR - bw / s - 24.f, true);
+        pill(xr, P(0, L.helpY).y, true);
+    } else {
+      // 4:3: side by side at the bottom right (second mockup).
+      const float bw = pill(xr, P(0, L.backY).y, false);
+      if (debug)
+        pill(xr - bw - 20.f * s, P(0, L.backY).y, true);
     }
   }
 

@@ -293,9 +293,13 @@ Img& GetImage(const std::string& name) {
     if (it != g_images.end())
         return it->second;
     Img& im = g_images[name];
-    if (const char* file = FileOf(name)) {
-        im.ok = CustomLoad(std::string("menu_assets/") + file, im.rgba, im.w, im.h) ||
-                PakLoad(std::string("menu/") + file, im.rgba, im.w, im.h);
+    // Button prompt icons (btn_ps_l1, btn_xb_x, ...): our own drawings in menu/buttons/.
+    std::string file = FileOf(name) != nullptr ? FileOf(name) : "";
+    if (file.empty() && name.rfind("btn_", 0) == 0)
+        file = "buttons/" + name + ".png";
+    if (!file.empty()) {
+        im.ok = CustomLoad("menu_assets/" + file, im.rgba, im.w, im.h) ||
+                PakLoad("menu/" + file, im.rgba, im.w, im.h);
         if (im.ok)
             BleedFar(im.rgba, im.w, im.h, 4);
     }

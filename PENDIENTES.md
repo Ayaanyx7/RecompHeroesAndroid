@@ -248,3 +248,4 @@
     título animados, carrusel de secciones, fuente de subtítulos, títulos con la fuente del disco, botones
     según mando, triángulo de información solo en debugHeroes. Corregida la s final de "PC Settings".
     Falta: probar con teclado y mando reales y entrando desde el hexágono; preguntas abiertas en el MD.
+55. **Menú PC, ronda 2** — HECHO (usuario 2026-11-29). Botones PNG por mando (L1/R1, △, □), flecha de volver nueva en píldora, fila seleccionada sin borde con contorno amarillo, Nitpicks → Otros, `y` de Display arreglada.

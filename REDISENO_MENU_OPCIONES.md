@@ -214,6 +214,11 @@ Las traducciones exactas salen de `pc_menu_text.inc`; esta tabla es orientativa.
   dist y testdist, pak, build\main\bin; normal, _hd y _old), con copia `*_backup_sfix.png` al lado.
   Generador: parche `scratchpad\tf\options_hex_sfix.patch` (sin aplicar): `GameTitle` pasa cada
   textura por `TitleNormalize`, y el recorte antiguo se sigue reconociendo como no editado.
+- A2: "Display" se leía "Displau" (la y = u + cola de la g apenas se veía: en esta fuente la g baja
+  solo 2 filas) → la y es ahora la g con el ojo abierto arriba: palos de la u hasta el fondo del
+  hueco de la g y, debajo, el fondo del ojo, el palo y el gancho de la g. Los PNG llevan versión del
+  generador (`<idioma>_<id>_v2.png`, `kGenVersion`): los antiguos se ignoran solos (no se borran).
+  "Otros / Other / Sonstiges / Autres / Altro" (`sec_other`) comprobados en la hoja.
 - B1: API → `AuroraMenuAssets` (pc_menu.hpp, copia de la estructura en `menu_assets.cpp`):
   `image(nombre)`, `word(idioma, id, texto)` y `font(hd)`. El runtime guarda todo en caché y un hilo
   lo precarga al arrancar. pc_menu lo pide en hilos aparte y sube la textura cuando llega, así que
@@ -249,3 +254,11 @@ Las traducciones exactas salen de `pc_menu_text.inc`; esta tabla es orientativa.
   traduce.
 - ¿Se muestra el valor numérico en los deslizadores (por ejemplo "75 %")? La maqueta no lo pone.
 - C2: entrada desde el hexágono probada navegando (título → partida → Menú principal → Opciones → hexágono PC → A). El menú abre con el fondo desenfocado de la pantalla de Opciones. Problema aparente: los colores del fondo se veían cambiados. Causa: la hoja de contactos de prueba leía el volcado en BGR. Solución: comprobado con crop.py; el fondo era correcto.
+
+## 7. Ronda 2 de cambios del usuario (2026-11-29) — HECHO
+- L1/R1 y los botones de Ayuda y Volver son imágenes PNG propias según el mando: PS (L1 R1 △ □), Xbox (LB RB Y X), GameCube (L R Y B) y teclado (Q E I Esc). Están en `assets/pak/menu/buttons/btn_*.png`, generadas con `scratchpad/mkbtn.py`, y se pueden cambiar en `custom/menu_assets/buttons/`. Mientras no cargan se ve el icono dibujado.
+- Flecha de volver rehecha: más pequeña, más gruesa, con la punta rellena y la cola redonda. La flecha y el botón van dentro de una píldora translúcida (Ayuda también, solo en debugHeroes); en 4:3 van una al lado de otra.
+- Fila seleccionada: sin borde y más transparente. El nombre y el valor llevan contorno amarillo (`text_ol`).
+- El título se traduce según el idioma (ya lo hacía). Sin números en los deslizadores (no había).
+- La sección "Nitpicks" pasa a llamarse Otros / Other / Sonstiges / Autres / Altro (id `sec_other`).
+- La `y` de "Display" se leía como "Displau". Problema: la g y la p del disco solo bajan 2 filas, así que la u con cola parecía una u. Solución: nueva `y` hecha con los palos de la u más el lazo y la cola de la g (`MakeY`). Caché de palabras versionada (`<lang>_<id>_v2.png`) para que los PNG viejos no tapen los nuevos.

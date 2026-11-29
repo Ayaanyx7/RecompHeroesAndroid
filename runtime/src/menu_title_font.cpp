@@ -605,20 +605,58 @@ bool AddMarks(const Glyph& base, const Glyph& src, int top, int shift, const Pro
     return true;
 }
 
-// y: u with g's descender (right stems aligned): the font's y is a u whose right stem runs down
-// into the same short tail as g.
+// Lowest row of a letter's counters (non-fill pixels not reachable from the canvas border); -1: none.
+int HoleBottom(const Glyph& g) {
+    const int w = g.w, h = g.h;
+    std::vector<char> seen(size_t(w) * h, 0);
+    std::vector<int> st;
+    for (int i = 0; i < w * h; i++)
+        if ((i % w == 0 || i % w == w - 1 || i / w == 0 || i / w == h - 1) && !IsCore(g.px[i]))
+            seen[i] = 1, st.push_back(i);
+    while (!st.empty()) {
+        const int j = st.back();
+        st.pop_back();
+        const int x = j % w, y = j / w;
+        const int d[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        for (const auto& v : d) {
+            const int X = x + v[0], Y = y + v[1];
+            if (X >= 0 && X < w && Y >= 0 && Y < h) {
+                const int k = Y * w + X;
+                if (!seen[k] && !IsCore(g.px[k]))
+                    seen[k] = 1, st.push_back(k);
+            }
+        }
+    }
+    int bot = -1;
+    for (int i = 0; i < w * h; i++)
+        if (!seen[i] && !IsCore(g.px[i]))
+            bot = std::max(bot, i / w);
+    return bot;
+}
+
+// y: the g with its bowl opened at the top. In this font the g is a closed bowl on a short hooked
+// tail; the u's two stems down to the bottom of g's counter, then g's bowl bottom, right stem and
+// hook below it, read as a y (a plain u + g's tail looked like a u). Right stems aligned.
 bool MakeY(const Alphabet& A, Glyph& y) {
     const auto u = A.g.find('u'), g = A.g.find('g');
     if (u == A.g.end() || g == A.g.end())
         return false;
-    Glyph gb(g->second.w, g->second.h);
-    gb.base = g->second.base;
+    const Glyph &U = u->second, &G = g->second;
+    const int r = HoleBottom(G) + 1;  // first g row under its counter
+    if (r <= 0)
+        return false;
+    const int X = U.fx1 - G.fx1, Y = U.base - G.base;
+    const int ru = r + Y;  // the same row in u's canvas
+    Glyph ut(U.w, U.h), gb(G.w, G.h);
+    ut.base = U.base, gb.base = G.base;
+    for (int i = 0; i < ut.w * ut.h; i++)
+        if (i / ut.w < ru)
+            ut.px[i] = U.px[i];  // u's stems
     for (int i = 0; i < gb.w * gb.h; i++)
-        if (i / gb.w > gb.base)
-            gb.px[i] = g->second.px[i];  // descender rows only
-    const int X = u->second.fx1 - g->second.fx1, Y = u->second.base - g->second.base;
-    y = Merged({{&u->second, 0, 0}, {&gb, X, Y}}, u->second.base);
-    y.fx0 = u->second.fx0 - std::min(0, X), y.fx1 = u->second.fx1 - std::min(0, X);
+        if (i / gb.w >= r)
+            gb.px[i] = G.px[i];  // g's bowl bottom, stem and hook
+    y = Merged({{&ut, 0, 0}, {&gb, X, Y}}, U.base);
+    y.fx0 = U.fx0 - std::min(0, X), y.fx1 = U.fx1 - std::min(0, X);
     return true;
 }
 
@@ -677,7 +715,7 @@ void Complete(Alphabet& A) {
     if (!A.g.count('y')) {
         Glyph y;
         if (MakeY(A, y))
-            A.g['y'] = std::move(y), A.made += " y(u+g)";
+            A.g['y'] = std::move(y), A.made += " y(u stems + g under its counter)";
     }
     if (!A.g.count('/'))
         A.g['/'] = MakeSlash(A), A.made += " /";
@@ -878,12 +916,16 @@ bool MenuTitleWord(const char* utf8, std::vector<uint8_t>& rgba, uint32_t& w, ui
     return A != nullptr && Word(*A, utf8, rgba, w, h);
 }
 
-// custom\menu_text\<lang>_<id>.png (lang 0 en, 1 de, 2 fr, 3 es, 4 it): an edited file wins; else
-// the word is generated from the disc and saved there, ready to edit.
+// custom\menu_text\<lang>_<id>_v<kGenVersion>.png (lang 0 en, 1 de, 2 fr, 3 es, 4 it): an edited
+// file wins; else the word is generated from the disc and saved there, ready to edit. The version
+// in the name changes whenever the generator's output changes, so files saved by an older one are
+// left aside (not used, not deleted) and the new words appear without the player deleting anything.
+constexpr int kGenVersion = 2;  // 2: y rebuilt (read as u in 1)
 bool MenuTitleWordCached(int lang, const char* id, const char* utf8, std::vector<uint8_t>& rgba, uint32_t& w,
                          uint32_t& h) {
     static const char* const kCodes[5] = {"en", "de", "fr", "es", "it"};
-    const std::string name = std::string("menu_text/") + kCodes[lang >= 0 && lang < 5 ? lang : 0] + "_" + id + ".png";
+    const std::string name = std::string("menu_text/") + kCodes[lang >= 0 && lang < 5 ? lang : 0] + "_" + id + "_v" +
+                             std::to_string(kGenVersion) + ".png";
     if (CustomLoad(name, rgba, w, h))
         return true;
     if (!MenuTitleWord(utf8, rgba, w, h))
