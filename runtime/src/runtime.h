@@ -65,6 +65,7 @@ void BindContextToCurrentFiber(uint32_t guest_context);
 void SetMemoryCardPath(const std::filesystem::path& path);  // before DevicesInit
 void MemoryCardFlush();
 void ApplyHudMode();
+void ApplyRingLod();  // machine.cpp: ring low-poly distance of the linked stage REL (nitpick_ring_lod)
 bool MovieLoaded();
 void ButtonIconsUpdate();  // button_icons.cpp: apply style (and auto-detect)  // HUD-at-edges only while a level (stage REL) is loaded  // write pending card changes now (exit)
 void DevicesInit();
@@ -123,6 +124,7 @@ struct Settings {
     bool model_shine = true;   // environment-map shine on the playable characters
     // Nitpicks: quirks of the original game, smoothed only on request (default off = original).
     bool nitpick_team_select = false;  // team select characters complete from their first frame
+    bool nitpick_ring_lod = false;     // rings keep the full model far away (no OBJ_RINGL low poly)
     bool show_fps = true;      // FPS counter, top-left
     int hud_filter = 1;         // HUD/menu art: 0 original, 1 bilinear, 2 scale2x 4x upscale
     bool texture_smooth = true;  // bilinear/trilinear instead of the game's point sampling

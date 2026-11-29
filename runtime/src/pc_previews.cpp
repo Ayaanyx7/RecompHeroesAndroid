@@ -105,6 +105,8 @@ void ApplySetAt(const std::string& changes) {
             g.button_style = i;
         else if (k == "nitteam")
             g.nitpick_team_select = i != 0;
+        else if (k == "ringlod")
+            g.nitpick_ring_lod = i != 0;
         else if (k == "subbg")
             g.subtitle_bg = i;
         else if (k == "subsize")

@@ -328,6 +328,10 @@ void PlayerDisp(PPCContext& ctx, uint8_t* base) {
 void wrap_fn_8006B908(PPCContext& ctx, uint8_t* base) { PlayerDisp<sub_8006B908_orig>(ctx, base); }
 void wrap_fn_80076560(PPCContext& ctx, uint8_t* base) { PlayerDisp<sub_80076560_orig>(ctx, base); }
 void wrap_fn_800813F4(PPCContext& ctx, uint8_t* base) { PlayerDisp<sub_800813F4_orig>(ctx, base); }
+// The same characters in the advertise menus (team select, story): adv_player Disp (fn_1_5CBC),
+// so the "model shine" setting also reaches them there (user request).
+PPC_EXTERN_FUNC(sub_90005DA8_orig);
+void wrap_fn_1_5CBC(PPCContext& ctx, uint8_t* base) { PlayerDisp<sub_90005DA8_orig>(ctx, base); }
 
 // Team select characters (advertiseD adv_player): Disp (fn_1_5CBC) only draws the extra clumps
 // (eyelids and eyelashes at +0xEC, wings at +0xC4/+0xD8) once the frame counter at +0x194 (0 at

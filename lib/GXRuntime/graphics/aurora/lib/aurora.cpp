@@ -530,31 +530,7 @@ bool begin_frame() noexcept {
       if (g_recompMenu->apply != nullptr)
         g_recompMenu->apply();
     }
-    // Startup hint: where the options are.
-    if (!pcmenu::is_open() && ImGui::GetTime() < 10.0) {
-      const float size = 20.f * window::get_window_size().scale;
-      // The PC menu opens from the game's own menus now (pause menu Options line, Options
-      // screen hexagon), not from F1 / SELECT.
-      static const char* const kHints[5] = {
-          "PC options: pause menu > Options   F11: fullscreen",
-          "PC-Optionen: Pausemen\xC3\xBC > Optionen   F11: Vollbild",
-          "Options PC : menu pause > Options   F11 : plein \xC3\xA9" "cran",
-          "Opciones PC: men\xC3\xBA de pausa > Opciones   F11: pantalla completa",
-          "Opzioni PC: menu di pausa > Opzioni   F11: schermo intero",
-      };
-      const int lang = g_recompMenu != nullptr && g_recompMenu->language != nullptr
-                           ? std::clamp(*g_recompMenu->language, 0, 4)
-                           : 3;
-      const char* hint = kHints[lang];
-      const ImVec2 ts = ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, 0.f, hint);
-      const ImVec2 ds = ImGui::GetIO().DisplaySize;
-      const float alpha = ImGui::GetTime() > 8.0 ? static_cast<float>(10.0 - ImGui::GetTime()) / 2.f : 1.f;
-      ImDrawList* dl = ImGui::GetForegroundDrawList();
-      const ImVec2 p0(ds.x - ts.x - 22.f, ds.y - ts.y - 20.f);
-      dl->AddRectFilled(ImVec2(p0.x - 8.f, p0.y - 4.f), ImVec2(p0.x + ts.x + 8.f, p0.y + ts.y + 4.f),
-                        IM_COL32(0, 0, 0, static_cast<int>(160 * alpha)), 4.f);
-      dl->AddText(ImGui::GetFont(), size, p0, IM_COL32(255, 255, 255, static_cast<int>(255 * alpha)), hint);
-    }
+    // (No startup hint: the user asked for the corner text about options / F11 to go.)
     pcmenu::draw(g_recompMenu);
   }
   if (!gfx::begin_frame()) {

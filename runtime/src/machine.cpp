@@ -180,6 +180,7 @@ void RelLinked(uint32_t header, uint32_t bss) {
         Log("OSLink: %s (id %u) code at %08X, bss %08X", m->name, id, g_rel_sec[id][m->text_section], bss);
         PerfRel("link", m->name);
         ApplyHudMode();
+        ApplyRingLod();
         return;
     }
     Fatal("OSLink: module id %u (code size %X) was not recompiled", id, sizes[2]);
@@ -222,6 +223,41 @@ void ApplyHudMode() {
     const bool results = ms != 0u && Read32(ms + 0x38u) == 2u && action >= 12u && action <= 0x11u;
     gxruntime::gxcore::g_hud_widescreen = g_settings.hud_wide && gxruntime::gxcore::g_stage_active && !results;
     gxruntime::gxcore::g_hud_force_4x3 = results;
+}
+
+// Rings (TObjRing::Disp and the set-ring groups' Disp, in every stage REL) draw OBJ_RINGL.DFF, a
+// low-poly ring, instead of OBJ_RING.DFF when Distance2P2P(ring, eye) > ringLargeRange, a float
+// constant (22500.0 = 150 units squared) in the REL's .rodata that only those two Disp functions
+// read. Nitpick nitpick_ring_lod: the constant becomes FLT_MAX so the full model is always picked;
+// off writes the game's value back. The recompiled code loads it from guest memory every frame.
+void ApplyRingLod() {
+    constexpr uint32_t kGameRange = 0x46AFC800u;  // 22500.0f
+    constexpr uint32_t kNoLod = 0x7F7FFFFFu;      // FLT_MAX: no finite distance is larger
+    for (const ActiveRel& r : g_active_rels) {
+        if (r.stale || std::strncmp(r.module->name, "stage", 5) != 0)
+            continue;
+        const char* n = r.module->name;
+        uint32_t off = 0x1E0u;  // ringLargeRange in .rodata (section 5)
+        if (std::strcmp(n, "stage13D") == 0)
+            off = 0x1F0u;
+        else if (std::strcmp(n, "stage40D") == 0)
+            off = 0x1DCu;
+        else if (std::strcmp(n, "stage00D") == 0)
+            continue;  // unusable test level (linked against an older DOL)
+        const uint32_t rodata = g_rel_sec[r.module->id][5];
+        if (rodata == 0)
+            continue;
+        const uint32_t cur = Read32(rodata + off);
+        if (cur != kGameRange && cur != kNoLod) {
+            Log("ring LOD: %s .rodata+%X = %08X, not the expected range; left alone", n, off, cur);
+            continue;
+        }
+        const uint32_t want = g_settings.nitpick_ring_lod ? kNoLod : kGameRange;
+        if (cur != want) {
+            Write32(rodata + off, want);
+            Log("ring LOD: %s %s (%08X)", n, g_settings.nitpick_ring_lod ? "full model always" : "game distance", rodata + off);
+        }
+    }
 }
 
 void CallGuest(PPCContext& ctx, uint32_t address) { ppc_call_indirect(ctx, g_base, address); }

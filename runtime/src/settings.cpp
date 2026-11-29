@@ -57,6 +57,7 @@ struct AuroraRecompMenu {
     bool* nitpick_team_select;
     int* subtitle_bg;
     int* subtitle_size;
+    bool* nitpick_ring_lod;
 };
 void aurora_set_recomp_menu(const AuroraRecompMenu* menu);
 }
@@ -145,7 +146,10 @@ const char kDefaultIni[] =
     "; nitpicks: detalles del juego original que se pueden pulir (false = como en la consola)\n"
     "; nitpick_team_select: seleccion de equipo con los personajes completos desde el primer frame\n"
     ";   (el juego oculta 2 frames parpados, pestanas y alas de los recien elegidos)\n"
-    "nitpick_team_select = false\n";
+    "nitpick_team_select = false\n"
+    "; nitpick_ring_lod: los anillos lejanos mantienen el modelo completo\n"
+    ";   (el juego los cambia por un modelo de pocos poligonos a partir de cierta distancia)\n"
+    "nitpick_ring_lod = false\n";
 
 std::string Trim(std::string s) {
     while (!s.empty() && isspace((unsigned char)s.back()))
@@ -261,6 +265,8 @@ void SettingsLoad(const std::filesystem::path& path) {
         s.subtitle_size = std::clamp(std::atoi(it->second.c_str()), 50, 100);
     if (auto it = kv.find("nitpick_team_select"); it != kv.end())
         s.nitpick_team_select = ParseBool(it->second);
+    if (auto it = kv.find("nitpick_ring_lod"); it != kv.end())
+        s.nitpick_ring_lod = ParseBool(it->second);
     if (auto it = kv.find("clear_cache_on_exit"); it != kv.end())
         s.clear_cache_on_exit = ParseBool(it->second);
     if (auto it = kv.find("volume"); it != kv.end())
@@ -345,6 +351,7 @@ void SettingsSave() {
         {"mods", s.mods ? "true" : "false"},
         {"mods_disabled", s.mods_disabled},
         {"nitpick_team_select", s.nitpick_team_select ? "true" : "false"},
+        {"nitpick_ring_lod", s.nitpick_ring_lod ? "true" : "false"},
     };
     std::vector<std::string> lines;
     std::map<std::string, bool> written;
@@ -388,6 +395,7 @@ void SettingsApplyRenderer() {
     applied_vsync = (int)g_settings.vsync;
     gxruntime::gxcore::g_texgen_normal_source = g_settings.model_shine;
     ApplyHudMode();
+    ApplyRingLod();
     ButtonIconsUpdate();
     gxruntime::gxcore::g_texture_smooth = g_settings.texture_smooth;
     gxruntime::gxcore::g_movie_pillarbox = g_settings.pillarbox_2d;
@@ -416,7 +424,8 @@ void SettingsApplyRenderer() {
                 &g_settings.music_volume, &g_settings.sfx_volume, &g_settings.voice_volume, &g_settings.hud_filter, &MenuApply,
                 &SettingsSave, &g_settings.mods, &ModsCount, &ModsName, &ModsDesc, &ModsGet, &ModsSet,
                 &ModsNeedRestart, &g_settings.hd_font, &g_settings.renderer,
-                &g_settings.nitpick_team_select, &g_settings.subtitle_bg, &g_settings.subtitle_size};
+                &g_settings.nitpick_team_select, &g_settings.subtitle_bg, &g_settings.subtitle_size,
+                &g_settings.nitpick_ring_lod};
         aurora_set_recomp_menu(&menu);
         PcMenuInit();
         HdTextInit();

@@ -553,3 +553,5 @@ Ayudas de prueba: `SH_FULL_BLAST=1` mantiene llena la barra de Team Blast (float
   Abandonar + la barra (si está seleccionada) una línea más abajo. Identificación por dirección de téxeles.
 - Sin cambios: pausa de 2 jugadores (diccionario con texturas *2p*). Con un pack HD que cambie esas texturas, la caja
   y "Opciones" salen en baja resolución. `SH_PAUSE_DUMP=1` vuelca el arte; `SH_PCMENU_CLOSE=<s>` cierra el menú PC.
+- Otros > "Anillos lejanos con modelo completo" (`nitpick_ring_lod`, OFF por defecto): `ApplyRingLod()` (machine.cpp)
+  pone `ringLargeRange` (.rodata del stage REL, 22500.0 = 150²) a FLT_MAX, así los anillos nunca usan OBJ_RINGL.DFF.

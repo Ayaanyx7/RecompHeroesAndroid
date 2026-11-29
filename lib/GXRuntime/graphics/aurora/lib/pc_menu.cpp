@@ -297,6 +297,14 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
                         Kind::Toggle, g, s, {T("No"), T("Sí")}, 0, 0, 1,
                         T("Pequeños detalles del juego original que se pueden pulir. Desactivados: el juego tal "
                         "cual es en la consola.")});
+    if (m.nitpick_ring_lod != nullptr) {
+      auto [g2, s2] = toggle(m.nitpick_ring_lod);
+      nit.opts.push_back({T("Anillos lejanos con modelo completo"),
+                          T("A partir de cierta distancia, el juego dibuja los anillos con un modelo de pocos "
+                          "polígonos (se ven planos y facetados). Activado: todos los anillos con el modelo "
+                          "completo a cualquier distancia. Desactivado: como el juego original."),
+                          Kind::Toggle, g2, s2, {T("No"), T("Sí")}, 0, 0, 1});
+    }
     cats.push_back(std::move(nit));
   }
 
