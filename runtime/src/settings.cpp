@@ -55,6 +55,7 @@ struct AuroraRecompMenu {
     bool* hd_font;
     int* renderer;  // AuroraBackend, applies on restart
     bool* nitpick_team_select;
+    int* subtitle_bg;
 };
 void aurora_set_recomp_menu(const AuroraRecompMenu* menu);
 }
@@ -64,6 +65,7 @@ extern float g_perspective_min_width;
 extern std::uint32_t g_world_draw_count;
 extern std::uint32_t g_movie_draw_count;
 extern bool g_texgen_normal_source;
+extern int g_subtitle_bg;
 extern bool g_hud_widescreen;
 extern bool g_texture_smooth;
 extern bool g_movie_pillarbox;
@@ -78,6 +80,7 @@ namespace sh {
 void PcMenuInit();   // pc_previews.cpp
 void HdTextInit();   // hd_text.cpp
 void HdFontInit();   // hd_font.cpp
+void HdFontPreload();  // hd_font.cpp
 void PcMenuFrame();
 
 Settings g_settings;
@@ -96,6 +99,8 @@ const char kDefaultIni[] =
     "pillarbox_2d = true\n"
     "; hd_font: textos del juego redibujados en HD con la fuente Nunito\n"
     "hd_font = false\n"
+    "; subtitle_bg: fondo detras de los subtitulos: no (como el juego), translucent o black\n"
+    "subtitle_bg = no\n"
     "; hud_16_9: en 16:9/auto, lleva el HUD a los bordes de la pantalla (false = HUD 4:3 centrado)\n"
     "hud_16_9 = false\n"
     "; model_shine: brillo de los modelos (reflejos de entorno en los personajes jugables; el resto no cambia)\n"
@@ -246,6 +251,8 @@ void SettingsLoad(const std::filesystem::path& path) {
         s.pillarbox_2d = ParseBool(it->second);
     if (auto it = kv.find("hd_font"); it != kv.end())
         s.hd_font = ParseBool(it->second);
+    if (auto it = kv.find("subtitle_bg"); it != kv.end())
+        s.subtitle_bg = it->second == "black" ? 2 : it->second == "translucent" ? 1 : 0;
     if (auto it = kv.find("nitpick_team_select"); it != kv.end())
         s.nitpick_team_select = ParseBool(it->second);
     if (auto it = kv.find("clear_cache_on_exit"); it != kv.end())
@@ -312,6 +319,7 @@ void SettingsSave() {
         {"fullscreen", s.fullscreen ? "true" : "false"},
         {"pillarbox_2d", s.pillarbox_2d ? "true" : "false"},
         {"hd_font", s.hd_font ? "true" : "false"},
+        {"subtitle_bg", s.subtitle_bg == 2 ? "black" : s.subtitle_bg == 1 ? "translucent" : "no"},
         {"renderer", s.renderer == 2 ? "d3d12" : s.renderer == 1 ? "d3d11" : s.renderer == 4 ? "vulkan" : "auto"},
         {"clear_cache_on_exit", s.clear_cache_on_exit ? "true" : "false"},
         {"hud_16_9", s.hud_wide ? "true" : "false"},
@@ -380,7 +388,10 @@ void SettingsApplyRenderer() {
     if (applied_hd_font != -1 && applied_hd_font != (int)g_settings.hd_font)
         ++gxruntime::gxcore::g_texture_replace_generation;  // text atlases decoded again
     applied_hd_font = (int)g_settings.hd_font;
+    if (g_settings.hd_font)
+        HdFontPreload();  // reference letters off the render thread
     gxruntime::gxcore::g_ui_filter = g_settings.hud_filter;
+    gxruntime::gxcore::g_subtitle_bg = g_settings.subtitle_bg;
     if (gxruntime::gxcore::g_ui_smooth != (g_settings.hud_filter == 2)) {
         gxruntime::gxcore::g_ui_smooth = g_settings.hud_filter == 2;
         ++gxruntime::gxcore::g_texture_replace_generation;  // drop cached decodes
@@ -397,7 +408,7 @@ void SettingsApplyRenderer() {
                 &g_settings.music_volume, &g_settings.sfx_volume, &g_settings.voice_volume, &g_settings.hud_filter, &MenuApply,
                 &SettingsSave, &g_settings.mods, &ModsCount, &ModsName, &ModsDesc, &ModsGet, &ModsSet,
                 &ModsNeedRestart, &g_settings.hd_font, &g_settings.renderer,
-                &g_settings.nitpick_team_select};
+                &g_settings.nitpick_team_select, &g_settings.subtitle_bg};
         aurora_set_recomp_menu(&menu);
         PcMenuInit();
         HdTextInit();

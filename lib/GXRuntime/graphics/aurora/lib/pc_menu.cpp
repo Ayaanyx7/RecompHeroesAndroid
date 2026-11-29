@@ -213,6 +213,13 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
                        "fuente Nunito. Desactivada: la fuente original de la consola."),
                        Kind::Toggle, g, s, {T("No"), T("Sí")}, 0, 0, 1});
   }
+  if (m.subtitle_bg != nullptr) {
+    auto [g, s] = integer(m.subtitle_bg);
+    ui.opts.push_back({T("Fondo de subtítulos"),
+                       T("Pone una franja oscura detrás de los subtítulos de los niveles para leerlos mejor sobre "
+                       "fondos claros. No: como el juego original."),
+                       Kind::Choice, g, s, {T("No"), T("Translúcido"), T("Negro")}, 0, 0, 1});
+  }
   if (m.hud_filter != nullptr) {
     auto [g, s] = integer(m.hud_filter);
     ui.opts.push_back({T("Filtro de HUD y menús"),

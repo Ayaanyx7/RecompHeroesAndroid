@@ -222,3 +222,13 @@
     es solo mapas de entorno (env x luz + env x alfa, sin textura con UV): leerlos en negro lo dejaba negro.
     Ahora el brillo solo se quita donde el mapa de entorno va sobre una textura con UV; un material hecho solo
     de mapas de entorno conserva su color (gxcore.cpp). Verificado con volcado TEV en Team Dark.
+50. **Fondo negro opcional en los subtítulos** — HECHO (petición usuario 2026-11-29). Opción "Fondo de
+    subtítulos" (Interfaz / HUD; ini `subtitle_bg = no | translucent | black`, por defecto no). El juego dibuja
+    los subtítulos de la hoja de fuente 256x256 C8 en dos pasadas: sombra (oscurece, blend dst x (1 - color))
+    y letras. Una etapa TEV más hace que la sombra oscurezca toda la caja de cada glifo: franja por línea
+    detrás del texto (gxcore.cpp). Verificado en Seaside Hill con pistas de debugHeroes.
+51. **Fuente HD: tirón grande al aparecer el texto** — HECHO (fallo usuario 2026-11-29). perf.log: primer
+    texto 736 ms (letras de referencia Arial creadas en el hilo de render) y cada pantalla de texto nueva
+    80-195 ms (suavizado 4x del atlas entero, 2048x2048). Ahora las referencias y las hojas de subtítulos se
+    preparan en un hilo aparte al arrancar, y solo se suavizan las celdas que no son letras: 53 ms el primero,
+    ~30 ms los siguientes (hd_font.cpp).

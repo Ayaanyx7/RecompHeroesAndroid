@@ -30,6 +30,9 @@ extern std::uint64_t g_total_vertices;
 // "Model shine": false removes the env-map reflection of the playable characters' draws (tagged
 // by the runtime in XF 0x104F); everything else keeps it.
 extern bool g_texgen_normal_source;
+// Subtitle background: 0 none (the game), 1 translucent, 2 black. The font sheet's shadow pass
+// darkens its whole glyph boxes, a band behind the text.
+extern int g_subtitle_bg;
 extern bool g_hud_widescreen;
 // A stage is loaded (its loading screen included), whatever the HUD setting.
 extern bool g_stage_active;

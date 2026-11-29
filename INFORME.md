@@ -291,6 +291,16 @@ Fecha: 2026-11-27 · Objetivo: G9SE8P (GameCube, USA)
      dibujos sin marca que las usan; los demás objetos (otro mapa de entorno) no cambian.
      Solo donde el mapa de entorno va sobre una textura con UV: el traje de Rouge es solo mapas de
      entorno (su color) y se queda como está.
+17. **Fondo de subtítulos y carga de la fuente HD (2026-11-29).**
+   - Opción "Fondo de subtítulos" (No / Translúcido / Negro, por defecto No; ini `subtitle_bg`). Los subtítulos
+     salen de la hoja de fuente 256x256 C8 en dos pasadas: sombra (blend dst x (1 - color de la letra)) y letras
+     (src x alfa + dst x (1 - color)). En la pasada de sombra se añade una etapa TEV: K + (1 - K) x letra
+     (K = 1 o 5/8), así toda la caja de cada glifo oscurece y queda una franja por línea detrás del texto.
+     `SH_TEV_DUMP=sub` vuelca solo los dibujos de texturas 256x256 (con blend y alpha compare).
+   - Tirón de la fuente HD: las letras de referencia (1592 con GDI+) y las hojas de subtítulos se preparan en un
+     hilo aparte al arrancar (`HdFontPreload`). El atlas de texto ya no se suaviza entero a 2048x2048: el hook
+     rellena todo el 4x, letras de Nunito y solo las celdas que no son letras suavizadas (con 2 texeles de
+     vecinos, mismo resultado). Primer texto 736 → 53 ms; cada pantalla de texto 80-195 → ~30 ms.
 9. **Giro de los anillos (acelera, frena y cambia de sentido): comportamiento original, no es un fallo.**
    - El Exec de cada anillo (`stage01D` `fn_3_8FF0`, recompilado como `sub_908090E4`) hace en cada frame `angX += 0x40` y `spin += 7.0 · sin(angX)`. Solo el tipo 4 usa `spin += 1.0`.
    - La velocidad oscila entre +7° y −7° por frame, con un periodo de 65536/64 = 1024 frames (~17 s).

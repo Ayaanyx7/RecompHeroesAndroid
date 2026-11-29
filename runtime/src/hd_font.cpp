@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -23,6 +24,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 
@@ -32,6 +34,7 @@ namespace gxruntime::gxcore {  // gxcore.hpp (not on the runtime's include path)
 using HdFontAtlasFn = bool (*)(const std::uint8_t* lo, std::uint32_t width, std::uint32_t height,
                                std::uint8_t* hd4x);
 extern HdFontAtlasFn g_hd_font_atlas;
+std::vector<std::uint8_t> upscale_ui_4x(const std::uint8_t* rgba, std::uint32_t width, std::uint32_t height);
 }  // namespace gxruntime::gxcore
 
 namespace sh {
@@ -298,9 +301,13 @@ int Classify(const uint8_t* mask, int& x0, int& x1) {
             const Ref& r = g_refs[i];
             if (r.desc != (y1 > kBaseline))  // C is not Q, o is not p
                 continue;
+            // The other terms only add: stop once the shape alone is past the best so far.
+            const float lim = bestD * (kFw * kFh);
             float d = 0.f;
-            for (int k = 0; k < kFw * kFh; ++k)
+            for (int k = 0; k < kFw * kFh && (d <= lim || (k & 15) != 0); ++k)
                 d += (f[k] - r.f[k]) * (f[k] - r.f[k]);
+            if (d > lim)
+                continue;
             d = d / (kFw * kFh) + 0.02f * std::abs((y0 - kCapTop) - r.top) +
                 0.03f * std::abs((y1 - kCapTop) - r.bottom) + 0.01f * std::abs(bw - r.width) +
                 CueDist(cue, r.cue);
@@ -498,9 +505,13 @@ void BuildSheet(Sheet& sh) {
     }
 }
 
-bool HdFontSheet(const uint8_t* lo, uint8_t* hd4x) {
-    static std::once_flag once;
-    std::call_once(once, [] {
+// (under g_mutex)
+void EnsureSheets() {
+    static bool done = false;
+    if (done)
+        return;
+    done = true;
+    {
         LoadSheets();
         if (g_sheets.size() == 3) {
             // Cap top / baseline from sheet 0's 'H' (box 0x48 - 0x20).
@@ -517,7 +528,11 @@ bool HdFontSheet(const uint8_t* lo, uint8_t* hd4x) {
             }
         }
         Log("hd font: %zu hojas de fuente (cap %d, base %d)", g_sheets.size(), g_sheetCap, g_sheetBase);
-    });
+    }
+}
+
+bool HdFontSheet(const uint8_t* lo, uint8_t* hd4x) {
+    EnsureSheets();
     for (Sheet& sh : g_sheets) {
         int same = 0, total = 0;
         for (int i = 0; i < kSheet * kSheet; i += 3) {
@@ -555,8 +570,11 @@ bool HdFontSheet(const uint8_t* lo, uint8_t* hd4x) {
         const bool opaqueBg = opaque * 2 > empty;
         const int H4 = kSheet * kScale;
         for (int y = 0; y < H4; ++y) {
-            if ((y / kScale) % kRow == 0)
-                continue;  // marker line: keep the upscaled original
+            if ((y / kScale) % kRow == 0) {  // marker line (never shown): the original, enlarged
+                for (int x = 0; x < H4; ++x)
+                    std::memcpy(&hd4x[(size_t(y) * H4 + x) * 4], &lo[(size_t(y / kScale) * kSheet + x / kScale) * 4], 4);
+                continue;
+            }
             for (int x = 0; x < H4; ++x) {
                 uint8_t* o = &hd4x[(size_t(y) * H4 + x) * 4];
                 const uint8_t a = sh.hd[size_t(y) * H4 + x];
@@ -569,6 +587,23 @@ bool HdFontSheet(const uint8_t* lo, uint8_t* hd4x) {
         return true;
     }
     return false;
+}
+
+// One block of the atlas smoothed as the whole atlas would be (2 texels of its neighbours around
+// it, so the smoothing at its edges is the same), into hd4x.
+void UpscaleBlock(const uint8_t* lo, uint32_t w, uint32_t h, int x0, int y0, int bw, int bh, uint8_t* hd4x) {
+    constexpr int kM = 2;
+    const int ex0 = std::max(0, x0 - kM), ey0 = std::max(0, y0 - kM);
+    const int ex1 = std::min(int(w), x0 + bw + kM), ey1 = std::min(int(h), y0 + bh + kM);
+    const int ew = ex1 - ex0, eh = ey1 - ey0;
+    std::vector<uint8_t> src(size_t(ew) * eh * 4);
+    for (int y = 0; y < eh; ++y)
+        std::memcpy(&src[size_t(y) * ew * 4], &lo[(size_t(ey0 + y) * w + ex0) * 4], size_t(ew) * 4);
+    const std::vector<uint8_t> up = gxruntime::gxcore::upscale_ui_4x(src.data(), uint32_t(ew), uint32_t(eh));
+    const size_t hw = size_t(w) * kScale, uw = size_t(ew) * kScale;
+    for (int y = 0; y < bh * kScale; ++y)
+        std::memcpy(&hd4x[((size_t(y0) * kScale + y) * hw + size_t(x0) * kScale) * 4],
+                    &up[((size_t(y0 - ey0) * kScale + y) * uw + size_t(x0 - ex0) * kScale) * 4], size_t(bw) * kScale * 4);
 }
 
 bool HdFontAtlas(const uint8_t* lo, uint32_t w, uint32_t h, uint8_t* hd4x) {
@@ -594,47 +629,90 @@ bool HdFontAtlas(const uint8_t* lo, uint32_t w, uint32_t h, uint8_t* hd4x) {
             return false;
     }
     std::lock_guard lock(g_mutex);
+    // hd4x is filled whole: empty space transparent white, letters from Nunito, and only the cells
+    // that are not letters smoothed from the original (the 2048x2048 smoothing of the whole atlas
+    // cost 80-200 ms per text screen).
+    const uint32_t hw = w * kScale;
+    if (hd4x != nullptr) {
+        const uint32_t clear = 0x00FFFFFFu;  // RGBA bytes 255, 255, 255, 0
+        for (size_t i = 0; i < size_t(hw) * h * kScale; ++i)
+            std::memcpy(&hd4x[i * 4], &clear, 4);
+    }
     int letters = 0;
     uint8_t mask[kCell * kCell];
-    for (int cy = 0; cy < kAtlas / kCell; ++cy)
-        for (int cx = 0; cx < kAtlas / kCell; ++cx) {
-            bool any = false;
-            for (int y = 0; y < kCell; ++y)
-                for (int x = 0; x < kCell; ++x) {
-                    const uint8_t v = lo[((size_t(cy) * kCell + y) * w + size_t(cx) * kCell + x) * 4 + 3] > 128;
-                    mask[y * kCell + x] = v;
-                    any |= v != 0;
+    for (int cy = 0; cy * kCell < kAtlas; ++cy)
+        for (int cx = 0; cx * kCell < kAtlas; ++cx) {
+            const int bw = std::min(kCell, kAtlas - cx * kCell), bh = std::min(kCell, kAtlas - cy * kCell);
+            bool any = false, faint = false;
+            for (int y = 0; y < bh; ++y)
+                for (int x = 0; x < bw; ++x) {
+                    const uint8_t a = lo[((size_t(cy) * kCell + y) * w + size_t(cx) * kCell + x) * 4 + 3];
+                    if (bw == kCell && bh == kCell)
+                        mask[y * kCell + x] = a > 128;
+                    any |= a > 128;
+                    faint |= a != 0;
                 }
-            if (!any)
+            if (!faint)
                 continue;
-            int x0, x1;
-            const int code = Classify(mask, x0, x1);
-            if (code < 0)
-                continue;
-            ++letters;
+            int code = -1, x0 = 0, x1 = 0;
+            if (any && bw == kCell && bh == kCell)
+                code = Classify(mask, x0, x1);
+            letters += code >= 0;
             if (hd4x == nullptr)
                 continue;
+            if (code < 0) {
+                UpscaleBlock(lo, w, h, cx * kCell, cy * kCell, bw, bh, hd4x);
+                continue;
+            }
             const std::vector<uint8_t>& a = Draw(code, x0, x1);
-            const uint32_t hw = w * kScale;
             for (int y = 0; y < kHd; ++y)
-                for (int x = 0; x < kHd; ++x) {
-                    uint8_t* o = &hd4x[((size_t(cy) * kHd + y) * hw + size_t(cx) * kHd + x) * 4];
-                    o[0] = o[1] = o[2] = 255;
-                    o[3] = a[size_t(y) * kHd + x];
-                }
+                for (int x = 0; x < kHd; ++x)
+                    hd4x[((size_t(cy) * kHd + y) * hw + size_t(cx) * kHd + x) * 4 + 3] = a[size_t(y) * kHd + x];
         }
     return letters > 0;
 }
 
+// Reference letters and the subtitle sheets built off the render thread when the game starts, so
+// the first text that appears does not wait for them (about 0.6 s).
+void Preload() {
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+    std::call_once(g_once, Init);
+    if (!g_ready)
+        return;
+    {
+        std::lock_guard lock(g_mutex);
+        EnsureSheets();
+    }
+    for (size_t i = 0;; ++i) {
+        std::lock_guard lock(g_mutex);  // one sheet at a time: a text atlas waits less
+        if (i >= g_sheets.size())
+            break;
+        if (g_sheets[i].hd.empty())
+            BuildSheet(g_sheets[i]);
+    }
+    Log("hd font: precargada");
+}
+
 }  // namespace
 
-void HdFontInit() { gxruntime::gxcore::g_hd_font_atlas = HdFontAtlas; }
+void HdFontPreload() {
+    static std::atomic<bool> started{false};
+    if (!g_settings.hd_font || started.exchange(true))
+        return;
+    std::thread(Preload).detach();
+}
+
+void HdFontInit() {
+    gxruntime::gxcore::g_hd_font_atlas = HdFontAtlas;
+    HdFontPreload();
+}
 
 }  // namespace sh
 #else
 #include "runtime.h"
 // Linux: HD font needs a font rasterizer (stb_truetype, pending): texts keep the game font.
 namespace sh {
+void HdFontPreload() {}
 void HdFontInit() {}
 }  // namespace sh
 #endif

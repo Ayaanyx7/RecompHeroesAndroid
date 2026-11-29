@@ -136,6 +136,7 @@ std::uint32_t g_movie_draw_count = 0;
 std::uint64_t g_total_draws = 0;
 std::uint64_t g_total_vertices = 0;
 bool g_texgen_normal_source = true;
+int g_subtitle_bg = 0;
 bool g_texture_smooth = true;
 bool g_movie_pillarbox = true;
 unsigned g_texture_anisotropy = 8;
@@ -988,6 +989,25 @@ DrawPlan GxCoreState::build_draw_plan(const ar::ConsumedDraw& draw,
         for (std::uint8_t* a : {&ts.ac_a, &ts.ac_b, &ts.ac_c, &ts.ac_d})
           if (*a == 4u)  // TEXA -> ZERO
             *a = 7u;
+      }
+    }
+    // Subtitle background (option): the subtitles are drawn from a 256x256 C8 font sheet in two
+    // passes, a shadow that darkens (blend dst * (1 - src colour), src colour = letter) and the
+    // letters. One more stage makes the shadow pass darken its whole glyph boxes too:
+    // out = K + (1 - K) * letter, so the line of glyph boxes leaves a dark band behind the text.
+    if (g_subtitle_bg > 0 && stages < kMaxTevStages && draw.texture.width == 256u &&
+        draw.texture.height == 256u && draw.texture.format == 9u) {
+      const std::uint32_t cm = bp_valid_[0x41] ? bp_regs_[0x41] : 0u;
+      if (bits(cm, 1, 0) != 0u && bits(cm, 1, 11) == 0u && bits(cm, 3, 8) == 0u && bits(cm, 3, 5) == 3u) {
+        TevStageKey& ts = key.tev_stages[stages];
+        ts = TevStageKey{};
+        ts.cc_a = 14u, ts.cc_b = 12u, ts.cc_c = 0u, ts.cc_d = 15u, ts.cc_clamp = 1u;  // KONST, ONE, CPREV
+        ts.ac_a = 7u, ts.ac_b = 7u, ts.ac_c = 7u, ts.ac_d = 0u, ts.ac_clamp = 1u;    // APREV
+        ts.ksel_kc = g_subtitle_bg >= 2 ? 0u : 3u;  // 1 (black) or 5/8
+        for (std::uint8_t i = 0; i < 4u; ++i)
+          ts.ras_swap[i] = ts.tex_swap[i] = i;
+        ts.tevorders_colorchan = key.tev_stages[stages - 1u].tevorders_colorchan;
+        key.num_tev_stages = static_cast<std::uint8_t>(stages + 1u);
       }
     }
     if (bp_valid_[0xF3]) { // AlphaTest (BP 0xF3)
@@ -2049,7 +2069,9 @@ DrawPlan GxCoreState::build_draw_plan(const ar::ConsumedDraw& draw,
   static const char* s_tev_dump_env = std::getenv("SH_TEV_DUMP");
   static const bool s_tev_dump = s_tev_dump_env != nullptr;
   static const bool s_tev_dump_player = s_tev_dump && std::strcmp(s_tev_dump_env, "player") == 0;
-  if (s_tev_dump && (!s_tev_dump_player || player_draw)) {
+  static const bool s_tev_dump_sub = s_tev_dump && std::strcmp(s_tev_dump_env, "sub") == 0;  // 256x256 font sheets
+  if (s_tev_dump && (!s_tev_dump_player || player_draw) &&
+      (!s_tev_dump_sub || (plan.tex_width == 256u && plan.tex_height == 256u))) {
     std::uint64_t h = 1469598103934665603ull;
     auto mix = [&](const void* p, std::size_t n) {
       for (std::size_t i = 0; i < n; ++i)
@@ -2059,6 +2081,8 @@ DrawPlan GxCoreState::build_draw_plan(const ar::ConsumedDraw& draw,
     mix(&plan.tex_format, sizeof plan.tex_format);
     mix(&plan.texmap_mask, sizeof plan.texmap_mask);
     mix(key.tex_gens, sizeof(TexGenKey) * key.num_tex_gens);
+    if (s_tev_dump_sub)
+      mix(&bp_regs_[0x41], sizeof bp_regs_[0x41]);  // the shadow and letter passes differ only there
     if (plan.tex_width == 640u && plan.has_tlut && plan.tlut_data != nullptr) {
       mix(&plan.pixel_constants, sizeof plan.pixel_constants);
       mix(plan.tlut_data, 32);
@@ -2079,10 +2103,10 @@ DrawPlan GxCoreState::build_draw_plan(const ar::ConsumedDraw& draw,
     if (!seen && s_dumped < 512) {
       s_seen[s_dumped++] = h;
       if (FILE* f = std::fopen("tevdump.txt", "a")) {
-        std::fprintf(f, "draw stages=%u texgens=%u mask=%X textured=%u fmt%u %ux%u blend=%08X player%d\n",
+        std::fprintf(f, "draw stages=%u texgens=%u mask=%X textured=%u fmt%u %ux%u blend=%08X acmp=%08X player%d\n",
                      key.num_tev_stages, key.num_tex_gens, plan.texmap_mask,
                      (unsigned)key.textured, plan.tex_format, plan.tex_width, plan.tex_height,
-                     bp_regs_[0x41], (int)player_draw);
+                     bp_regs_[0x41], bp_regs_[0xF3], (int)player_draw);
         for (std::uint32_t n = 0; n < key.num_tev_stages; ++n) {
           const TevStageKey& t = key.tev_stages[n];
           std::fprintf(f,

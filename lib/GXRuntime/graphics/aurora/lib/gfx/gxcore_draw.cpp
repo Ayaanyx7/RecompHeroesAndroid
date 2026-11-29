@@ -1015,7 +1015,7 @@ bool submit_draw_plan(const gxc::DrawPlan& plan) {
       if (gxc::g_hd_font_atlas != nullptr && width == height && (width == 512u || width == 256u) && format == 9u &&
           decoded.size() >= size_t(width) * height * 4u &&
           gxc::g_hd_font_atlas(decoded.data(), width, height, nullptr)) {
-        std::vector<uint8_t> hd = gxc::upscale_ui_4x(decoded.data(), width, height);
+        std::vector<uint8_t> hd(size_t(width) * height * 64u);  // 4x, filled whole by the hook
         gxc::g_hd_font_atlas(decoded.data(), width, height, hd.data());
         decoded = std::move(hd);
         own_replacement = true;

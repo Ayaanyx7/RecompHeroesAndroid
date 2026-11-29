@@ -103,6 +103,8 @@ void ApplySetAt(const std::string& changes) {
             g.button_style = i;
         else if (k == "nitteam")
             g.nitpick_team_select = i != 0;
+        else if (k == "subbg")
+            g.subtitle_bg = i;
     }
     Log("SH_SETAT: %s", changes.c_str());
     SettingsApplyRenderer();
