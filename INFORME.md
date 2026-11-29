@@ -277,6 +277,8 @@ Fecha: 2026-11-27 · Objetivo: G9SE8P (GameCube, USA)
      letra (tras una fila vacía) muestreada aparte y clasificada por forma: agudo, grave, circunflejo,
      caron, diéresis, tilde, anillo o punto. El agudo grueso del juego empataba con el circunflejo fino de
      Arial. `SH_CARD=<fichero>`: otra imagen de tarjeta (una vacía saca los diálogos de formateo, con ú, á, ñ).
+   - Espaciado: las letras Nunito más estrechas que las del juego se ensanchan hacia su tinta (hasta x1,12)
+     y las anchas (w) se encajan sin margen, porque el quad del juego acaba donde su tinta (lados cortados).
    - Título "PC Settings" bajo res: `pc_settings_title.png` del pak (209x32, reducido del HD). El recorte
      viejo del disco guardado en `custom/` sin editar se sustituye (`PakLoad` + `CustomReplace`).
    - Línea blanca a 1x (logos, vídeos): 16:9 a 1x es 853x480, solo más ancho; el ajuste de medio píxel del

@@ -342,10 +342,16 @@ const std::vector<uint8_t>& Draw(int code, int x0, int x1, int capTop = kCapTop,
     p.GetBounds(&b);
     if (b.Width > 0.f && b.Height > 0.f) {
         const float scale = float((baseline - capTop) * kScale) / g_capH;
-        // the game spaces letters by its own widths; up to 1 px of bleed each side so thin letters
-        // (l, i, !) keep their stroke instead of being squeezed to a hairline
-        const float span = float(x1 - x0 + 1 + 2) * kScale;
-        const float sx = std::min(1.f, span / (b.Width * scale));
+        // The game spaces letters by its own widths and its quads end about where its ink does:
+        // a wider letter is squeezed into that ink (w lost its sides past it). Thin letters (l, i, !)
+        // get up to 1 px of bleed each side so their stroke is not squeezed to a hairline. Nunito
+        // runs narrower than the game's letters: those are widened a little towards its ink, or
+        // the gaps between letters look too wide.
+        const int inkPx = x1 - x0 + 1;
+        const float natural = b.Width * scale;
+        const float inkW = float(inkPx) * kScale;
+        const float span = inkPx <= 5 ? inkW + 2.f * kScale : inkW;
+        const float sx = natural < inkW ? std::min(inkW / natural, 1.12f) : std::min(1.f, span / natural);
         const float cx = (x0 + x1 + 1) * 0.5f * kScale, base = float(baseline * kScale);
         const float topLim = topHd > 0 ? float(topHd) : 1.f;
         const float botLim = botHd > 0 ? float(botHd) : H - 1.f;

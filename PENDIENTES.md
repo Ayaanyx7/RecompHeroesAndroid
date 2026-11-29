@@ -209,3 +209,12 @@
     marcado marca también los dibujos sin marca que lo usan (gxcore.cpp). Luz de esos dibujos: difusa, sin
     especular. Verificado con volcado TEV: esos dibujos leen negro en la etapa del mapa de entorno; otros
     objetos con su propio mapa de entorno siguen igual.
+46. **Diálogo "Guardado con éxito" en SD con fuente HD** — no reproducido (fallo usuario 2026-11-29). Mismo
+    camino (Opciones > Configurar audio > salir, guarda): con la versión actual "Guardando..." y "Guardado
+    con éxito." salen en HD, é incluida. Si vuelve a salir en SD, anotar desde dónde se guardó.
+47. **Fuente HD: letras muy separadas** — HECHO (fallo usuario 2026-11-29). Nunito es más estrecha que la
+    letra del juego y el juego espacia por sus anchos: cada letra más estrecha que la tinta del juego se
+    ensancha hacia ella (hasta x1,12; hd_font.cpp Draw).
+48. **Fuente HD: la w sale cortada** — HECHO (fallo usuario 2026-11-29). Las letras anchas se encajaban con
+    1 px de sobra por lado y el quad del juego acaba donde su tinta: los lados de la w quedaban fuera. Ahora
+    ese margen solo lo tienen las letras finas (l, i, !); las anchas se encajan en la tinta del juego.
