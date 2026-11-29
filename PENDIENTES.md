@@ -129,7 +129,14 @@
     nada; tampoco pasadas extra en la entrada de `VIWaitForRetrace`/`OSSuspendThread` con interrupciones
     activas (DI y handler DVD terminan al instante; ADXSTM/ADXF solo piden el siguiente sector en el vsync
     siguiente). Se quitaron; queda a ritmo de consola (pantalla de logo estática). Si se retoma: estado de
-    `adxstmf_stat_exec`/`ADXF_ExecServer` entre pasadas. (d) tirones de 50-110 ms al cargar nivel.
+    `adxstmf_stat_exec`/`ADXF_ExecServer` entre pasadas. (d) tirones de 50-110 ms al cargar nivel. Medido
+    2026-11-29 (Seaside, debugHeroes, perfil 3 s con pilas): frames de carga 30-94 ms con poco ocioso; DVD <=7 ms
+    por frame (no es E/S). Trabajo real: `Expand2` (PRS, ~40 ms en total) y espera activa en `GXReadDrawSync`
+    (~75 ms: `sub_801B2894` sondea el token de GXSetDrawSync hasta que el hilo render parsea la FIFO anterior;
+    no se puede adelantar el token porque el render lee RAM guest al parsear). Ideas: publicar FIFO y despertar
+    al render en `GXSetDrawSync`, priorizar ese parse; `Expand2` nativo. Selección de equipo (b): entrada 48 ms
+    (5 retraces, 14 ms ocioso, DVD 1 ms) + frame de 31 ms al aparecer personajes (50 texturas, parse 11 ms); en
+    estado estable el juego espera al render en `GXCopyDisp` (`gx_thread_present`). Sin arreglar aún.
     (e) Ubershader modo híbrido (Dolphin): draw con pipeline aún compilando se dibuja con el uber de su estado
     fijo en vez de saltarse (`docs/ubershader_plan.md`, `SH_PIPE_FORCE_UBER`, `SH_NO_UBER`). HECHO: selección
     de equipo en frío sin frames congelados ni pop, mismo fps, ubers en semilla y `--precompile`.

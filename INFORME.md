@@ -202,7 +202,11 @@ Fecha: 2026-11-27 · Objetivo: G9SE8P (GameCube, USA)
      lecturas >10 ms ("dvd abrir/leer"); si todos los hilos duermen, "parada N ms" con la pila de cada hilo
      (cada 100 ms, máx. 5). `SH_DVD_LOG=1` aperturas, `=2` cada lectura con hora, `=3` además la pila guest.
      Perfilador: `SH_PROFILE=@ini:dur` (reloj de perf.log), `SH_PROFILE_STACKS=1` -> `prof_stacks.txt`,
-     `python tools\prof_stacks.py prof_stacks.txt` lo simboliza.
+     `python tools\prof_stacks.py prof_stacks.txt [exe]` lo simboliza; `bash tools/prof_top.sh [exe]` da las funciones
+     más calientes. Simbolizar siempre con el exe de `build\mainin` (el .pdb de dist puede estar viejo).
+   - **Carga de nivel** (medido, sin arreglar): frames de 30-94 ms; el disco no pesa (<=7 ms por frame). El
+     trabajo es la descompresión PRS (`Expand2`) y la espera activa del juego en `GXReadDrawSync` hasta que el
+     hilo render parsea la FIFO anterior al token (ver PENDIENTES 35d).
 
 9. **Giro de los anillos (acelera, frena y cambia de sentido): comportamiento original, no es un fallo.**
    - El Exec de cada anillo (`stage01D` `fn_3_8FF0`, recompilado como `sub_908090E4`) hace en cada frame `angX += 0x40` y `spin += 7.0 · sin(angX)`. Solo el tipo 4 usa `spin += 1.0`.
