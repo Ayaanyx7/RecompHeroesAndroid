@@ -1,5 +1,7 @@
 // Sampling profiler for the game thread (all guest threads run as fibers on it).
-//   SH_PROFILE=<start_seconds>:<duration_seconds>   e.g. 150:20
+//   SH_PROFILE=<start_seconds>:<duration_seconds>   e.g. 150:20 (from this thread's start)
+//   SH_PROFILE=@<start>:<duration>                  start on the perf.log clock (process start)
+//   SH_PROFILE_STACKS=1: also writes prof_stacks.txt (top call chains, 8 frames, any module).
 // Logs the hottest executable offsets ("prof exe+0x...") for llvm-symbolizer.
 #include "runtime.h"
 
@@ -23,13 +25,14 @@ void StartProfiler(const char* tag) {
     const char* want = std::getenv("SH_PROFILE_THREAD");
     if (std::strcmp(want ? want : "game", tag) != 0)
         return;
-    const double start = std::atof(spec);
+    const bool absolute = spec[0] == '@';
+    const double start = std::atof(absolute ? spec + 1 : spec);
     const char* colon = std::strchr(spec, ':');
     const double duration = colon ? std::atof(colon + 1) : 10.0;
     HANDLE target = nullptr;
     DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &target,
                     THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, FALSE, 0);
-    std::thread([target, start, duration] {
+    std::thread([target, start, duration, absolute] {
         const auto base = (uintptr_t)GetModuleHandleW(nullptr);
         DWORD64 new_begin = 0;
         {
@@ -38,10 +41,17 @@ void StartProfiler(const char* tag) {
             if (PRUNTIME_FUNCTION fe = RtlLookupFunctionEntry((DWORD64)op_new, &img, nullptr))
                 new_begin = img + fe->BeginAddress;
         }
-        Sleep((DWORD)(start * 1000));
+        if (absolute) {
+            while (PerfSeconds() < start)
+                Sleep(1);
+        } else {
+            Sleep((DWORD)(start * 1000));
+        }
         std::unordered_map<uintptr_t, uint32_t> hits;
         std::unordered_map<HMODULE, uint32_t> module_hits;
         std::map<std::pair<HMODULE, uintptr_t>, uint32_t> caller_hits;  // (module, first exe frame above it)
+        static const bool s_stacks = std::getenv("SH_PROFILE_STACKS") != nullptr;
+        std::map<std::vector<DWORD64>, uint32_t> stack_hits;  // absolute return addresses, leaf first
         uint32_t total = 0, outside = 0;
         const ULONGLONG end = GetTickCount64() + (ULONGLONG)(duration * 1000);
         timeBeginPeriod(1);
@@ -51,6 +61,27 @@ void StartProfiler(const char* tag) {
                 c.ContextFlags = CONTEXT_FULL;
                 if (GetThreadContext(target, &c)) {
                     total++;
+                    if (s_stacks) {
+                        std::vector<DWORD64> chain{c.Rip};
+                        CONTEXT u = c;
+                        for (int depth = 0; depth < 7; depth++) {
+                            DWORD64 image = 0;
+                            PRUNTIME_FUNCTION fe = RtlLookupFunctionEntry(u.Rip, &image, nullptr);
+                            if (!fe) {
+                                u.Rip = *(DWORD64*)u.Rsp;
+                                u.Rsp += 8;
+                            } else {
+                                void* handler_data = nullptr;
+                                DWORD64 frame = 0;
+                                RtlVirtualUnwind(UNW_FLAG_NHANDLER, image, u.Rip, fe, &u, &handler_data, &frame,
+                                                 nullptr);
+                            }
+                            if (u.Rip == 0)
+                                break;
+                            chain.push_back(u.Rip);
+                        }
+                        stack_hits[chain]++;
+                    }
                     if (c.Rip >= base && c.Rip < base + 0x10000000)
                         hits[c.Rip - base]++;
                     else {
@@ -112,6 +143,32 @@ void StartProfiler(const char* tag) {
                 GetModuleFileNameA(m, name, MAX_PATH);
             if (n * 100 >= outside)
                 Log("prof module %s %u", std::strrchr(name, '\\') ? std::strrchr(name, '\\') + 1 : name, n);
+        }
+        if (s_stacks) {
+            if (FILE* f = std::fopen("prof_stacks.txt", "w")) {
+                std::vector<std::pair<std::vector<DWORD64>, uint32_t>> sv(stack_hits.begin(), stack_hits.end());
+                std::sort(sv.begin(), sv.end(), [](auto& a, auto& b) { return a.second > b.second; });
+                for (size_t i = 0; i < sv.size() && i < 60; i++) {
+                    std::fprintf(f, "%u", sv[i].second);
+                    for (DWORD64 a : sv[i].first) {
+                        HMODULE m = nullptr;
+                        GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                                               GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                                           (LPCWSTR)a, &m);
+                        if (m == (HMODULE)base) {
+                            std::fprintf(f, " exe:0x%llX", (unsigned long long)(a - base + 0x140000000ull));
+                        } else {
+                            char name[MAX_PATH] = "?";
+                            if (m)
+                                GetModuleFileNameA(m, name, MAX_PATH);
+                            const char* sn = std::strrchr(name, '\\') ? std::strrchr(name, '\\') + 1 : name;
+                            std::fprintf(f, " %s+0x%llX", sn, (unsigned long long)(a - (DWORD64)m));
+                        }
+                    }
+                    std::fputc('\n', f);
+                }
+                std::fclose(f);
+            }
         }
         if (FILE* f = std::fopen("prof_samples.txt", "w")) {
             for (const auto& [off, n] : v)

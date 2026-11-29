@@ -1022,6 +1022,12 @@ void ppc_mmio_write(uint32_t ea, uint32_t value, uint32_t size) {
         return;
     }
     if (a >= 0xCC006000u && a < 0xCC006040u) {
+        static const bool s_log = [] {
+            const char* v = std::getenv("SH_DVD_LOG");
+            return v && v[0] >= '2';
+        }();
+        if (s_log && (a & 0x3Fu) == 0u && (value & 0x10u))  // DISR write acking TCINT
+            Log("di ack %.4f lr %s", PerfSeconds(), SymbolName(g_ctx.lr));
         dol_di_mmio_write(&g_di, nullptr, ea & ~3u, 4, value);
         RaiseIrq();
         return;

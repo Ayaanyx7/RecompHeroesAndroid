@@ -144,6 +144,10 @@ void PerfMenuMs(double ms);
 uint32_t PipelinesQueued();  // pipelines waiting to compile (aurora stats)
 bool PerfStallCheck();
 void PerfText(const char* text);
+double PerfSeconds();  // perf.log clock (seconds since start)
+double GuestIdleSeconds();
+void DvdPerfTake(uint32_t* reads, double* ms);
+uint32_t DvdReadsTotal();  // disc reads since the last call  // game thread time spent in the guest OS idle loop (all threads asleep)
 void PerfRel(const char* what, const char* name);
 
 // ---- mods (mods.cpp) ----

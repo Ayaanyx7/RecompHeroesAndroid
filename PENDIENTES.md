@@ -123,7 +123,13 @@
     `initial_pipeline_cache.db` (barrido `tools\pipeline_seed_sweep.ps1`) que se compila de fondo al arrancar
     y en el launcher tras instalar (`SonicHeroes.exe --precompile`, oculto). Pendiente: (b) 53 ms restantes en selección de equipo
     (CPU, perfilar); (c) arranque 470 ms (espera al servidor de archivos CRI `adxm_fs_proc`, 1 trozo/vsync;
-    acelerarlo con retraces adelantados midió peor); (d) tirones de 50-110 ms al cargar nivel.
+    acelerarlo con retraces adelantados midió peor). Diagnosticado 2026-11-29 (perfil con pilas, lecturas DVD
+    con hora): la tabla de `SH_VOICE_E.afs` se lee en 19 sectores de 2 KB, uno por vsync (~320 ms) mientras
+    `main` sondea `GetDvdreadingStatus`/`ADXF_GetPtStat`. Los pasos extra dentro de OSSleepThread no hacían
+    nada; tampoco pasadas extra en la entrada de `VIWaitForRetrace`/`OSSuspendThread` con interrupciones
+    activas (DI y handler DVD terminan al instante; ADXSTM/ADXF solo piden el siguiente sector en el vsync
+    siguiente). Se quitaron; queda a ritmo de consola (pantalla de logo estática). Si se retoma: estado de
+    `adxstmf_stat_exec`/`ADXF_ExecServer` entre pasadas. (d) tirones de 50-110 ms al cargar nivel.
     (e) Ubershader modo híbrido (Dolphin): draw con pipeline aún compilando se dibuja con el uber de su estado
     fijo en vez de saltarse (`docs/ubershader_plan.md`, `SH_PIPE_FORCE_UBER`, `SH_NO_UBER`). HECHO: selección
     de equipo en frío sin frames congelados ni pop, mismo fps, ubers en semilla y `--precompile`.

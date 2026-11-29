@@ -84,17 +84,24 @@ void PerfRel(const char* what, const char* name) {
 }
 
 double g_game_last = 0;
-bool g_stall_dumped = false;
+int g_stall_dumps = 0;
 
-// Game thread idle loop: true once per stall when no guest frame for 30 ms (dump who waits).
+// Game thread idle loop: true when no guest frame for 30 ms, then every 100 ms of the same stall
+// (5 dumps at most) so a long wait shows how it evolves. Logs the stall length as a header.
 bool PerfStallCheck() {
-    if (g_game_last == 0 || g_stall_dumped || Now() - g_game_last < 0.030)
+    if (g_game_last == 0 || g_stall_dumps >= 5)
         return false;
-    g_stall_dumped = true;
+    const double ms = (Now() - g_game_last) * 1000.0;
+    if (ms < 30.0 + 100.0 * g_stall_dumps)
+        return false;
+    ++g_stall_dumps;
+    Line("%8.2f parada %.0f ms sin frame del juego, todos los hilos dormidos:", Now(), ms);
     return true;
 }
 
 void PerfText(const char* text) { Line("%8.2f        %s", Now(), text); }
+
+double PerfSeconds() { return Now(); }
 
 // Game thread, once per guest frame (GXCopyDisp).
 void PerfGameFrame() {
@@ -107,17 +114,24 @@ void PerfGameFrame() {
         // retraces with no GXCopyDisp = the game waiting on VI itself (VIWaitForRetrace loops).
         const uint32_t retrace = Read32(0x80432D60u - 0x60E4u);
         static uint32_t last_retrace = 0;
+        static double last_idle = 0;
+        const double idle = GuestIdleSeconds();
+        uint32_t dvd_reads = 0;
+        double dvd_ms = 0;
+        DvdPerfTake(&dvd_reads, &dvd_ms);
         if (ms > kSpikeMs) {
             const uint32_t ms_ptr = Read32(0x8042C180u);
-            Line("%8.2f juego  %6.1f ms | retraces %u | %s modo %u action %u", t, ms, retrace - last_retrace, g_rel,
+            Line("%8.2f juego  %6.1f ms | retraces %u | ocioso %.1f ms | dvd %u lect %.1f ms | %s modo %u action %u", t,
+                 ms, retrace - last_retrace, (idle - last_idle) * 1000.0, dvd_reads, dvd_ms, g_rel,
                  ms_ptr ? Read32(ms_ptr + 0x38u) : 99u, Read32(0x8029C31Cu));
         }
         last_retrace = retrace;
+        last_idle = idle;
         Track(sec, "juego ", t, ms, 0);
     }
     last = t;
     g_game_last = t;
-    g_stall_dumped = false;
+    g_stall_dumps = 0;
 }
 
 void PerfMenuMs(double ms) { g_menu_ms += ms; }

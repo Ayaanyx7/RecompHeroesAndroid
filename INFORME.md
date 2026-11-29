@@ -189,12 +189,20 @@ Fecha: 2026-11-27 · Objetivo: G9SE8P (GameCube, USA)
      personajes; ahora 0, ~22900 draws uber, mismo fps, capturas idénticas. `SH_NO_UBER=1` lo desactiva;
      `SH_PIPE_FORCE_UBER=1` dibuja todo con el uber (validación; 60 fps en Seaside Hill, ~2x GPU).
      perf.log: "uber N draws" en cada ráfaga de pipelines.
-   - **Servidor de archivos CRI**: `adxm_fs_proc` hace un paso de E/S por vsync (pensado para un lector real);
-     aquí las lecturas son instantáneas, así que antes de que ese hilo duerma se ejecutan pasos extra de
-     `SVM_ExecSvrFs` (`SH_CRI_FS_STEPS=N`, por defecto 6; `SH_CRI_FS_PACED=1` o `SH_REAL_LOAD_PACING=1`
-     vuelven al ritmo de consola). No adelanta retraces.
+   - **Arranque (~460 ms en el logo, sin arreglar)**: medido con el perfilador de pilas y lecturas DVD con hora.
+     No es E/S (414 lecturas en 4 ms, aperturas de 0,1-0,3 ms) ni el render: el servidor de archivos de CRI
+     (`adxm_fs_proc` -> `SVM_ExecSvrFs` -> `ADXSTM_ExecServer`) lee la tabla de `SH_VOICE_E.afs` en 19 sectores
+     de 2 KB, uno por vsync (~320 ms), mientras `main` sondea `GetDvdreadingStatus`. La lectura y su interrupción
+     DI terminan al instante, pero pasadas extra del servidor en el mismo vsync (probado en la entrada de
+     `VIWaitForRetrace` y de `OSSuspendThread` con interrupciones activas, y dentro de `OSSleepThread`) no piden
+     el sector siguiente: la cadena ADXSTM/ADXF solo avanza en el vsync siguiente. Queda a ritmo de consola.
    - Herramientas: `SH_TEX_CHURN=1` (`tex_churn.txt`: cada textura decodificada/subida con dirección, hash y
-     coste) para ver texturas que se rehacen cada frame.
+     coste) para ver texturas que se rehacen cada frame. perf.log: en cada tirón del juego, tiempo ocioso del SO
+     guest ("ocioso", todos los hilos dormidos) y lecturas de disco del frame ("dvd N lect X ms"); aperturas o
+     lecturas >10 ms ("dvd abrir/leer"); si todos los hilos duermen, "parada N ms" con la pila de cada hilo
+     (cada 100 ms, máx. 5). `SH_DVD_LOG=1` aperturas, `=2` cada lectura con hora, `=3` además la pila guest.
+     Perfilador: `SH_PROFILE=@ini:dur` (reloj de perf.log), `SH_PROFILE_STACKS=1` -> `prof_stacks.txt`,
+     `python tools\prof_stacks.py prof_stacks.txt` lo simboliza.
 
 9. **Giro de los anillos (acelera, frena y cambia de sentido): comportamiento original, no es un fallo.**
    - El Exec de cada anillo (`stage01D` `fn_3_8FF0`, recompilado como `sub_908090E4`) hace en cada frame `angX += 0x40` y `spin += 7.0 · sin(angX)`. Solo el tipo 4 usa `spin += 1.0`.

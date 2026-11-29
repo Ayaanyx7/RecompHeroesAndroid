@@ -360,36 +360,15 @@ static void FastUndrawnFrame(PPCContext& ctx) {
     }
 }
 
-// CRI's file server thread is `while (act) { VIWaitForRetrace(); SVM_ExecSvrFs(); }`: one I/O step
-// (open, request, completion...) per vsync, paced for a real drive. Disc reads complete instantly
-// here, so each file still cost several frames of waiting (boot: ~28 retraces on a static screen).
-// Before that thread sleeps on the retrace, run a few more server steps; retraces are untouched.
-// SH_REAL_LOAD_PACING=1 or SH_CRI_FS_PACED=1 keeps one step per vsync.
-static void FastCriFileServer(PPCContext& ctx) {
-    static const bool off = std::getenv("SH_REAL_LOAD_PACING") != nullptr || std::getenv("SH_CRI_FS_PACED") != nullptr;
-    static const int steps = [] {
-        const char* v = std::getenv("SH_CRI_FS_STEPS");
-        return v ? std::atoi(v) : 6;
-    }();
-    constexpr uint32_t kRetraceQueue = 0x8042CC84u;
-    constexpr uint32_t kFsProcRet = 0x8021AF00u;  // adxm_fs_proc -> VIWaitForRetrace return address
-    constexpr uint32_t kExecSvrFs = 0x80221C1Cu;  // SVM_ExecSvrFs (svm_exec_server(4))
-    if (off || ctx.r[3] != kRetraceQueue)
-        return;
-    const uint32_t vi_frame = Read32(ctx.r[1]);
-    if (vi_frame < 0x80000000u || vi_frame >= 0x81800000u || Read32(vi_frame + 4u) != kFsProcRet)
-        return;
-    for (int i = 0; i < steps; ++i) {
-        PPCContext saved = ctx;
-        ctx.lr = 0;
-        sh::CallGuest(ctx, kExecSvrFs);
-        ctx = saved;
-    }
-}
+// CRI's file server (adxm_fs_proc: `while (act) { VIWaitForRetrace(); SVM_ExecSvrFs(); }`) streams the
+// boot's SH_VOICE_E.afs table one 2 KB sector per vsync (19 sectors, ~320 ms on the static logo screen)
+// while main polls GetDvdreadingStatus. The DVD read and its interrupt complete at once here, yet extra
+// SVM_ExecSvrFs / SVM_ExecSvrMwIdle passes in the same vsync (tried at VIWaitForRetrace / OSSuspendThread
+// entry with interrupts on, and inside OSSleepThread) issue no further read: the ADXSTM/ADXF chain only
+// moves on at the next vsync. Left at console pacing (2026-11-29, see PENDIENTES 35c).
 
 void hook_OSSleepThread(PPCContext& ctx, uint8_t*) {
     FastUndrawnFrame(ctx);
-    FastCriFileServer(ctx);
     static bool trace = std::getenv("SH_TRACE_PC") != nullptr;
     static std::set<uint64_t> seen;
     if (trace && seen.insert((uint64_t)ctx.lr << 32 | ctx.r[3]).second) {

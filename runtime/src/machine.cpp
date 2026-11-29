@@ -287,6 +287,8 @@ extern uint32_t g_present_count;
 struct AuroraStatsView { uint32_t queued, created, draws; };
 extern "C" const AuroraStatsView* aurora_get_stats();
 static uint64_t g_idle_tb = 0;
+static std::atomic<uint64_t> g_idle_total_tb{0};  // never reset: perf.log idle share of a long frame
+double sh::GuestIdleSeconds() { return (double)g_idle_total_tb.load(std::memory_order_relaxed) / (double)kTimebaseHz; }
 void ppc_interrupt_check(PPCContext& ctx, uint8_t*, uint32_t resume_pc) {
     g_ppc_irq_pending = 0;
     PollPeAsync();
@@ -389,7 +391,9 @@ void ppc_interrupt_check(PPCContext& ctx, uint8_t*, uint32_t resume_pc) {
             due.QuadPart = -(LONGLONG)(wait_tb * 10000000ull / kTimebaseHz);
             if (timer && SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE))
                 WaitForSingleObject(timer, 5);
-            g_idle_tb += TimebaseNow() - t;
+            const uint64_t slept = TimebaseNow() - t;
+            g_idle_tb += slept;
+            g_idle_total_tb.fetch_add(slept, std::memory_order_relaxed);
         }
         RaiseIrq();
     }

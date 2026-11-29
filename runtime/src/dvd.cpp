@@ -3,12 +3,14 @@
 #include "runtime.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <list>
 #include <map>
+#include <string>
 #include <vector>
 
 #include <windows.h>
@@ -56,10 +58,18 @@ FILE* Handle(const DiscFile* file) {
             return it->fp;
         }
     }
+    const double t0 = PerfSeconds();
     FILE* fp = _wfopen(file->path.c_str(), L"rb");
+    const double open_ms = (PerfSeconds() - t0) * 1000.0;
     static const bool s_log = std::getenv("SH_DVD_LOG") != nullptr;  // debug: disc files opened
     if (s_log)
-        Log("dvd open %s", file->path.string().c_str());
+        Log("dvd open %s %.1f ms", file->path.string().c_str(), open_ms);
+    if (open_ms > 10.0) {  // perf.log: slow opens (antivirus scan on open, cold disk)
+        char line[512];
+        std::snprintf(line, sizeof line, "dvd    abrir %.1f ms %s (%u KB)", open_ms, file->path.filename().string().c_str(),
+                      file->size / 1024u);
+        PerfText(line);
+    }
     if (!fp)
         return nullptr;
     g_open.push_front({file, fp});
@@ -73,6 +83,20 @@ FILE* Handle(const DiscFile* file) {
 }  // namespace
 
 std::filesystem::path g_game_dir;
+
+namespace {
+std::atomic<uint32_t> g_dvd_reads{0};
+std::atomic<uint32_t> g_dvd_reads_total{0};
+std::atomic<uint64_t> g_dvd_us{0};
+}  // namespace
+
+uint32_t DvdReadsTotal() { return g_dvd_reads_total.load(std::memory_order_relaxed); }
+
+// perf.log: disc reads (count, ms incl. opens' seeks) since the last call.
+void DvdPerfTake(uint32_t* reads, double* ms) {
+    *reads = g_dvd_reads.exchange(0, std::memory_order_relaxed);
+    *ms = (double)g_dvd_us.exchange(0, std::memory_order_relaxed) / 1000.0;
+}
 
 namespace {
 std::vector<uint8_t> g_fst;                      // disc FST, mod files patched in
@@ -276,9 +300,43 @@ bool DvdRead(uint64_t offset, void* out, uint32_t length) {
         }
         const uint32_t n = (uint32_t)std::min<uint64_t>(length, file->offset + file->size - offset);
         FILE* fp = Handle(file);
+        const double t0 = PerfSeconds();
         if (!fp || _fseeki64(fp, (int64_t)(offset - file->offset), SEEK_SET) != 0 ||
             std::fread(dst, 1, n, fp) != n)
             return false;
+        const double read_ms = (PerfSeconds() - t0) * 1000.0;
+        static const int s_log_reads = [] {
+            const char* v = std::getenv("SH_DVD_LOG");
+            return v && v[0] >= '2' ? v[0] - '0' : 0;
+        }();
+        if (s_log_reads) {
+            std::string chain;  // SH_DVD_LOG=3: guest call chain (LR, then saved return addresses)
+            if (s_log_reads >= 3) {
+                chain = std::string(" <- ") + SymbolName(g_ctx.lr);
+                uint32_t sp = g_ctx.r[1];
+                for (int k = 0; k < 18 && sp >= 0x80000000u && sp < 0x81800000u; k++) {
+                    const uint32_t next = Read32(sp);
+                    if (!next || next < 0x80000000u || next >= 0x81800000u)
+                        break;
+                    chain += " <- ";
+                    chain += SymbolName(Read32(next + 4));
+                    sp = next;
+                }
+            }
+            if (s_log_reads >= 3)
+                chain += " [hilo " + std::to_string(Read32(0x800000E4u)) + "]";
+            Log("dvd read %.4f %s +%llX %u%s", t0, file->path.filename().string().c_str(),
+                (unsigned long long)(offset - file->offset), n, chain.c_str());
+        }
+        g_dvd_reads.fetch_add(1, std::memory_order_relaxed);
+        g_dvd_reads_total.fetch_add(1, std::memory_order_relaxed);
+        g_dvd_us.fetch_add((uint64_t)(read_ms * 1000.0), std::memory_order_relaxed);
+        if (const double ms = read_ms; ms > 10.0) {
+            char line[512];
+            std::snprintf(line, sizeof line, "dvd    leer %.1f ms %s (%u KB)", ms, file->path.filename().string().c_str(),
+                          n / 1024u);
+            PerfText(line);
+        }
         dst += n;
         offset += n;
         length -= n;
