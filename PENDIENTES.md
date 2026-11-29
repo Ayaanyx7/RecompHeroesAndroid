@@ -173,8 +173,8 @@
     tildes e íes; por abajo jotas y exclamaciones. Con fuente HD la sombra del texto no es HD (chirría).
     Arreglo: letras encajadas en las filas que muestra el juego (2..23,5) y sombra con la hoja HD (la pasada
     de sombra pedía mipmaps y el gancho HD la rechazaba). Verificado en pistas en español.
-40. **Selección de equipo: Rouge sin pestañas ni alas 1 frame** (fallo usuario 2026-11-29). Al cambiar a Team Dark,
-    durante 1 frame Rouge sale sin pestañas ni alas (partes con transparencia).
-    Repro (SonicHeroes.exe, partida en ranura 1): SH_AUTOINPUT="13:S;15:S;19:A;21:A;27:A;33:A;36:D;37:A;41:>"
-    (Modo 1J > Desafío > selección; ">" cambia de equipo). Frames con pipelines compilando ya se retienen
-    (aurora.cpp, take_skipped_draws): buscar otra causa (textura/TLUT de las alas aún sin cargar ese frame).
+40. **Selección de equipo: Rouge sin pestañas ni alas** — HECHO (fallo usuario 2026-11-29). Al cambiar a Team
+    Dark, los 2 primeros frames Rouge salía sin párpados, pestañas ni alas (hueco transparente en los ojos).
+    Era el juego: adv_player (advertiseD) no dibuja esas partes hasta su 3.ª actualización (antes salen mal
+    puestas). Arreglo: la primera actualización se ejecuta tres veces (`[wrap] fn_1_5E8C`, hle.cpp). Verificado
+    con ráfaga por frame: Sonic -> Dark -> Rose -> Chaotix y vuelta, primer frame completo.

@@ -260,6 +260,14 @@ Fecha: 2026-11-27 · Objetivo: G9SE8P (GameCube, USA)
    otra pasada (blend dst x (1 - src)) con la misma hoja pero filtro con mipmaps: la caché pedía 9 niveles
    y el gancho HD exigía 1, así que la sombra salía de la hoja original. Ahora el gancho acepta cualquier
    número de niveles y sube la HD con uno.
+15. **Selección de equipo: Rouge sin párpados ni alas 2 frames (2026-11-29).** Lógica del juego, no del
+   render: el Disp de cada personaje del menú (`advertiseD` adv_player, `fn_1_5CBC`) solo dibuja los clumps
+   extra (párpados y pestañas en +0xEC, alas en +0xC4/+0xD8) cuando el contador +0x194 (0 al crearse, +1 por
+   Exec) pasa de 2, porque en las primeras actualizaciones salen mal puestos (alas de Rouge abiertas, lejos
+   de la espalda). Así, al elegir equipo, los 2 primeros frames faltaban (hueco transparente en los ojos).
+   Arreglo: `[wrap]` del Exec (`fn_1_5E8C`): la primera vez se ejecuta tres veces y el primer frame dibujado
+   ya es el estable, con todas las partes. Medido: 1616 dibujos en esos frames frente a 1719 después; las 10
+   listas que faltaban las llama ese Disp.
 9. **Giro de los anillos (acelera, frena y cambia de sentido): comportamiento original, no es un fallo.**
    - El Exec de cada anillo (`stage01D` `fn_3_8FF0`, recompilado como `sub_908090E4`) hace en cada frame `angX += 0x40` y `spin += 7.0 · sin(angX)`. Solo el tipo 4 usa `spin += 1.0`.
    - La velocidad oscila entre +7° y −7° por frame, con un periodo de 65536/64 = 1024 frames (~17 s).
