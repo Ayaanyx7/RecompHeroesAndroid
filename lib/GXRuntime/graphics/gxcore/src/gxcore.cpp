@@ -137,6 +137,7 @@ std::uint64_t g_total_draws = 0;
 std::uint64_t g_total_vertices = 0;
 bool g_texgen_normal_source = true;
 int g_subtitle_bg = 0;
+float g_subtitle_scale = 1.f;
 bool g_texture_smooth = true;
 bool g_movie_pillarbox = true;
 unsigned g_texture_anisotropy = 8;
@@ -995,8 +996,8 @@ DrawPlan GxCoreState::build_draw_plan(const ar::ConsumedDraw& draw,
     // passes, a shadow (blend dst * (1 - src colour), src colour = letter; drawn offset) and the
     // letters (src * src alpha + dst * (1 - src colour)). Both are tagged: the sink holds them back
     // and draws a band under them first (GxCoreSink::flush_held_sub).
-    if (g_subtitle_bg > 0 && draw.texture.width == 256u && draw.texture.height == 256u &&
-        draw.texture.format == 9u) {
+    if ((g_subtitle_bg > 0 || g_subtitle_scale < 0.999f) && draw.texture.width == 256u &&
+        draw.texture.height == 256u && draw.texture.format == 9u) {
       const std::uint32_t cm = bp_valid_[0x41] ? bp_regs_[0x41] : 0u;
       if (bits(cm, 1, 0) != 0u && bits(cm, 1, 11) == 0u && bits(cm, 3, 5) == 3u)
         plan.sub_pass = bits(cm, 3, 8) == 0u ? 1u : 2u;
@@ -2768,14 +2769,65 @@ bool build_sub_band(const std::vector<DrawPlan>& held, DrawPlan& band) {
   pipe.color_update = 1u;
   return true;
 }
+// Subtitle size (option < 100%): every pass of the run is scaled in NDC about the screen's centre
+// column and the top of the frame's first subtitle line (the game places that line at a fixed
+// height: lines below it, and their spacing, shrink towards it). Each glyph has its own
+// projection: ndc' = a + s (ndc - a) is folded into its x / y rows (clip x' = s x + (1 - s) a w).
+void scale_sub_run(std::vector<DrawPlan>& held) {
+  static std::uint32_t s_frame = ~0u;
+  static bool s_have = false;
+  static float s_top = 0.f;
+  if (s_frame != g_hud_frame)
+    s_frame = g_hud_frame, s_have = false;
+  for (const std::uint8_t pass : {std::uint8_t{2u}, std::uint8_t{1u}}) {
+    for (const DrawPlan& p : held) {
+      if (s_have)
+        break;
+      if (p.sub_pass != pass || p.vertices.size() < kVertexFloats)
+        continue;
+      const bool idx = p.pipeline.shader.has_pos_mtx_idx != 0u;
+      const float(*pr)[4] = p.constants.projection;
+      float top = -1e30f;
+      for (std::size_t i = 0; i + kVertexFloats <= p.vertices.size(); i += kVertexFloats) {
+        const float* q = &p.vertices[i];
+        std::uint32_t row = 0;
+        std::memcpy(&row, q + 3, sizeof row);
+        if (idx && row > 61u)
+          continue;
+        const float(*m)[4] = idx ? &p.constants.transformmatrices[row] : p.constants.posnormalmatrix;
+        float e[4] = {0.f, 0.f, 0.f, 1.f};
+        for (int r = 0; r < 3; ++r)
+          e[r] = m[r][0] * q[0] + m[r][1] * q[1] + m[r][2] * q[2] + m[r][3];
+        const float cy = pr[1][0] * e[0] + pr[1][1] * e[1] + pr[1][2] * e[2] + pr[1][3];
+        const float cw = pr[3][0] * e[0] + pr[3][1] * e[1] + pr[3][2] * e[2] + pr[3][3];
+        if (std::fabs(cw) > 1e-6f)
+          top = std::max(top, cy / cw);
+      }
+      if (top > -1e29f)
+        s_top = top, s_have = true;
+    }
+  }
+  if (!s_have)
+    return;
+  const float s = std::clamp(g_subtitle_scale, 0.25f, 1.f), ax = 0.f, ay = s_top;
+  for (DrawPlan& p : held) {
+    float(*pr)[4] = p.constants.projection;
+    for (int c = 0; c < 4; ++c) {
+      pr[0][c] = s * pr[0][c] + (1.f - s) * ax * pr[3][c];
+      pr[1][c] = s * pr[1][c] + (1.f - s) * ay * pr[3][c];
+    }
+  }
+}
 }  // namespace
 
 void GxCoreSink::flush_held_sub() {
   if (held_sub_.empty())
     return;
   if (plan_observer_ != nullptr) {
+    if (g_subtitle_scale < 0.999f)
+      scale_sub_run(held_sub_);
     DrawPlan band;
-    if (build_sub_band(held_sub_, band))
+    if (g_subtitle_bg > 0 && build_sub_band(held_sub_, band))
       plan_observer_(band, plan_observer_user_);
     for (const DrawPlan& p : held_sub_)
       plan_observer_(p, plan_observer_user_);

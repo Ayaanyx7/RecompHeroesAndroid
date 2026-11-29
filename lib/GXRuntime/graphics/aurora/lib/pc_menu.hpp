@@ -34,6 +34,7 @@ extern "C" struct AuroraRecompMenu {
   int* renderer;          // AuroraBackend (0 auto, 2 D3D12, 1 D3D11, 4 Vulkan); applies on restart
   bool* nitpick_team_select;  // Nitpicks (original-game quirks, off = original): team select parts
   int* subtitle_bg;           // band behind the subtitles: 0 none, 1 translucent, 2 black
+  int* subtitle_size;         // subtitle size, percent (50..100)
 };
 
 struct ImFont;

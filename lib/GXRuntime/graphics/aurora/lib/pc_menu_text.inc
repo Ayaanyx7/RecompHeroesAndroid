@@ -44,6 +44,8 @@
 {"Fondo de subtítulos", "Subtitle background", "Untertitel-Hintergrund", "Fond des sous-titres", "Sfondo dei sottotitoli"},
 {"Pone una franja oscura detrás de los subtítulos de los niveles para leerlos mejor sobre fondos claros. No: como el juego original.", "Puts a dark band behind the in-level subtitles so they are easier to read over bright backgrounds. Off: like the original game.", "Legt einen dunklen Streifen hinter die Untertitel in den Levels, damit sie vor hellem Hintergrund besser lesbar sind. Aus: wie im Originalspiel.", "Ajoute une bande sombre derrière les sous-titres des niveaux pour mieux les lire sur les fonds clairs. Non : comme le jeu d'origine.", "Aggiunge una fascia scura dietro i sottotitoli dei livelli per leggerli meglio sugli sfondi chiari. No: come il gioco originale."},
 {"Translúcido", "Translucent", "Durchscheinend", "Translucide", "Traslucido"},
+{"Tamaño de subtítulos", "Subtitle size", "Untertitelgröße", "Taille des sous-titres", "Dimensione dei sottotitoli"},
+{"Hace más pequeños los subtítulos de los niveles. 100 %: tamaño original.", "Makes the in-level subtitles smaller. 100 %: original size.", "Macht die Untertitel in den Levels kleiner. 100 %: Originalgröße.", "Rend les sous-titres des niveaux plus petits. 100 % : taille d'origine.", "Rende più piccoli i sottotitoli dei livelli. 100 %: dimensione originale."},
 {"Negro", "Black", "Schwarz", "Noir", "Nero"},
 {"Nitpicks", "Nitpicks", "Nitpicks", "Nitpicks", "Nitpicks"},
 {"Personajes completos al elegir equipo", "Complete characters in team select", "Vollständige Figuren in der Teamauswahl", "Personnages complets à la sélection d'équipe", "Personaggi completi nella selezione squadra"},

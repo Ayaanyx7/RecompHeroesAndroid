@@ -234,3 +234,7 @@
     80-195 ms (suavizado 4x del atlas entero, 2048x2048). Ahora las referencias y las hojas de subtítulos se
     preparan en un hilo aparte al arrancar, y solo se suavizan las celdas que no son letras: 53 ms el primero,
     ~30 ms los siguientes (hd_font.cpp).
+52. **Tamaño de subtítulos ajustable** — HECHO (petición usuario 2026-11-29). Opción "Tamaño de subtítulos"
+    (Interfaz / HUD, deslizador 50-100 %, por defecto 100; ini `subtitle_size`). Los dos pases de cada letra
+    (y la banda de fondo) se escalan en NDC respecto al centro de la pantalla y el tope de la primera línea
+    (gxcore.cpp `scale_sub_run`). Verificado al 70 % con fondo Negro en Seaside Hill.

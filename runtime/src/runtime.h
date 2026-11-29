@@ -118,6 +118,7 @@ struct Settings {
     bool clear_cache_on_exit = false;  // delete the shader caches on exit (and at start): fresh runs
     bool hd_font = false;      // game texts redrawn in HD with Nunito (SonicHeroes.pak)
     int subtitle_bg = 0;       // band behind the subtitles: 0 none (the game), 1 translucent, 2 black
+    int subtitle_size = 100;   // subtitle size, percent (50..100, 100 = the game)
     bool model_shine = true;   // environment-map shine on the playable characters
     // Nitpicks: quirks of the original game, smoothed only on request (default off = original).
     bool nitpick_team_select = false;  // team select characters complete from their first frame

@@ -33,6 +33,8 @@ extern bool g_texgen_normal_source;
 // Subtitle background: 0 none (the game), 1 translucent, 2 black. The font sheet's shadow pass
 // darkens its whole glyph boxes, a band behind the text.
 extern int g_subtitle_bg;
+// Subtitle size (0.25..1, 1 = the game): the subtitle passes are scaled in NDC (gxcore.cpp).
+extern float g_subtitle_scale;
 extern bool g_hud_widescreen;
 // A stage is loaded (its loading screen included), whatever the HUD setting.
 extern bool g_stage_active;

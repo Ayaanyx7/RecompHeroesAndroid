@@ -300,6 +300,9 @@ Fecha: 2026-11-27 · Objetivo: G9SE8P (GameCube, USA)
      descendente), margen 0,4 de la mayúscula, líneas unidas; una línea en otra tanda del mismo frame
      empieza donde acaba la anterior (sin solape en Translúcido). Banda: negro con alfa konst (1 o 5/8),
      matriz y proyección identidad. `SH_TEV_DUMP=sub` vuelca los dibujos 256x256; `SH_SUB_LOG=1` las tandas.
+   - Opción "Tamaño de subtítulos" (50-100 %, ini `subtitle_size`): en cada pase retenido se pliega
+     ndc' = a + s (ndc - a) en las filas x / y de su proyección (clip x' = s x + (1 - s) a w), con a = centro
+     de la pantalla en x y tope de la primera línea del frame en y. La banda se calcula después (escalada).
    - Tirón de la fuente HD: las letras de referencia (1592 con GDI+) y las hojas de subtítulos se preparan en un
      hilo aparte al arrancar (`HdFontPreload`). El atlas de texto ya no se suaviza entero a 2048x2048: el hook
      rellena todo el 4x, letras de Nunito y solo las celdas que no son letras suavizadas (con 2 texeles de

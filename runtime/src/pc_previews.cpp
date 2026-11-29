@@ -105,6 +105,8 @@ void ApplySetAt(const std::string& changes) {
             g.nitpick_team_select = i != 0;
         else if (k == "subbg")
             g.subtitle_bg = i;
+        else if (k == "subsize")
+            g.subtitle_size = i;
     }
     Log("SH_SETAT: %s", changes.c_str());
     SettingsApplyRenderer();

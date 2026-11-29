@@ -220,6 +220,12 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
                        "fondos claros. No: como el juego original."),
                        Kind::Choice, g, s, {T("No"), T("Translúcido"), T("Negro")}, 0, 0, 1});
   }
+  if (m.subtitle_size != nullptr) {
+    auto [g, s] = integer(m.subtitle_size);
+    ui.opts.push_back({T("Tamaño de subtítulos"),
+                       T("Hace más pequeños los subtítulos de los niveles. 100 %: tamaño original."),
+                       Kind::Slider, g, s, {}, 50, 100, 5});
+  }
   if (m.hud_filter != nullptr) {
     auto [g, s] = integer(m.hud_filter);
     ui.opts.push_back({T("Filtro de HUD y menús"),
