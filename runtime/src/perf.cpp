@@ -14,6 +14,8 @@ struct AuroraStatsPerf { uint32_t queued, created, draws, merged, vert, uni, idx
 extern "C" const AuroraStatsPerf* aurora_get_stats();
 extern "C" void sh_texture_perf_take(unsigned* count, double ms[3]);
 extern "C" void dol_aurora_perf_take(double ms[2]);
+extern "C" void sh_pipeline_perf_take(unsigned* count, double* totalMs, double* maxMs);
+extern "C" unsigned sh_uber_draws_take();  // draws drawn with the ubershader (hybrid mode)
 
 namespace sh {
 namespace {
@@ -120,6 +122,11 @@ void PerfGameFrame() {
 
 void PerfMenuMs(double ms) { g_menu_ms += ms; }
 
+uint32_t PipelinesQueued() {
+    const AuroraStatsPerf* st = aurora_get_stats();
+    return st ? st->queued : 0;
+}
+
 // Render thread, once per presented frame.
 void PerfPresent() {
     static double last = 0;
@@ -135,6 +142,44 @@ void PerfPresent() {
     dol_aurora_perf_take(rms);
     const double menu = g_menu_ms;
     g_menu_ms = 0;
+    // Burst wall time: from the queue leaving 0 until it drains (frame resolution).
+    static double q_start = 0;
+    static uint32_t q_peak = 0;
+    const uint32_t queued = st ? st->queued : 0;
+    if (queued != 0) {
+        if (q_start == 0)
+            q_start = t;
+        if (queued > q_peak)
+            q_peak = queued;
+    } else if (q_start != 0) {
+        Line("%8.2f pipes  cola vaciada: pico %u, %.0f ms | %s", t, q_peak, (t - q_start) * 1000.0, g_rel);
+        q_start = 0;
+        q_peak = 0;
+    }
+    // Pipeline compiles finished (queue -> ready), flushed every 0.5 s while any land.
+    static unsigned pn = 0, uber_draws = 0;
+    static double ptotal = 0, pmax = 0, pstart = 0;
+    uber_draws += sh_uber_draws_take();
+    {
+        unsigned n = 0;
+        double total = 0, mx = 0;
+        sh_pipeline_perf_take(&n, &total, &mx);
+        if (n != 0) {
+            if (pn == 0)
+                pstart = t;
+            pn += n;
+            ptotal += total;
+            if (mx > pmax)
+                pmax = mx;
+        }
+        if (pn != 0 && t - pstart >= 0.5) {
+            Line("%8.2f pipes  %u listos en %.0f ms | media %.1f ms, peor %.1f ms | cola %u | uber %u draws | %s", t,
+                 pn, (t - pstart) * 1000.0, ptotal / pn, pmax, st ? st->queued : 0, uber_draws, g_rel);
+            pn = 0;
+            uber_draws = 0;
+            ptotal = pmax = 0;
+        }
+    }
     if (last != 0) {
         const double ms = (t - last) * 1000.0;
         if (ms > kSpikeMs)

@@ -11,6 +11,8 @@
 
 #include <webgpu/webgpu_cpp.h>
 
+#include <functional>
+
 namespace aurora::gfx::gxcore {
 
 struct DrawData {
@@ -22,6 +24,12 @@ struct DrawData {
   uint32_t indexCount;
   BindGroupRef textureBindGroup; // 0 when untextured
   bool tev = false; // TEV path: PS uniform at group 2, texture at group 3
+  // Hybrid mode: set when the specific pipeline wasn't ready at submit. render() draws with the
+  // ubershader (UberPixelConstants at group 2, all 8 texmaps at group 3) if it still isn't.
+  bool forceUber = false;   // SH_PIPE_FORCE_UBER: always the ubershader
+  PipelineRef uberPipeline = 0;
+  Range uberUniformRange{};
+  BindGroupRef uberTextureBindGroup = 0;
 };
 
 // Bump when generate_wgsl output or the DrawData/vertex layout changes: the
@@ -41,7 +49,15 @@ struct PipelineConfig {
 };
 static_assert(std::has_unique_object_representations_v<PipelineConfig>);
 
+// Ubershader pipelines share PipelineConfig: version = this, key.shader zeroed, fixed state and
+// msaaSamples kept. Never persisted. Bump with generate_uber_wgsl / its layout.
+constexpr uint32_t GXCoreUberConfigVersion = 0x55420001u;
+
+// Hybrid mode: queue the ubershader pipeline for config's fixed state ahead of every compile.
+void prepare_uber_pipeline(const PipelineConfig& config);
+
 wgpu::RenderPipeline create_pipeline(const PipelineConfig& config);
+void create_pipeline_async(const PipelineConfig& config, std::function<void(wgpu::RenderPipeline)> done);
 void render(const DrawData& data, const wgpu::RenderPassEncoder& pass);
 
 // Perform one EFB copy-to-texture (63/S16): resolve the current EFB region into

@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstdlib>
 #include <deque>
@@ -22,6 +23,7 @@
 #include <mutex>
 #include <optional>
 #include <thread>
+#include <type_traits>
 
 #include <SDL3/SDL_iostream.h>
 #include <absl/container/flat_hash_map.h>
@@ -45,6 +47,7 @@ struct PendingPipeline {
   PipelineRef hash;
   uint32_t firstFrameUsed = UINT32_MAX;
   NewPipelineCallback create;
+  NewPipelineAsyncCallback createAsync;  // optional: parallel compile on Dawn's worker pool
 };
 
 struct PipelineCacheWrite {
@@ -77,6 +80,12 @@ static absl::flat_hash_map<PipelineRef, CachedPipeline> g_pipelines;
 static std::deque<PendingPipeline> g_pipelineQueue;
 static std::deque<PendingPipeline> g_backgroundPipelineQueue;
 static absl::flat_hash_set<PipelineRef> g_pendingPipelines;
+// Async (parallel) compiles started by the pipeline thread and not finished yet (g_pipelineMutex).
+static size_t g_asyncInFlight = 0;
+// Pipeline compile timing for the perf log (sh_pipeline_perf_take): count, total and worst us.
+static std::atomic<uint32_t> g_pipePerfCount{0};
+static std::atomic<uint64_t> g_pipePerfTotalUs{0};
+static std::atomic<uint64_t> g_pipePerfMaxUs{0};
 static std::atomic_bool g_gpuCachePrunePending = false;
 
 static sqlite3* g_pipelineCacheDb = nullptr;
@@ -434,7 +443,8 @@ static PipelineRef g_lastPipelineRef = std::numeric_limits<PipelineRef>::max();
 template <typename PipelineConfig>
 static PipelineRef find_pipeline_impl(ShaderType type, const PipelineConfig& config, NewPipelineCallback&& cb,
                                       PipelinePriority priority = PipelinePriority::Normal,
-                                      std::optional<uint32_t> firstFrameUsedOverride = std::nullopt) {
+                                      std::optional<uint32_t> firstFrameUsedOverride = std::nullopt,
+                                      NewPipelineAsyncCallback&& acb = {}) {
   ZoneScoped;
 
   // GXRuntime recomp patch (0006): draws are silently skipped while their
@@ -519,6 +529,7 @@ static PipelineRef find_pipeline_impl(ShaderType type, const PipelineConfig& con
           .hash = hash,
           .firstFrameUsed = firstFrameUsed,
           .create = std::move(cb),
+          .createAsync = std::move(acb),
       };
       switch (priority) {
       case PipelinePriority::Background:
@@ -988,22 +999,85 @@ static void pipeline_cache_writer() {
   }
 }
 
+// Max parallel (async) compiles in flight: SH_PIPE_PARALLEL=N overrides, 0 = old one-at-a-time
+// synchronous path. Measured (team select, 28 cold pipelines): 1 = 595 ms, 2 = 547, 4 = 296,
+// 12 = 311 — Dawn/driver serialize past ~4, so more only steals CPU from the game threads.
+static size_t max_async_pipelines() {
+  static const size_t n = [] {
+    if (const char* v = std::getenv("SH_PIPE_PARALLEL")) {
+      return static_cast<size_t>(std::strtoul(v, nullptr, 10));
+    }
+    const unsigned hw = std::thread::hardware_concurrency();
+    return static_cast<size_t>(std::clamp(hw > 4 ? hw - 2 : 2u, 2u, 4u));
+  }();
+  return n;
+}
+
+static void record_pipeline_time(std::chrono::steady_clock::time_point start) {
+  const auto us = static_cast<uint64_t>(
+      std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count());
+  g_pipePerfCount.fetch_add(1, std::memory_order_relaxed);
+  g_pipePerfTotalUs.fetch_add(us, std::memory_order_relaxed);
+  uint64_t prev = g_pipePerfMaxUs.load(std::memory_order_relaxed);
+  while (us > prev && !g_pipePerfMaxUs.compare_exchange_weak(prev, us, std::memory_order_relaxed)) {
+  }
+}
+
+static void finish_pending_pipeline(PipelineRef hash, uint32_t firstFrameUsed, wgpu::RenderPipeline result,
+                                    bool async) {
+  {
+    std::lock_guard lock{g_pipelineMutex};
+    g_pipelines.try_emplace(hash, CachedPipeline{
+                                      .pipeline = std::move(result),
+                                      .firstFrameUsed = firstFrameUsed,
+                                  });
+    g_pendingPipelines.erase(hash);
+    if (async) {
+      --g_asyncInFlight;
+    }
+  }
+  if (!g_hasPipelineThread) {
+    ++g_pipelinesPerFrame;
+  }
+  notify_pipeline_ready(true);
+  if (async) {
+    g_pipelineQueueCv.notify_all();
+  }
+}
+
+template <typename PipelineConfig>
+static NewPipelineAsyncCallback make_async_create(const PipelineConfig&) {
+  return {};
+}
+#ifdef AURORA_ENABLE_GXCORE
+static NewPipelineAsyncCallback make_async_create(const gxcore::PipelineConfig& config) {
+  return [config](std::function<void(wgpu::RenderPipeline)> done) {
+    gxcore::create_pipeline_async(config, std::move(done));
+  };
+}
+#endif
+
 static void pipeline_worker() {
 #ifdef TRACY_ENABLE
   tracy::SetThreadName("Pipeline compilation thread");
 #endif
 
-  bool hasMore = false;
+  const size_t maxAsync = g_hasPipelineThread ? max_async_pipelines() : 0;
+  const size_t limit = std::max<size_t>(maxAsync, 1);
+  const size_t bgLimit = std::max<size_t>(maxAsync / 2, 1);
   while (g_hasPipelineThread || g_pipelinesPerFrame < BuildPipelinesPerFrame) {
     PendingPipeline pending;
+    bool async = false;
     {
       std::unique_lock lock{g_pipelineMutex};
       if (g_hasPipelineThread) {
-        if (!hasMore) {
-          g_pipelineQueueCv.wait(lock, [] {
-            return !g_pipelineQueue.empty() || !g_backgroundPipelineQueue.empty() || g_pipelineThreadEnd;
-          });
-        }
+        // Wait for work and a free parallel slot (finished async compiles notify this cv).
+        // Background (seed list / persisted cache) compiles use half the slots so they don't starve
+        // the game and render threads during boot; draws the game is waiting for get all of them.
+        g_pipelineQueueCv.wait(lock, [=] {
+          return g_pipelineThreadEnd || (!g_pipelineQueue.empty() && g_asyncInFlight < limit) ||
+                 (!g_backgroundPipelineQueue.empty() && g_asyncInFlight < bgLimit);
+        });
       } else if (g_pipelineQueue.empty() && g_backgroundPipelineQueue.empty()) {
         return;
       }
@@ -1013,21 +1087,28 @@ static void pipeline_worker() {
       auto& source = !g_pipelineQueue.empty() ? g_pipelineQueue : g_backgroundPipelineQueue;
       pending = std::move(source.front());
       source.pop_front();
+      async = maxAsync > 0 && pending.createAsync;
+      if (async) {
+        ++g_asyncInFlight;
+      }
     }
-    auto result = pending.create();
-    {
-      std::lock_guard lock{g_pipelineMutex};
-      g_pipelines.try_emplace(pending.hash, CachedPipeline{
-                                                .pipeline = std::move(result),
-                                                .firstFrameUsed = pending.firstFrameUsed,
-                                            });
-      g_pendingPipelines.erase(pending.hash);
-      hasMore = !g_pipelineQueue.empty() || !g_backgroundPipelineQueue.empty();
+    const auto start = std::chrono::steady_clock::now();
+    if (async) {
+      // Completion may run right here (cache hit / error) or later on a Dawn worker thread.
+      pending.createAsync([hash = pending.hash, frame = pending.firstFrameUsed, start](wgpu::RenderPipeline p) {
+        record_pipeline_time(start);
+        finish_pending_pipeline(hash, frame, std::move(p), true);
+      });
+    } else {
+      auto result = pending.create();
+      record_pipeline_time(start);
+      finish_pending_pipeline(pending.hash, pending.firstFrameUsed, std::move(result), false);
     }
-    if (!g_hasPipelineThread) {
-      ++g_pipelinesPerFrame;
-    }
-    notify_pipeline_ready(true);
+  }
+  if (g_hasPipelineThread) {
+    // Shutdown: let in-flight async compiles land before the cache is torn down.
+    std::unique_lock lock{g_pipelineMutex};
+    g_pipelineQueueCv.wait_for(lock, std::chrono::seconds(2), [] { return g_asyncInFlight == 0; });
   }
 }
 
@@ -1065,8 +1146,26 @@ static size_t load_pipeline_cache_entries(ShaderType type, uint32_t configVersio
       continue;
     }
 
-    find_pipeline_impl(type, config, [=] { return create(config); }, PipelinePriority::Background, firstFrameUsed);
+    find_pipeline_impl(type, config, [=] { return create(config); }, PipelinePriority::Background, firstFrameUsed,
+                       make_async_create(config));
     ++acceptedRows;
+#ifdef AURORA_ENABLE_GXCORE
+    // The bundled seed list is recorded without MSAA; with MSAA on, main-pass draws use the
+    // multisampled variant (offscreen passes keep 1), so precompile that one as well.
+    if constexpr (std::is_same_v<PipelineConfig, gxcore::PipelineConfig>) {
+      // Hybrid mode: the ubershader of each fixed state compiles first, so draws whose specific
+      // pipeline is still queued draw with it instead of being skipped.
+      gxcore::prepare_uber_pipeline(config);
+      const uint32_t msaa = webgpu::g_graphicsConfig.msaaSamples;
+      if (config.msaaSamples == 1 && msaa > 1) {
+        PipelineConfig variant = config;
+        variant.msaaSamples = msaa;
+        find_pipeline_impl(type, variant, [=] { return create(variant); }, PipelinePriority::Background,
+                           firstFrameUsed, make_async_create(variant));
+        gxcore::prepare_uber_pipeline(variant);
+      }
+    }
+#endif
   }
 
   if (ret != SQLITE_DONE) {
@@ -1152,6 +1251,12 @@ PipelineRef find_pipeline(ShaderType type, const gxcore::PipelineConfig& config,
 }
 
 template <>
+PipelineRef find_pipeline_async(ShaderType type, const gxcore::PipelineConfig& config, NewPipelineCallback&& cb,
+                                NewPipelineAsyncCallback&& acb) {
+  return find_pipeline_impl(type, config, std::move(cb), PipelinePriority::Normal, std::nullopt, std::move(acb));
+}
+
+template <>
 bool find_ready_pipeline(ShaderType type, const gxcore::PipelineConfig& config, PipelineRef& out) {
   const PipelineRef hash = xxh3_hash(config, static_cast<HashType>(type));
   out = hash;
@@ -1165,7 +1270,45 @@ bool find_ready_pipeline(ShaderType type, const gxcore::PipelineConfig& config, 
   g_lastPipelineRef = hash;
   return true;
 }
+
+template <>
+PipelineRef request_pipeline_first(ShaderType type, const gxcore::PipelineConfig& config, NewPipelineCallback&& cb,
+                                   NewPipelineAsyncCallback&& acb) {
+  const PipelineRef hash = xxh3_hash(config, static_cast<HashType>(type));
+  bool created = false;
+  bool notifyWorker = false;
+  {
+    std::scoped_lock guard{g_pipelineMutex};
+    if (g_pipelines.contains(hash) || g_pendingPipelines.contains(hash))
+      return hash;
+    if (!g_hasPipelineThread) {
+      g_pipelines.try_emplace(hash, CachedPipeline{.pipeline = cb(), .firstFrameUsed = 0});
+      created = true;
+    } else {
+      g_pipelineQueue.emplace_front(PendingPipeline{
+          .hash = hash,
+          .firstFrameUsed = 0,
+          .create = std::move(cb),
+          .createAsync = std::move(acb),
+      });
+      g_pendingPipelines.insert(hash);
+      ++queuedPipelines;
+      notifyWorker = true;
+    }
+  }
+  if (created)
+    notify_pipeline_ready(false);
+  if (notifyWorker)
+    g_pipelineQueueCv.notify_one();
+  return hash;
+}
 #endif
+
+bool pipeline_ready(PipelineRef ref) {
+  std::lock_guard guard{g_pipelineMutex};
+  const auto it = g_pipelines.find(ref);
+  return it != g_pipelines.end() && it->second.pipeline != nullptr;
+}
 
 void initialize_pipeline_cache() {
   g_pipelineCacheBroken = false;
@@ -1177,6 +1320,7 @@ void initialize_pipeline_cache() {
     g_hasPipelineThread = false;
   } else {
     g_hasPipelineThread = true;
+    Log.info("pipeline compiles: up to {} in parallel", max_async_pipelines());
     g_pipelineThread = std::thread(pipeline_worker);
   }
 
@@ -1236,3 +1380,15 @@ bool get_pipeline(PipelineRef ref, wgpu::RenderPipeline& pipeline) {
 }
 
 } // namespace aurora::gfx
+
+// Perf log (runtime/src/perf.cpp): pipelines finished since the last call, total and worst ms
+// from leaving the queue to ready (async compiles overlap, so total can exceed wall time).
+extern "C" void sh_pipeline_perf_take(unsigned* count, double* totalMs, double* maxMs) {
+  *count = aurora::gfx::g_pipePerfCount.exchange(0, std::memory_order_relaxed);
+  *totalMs = static_cast<double>(aurora::gfx::g_pipePerfTotalUs.exchange(0, std::memory_order_relaxed)) / 1000.0;
+  *maxMs = static_cast<double>(aurora::gfx::g_pipePerfMaxUs.exchange(0, std::memory_order_relaxed)) / 1000.0;
+}
+
+// --precompile (runtime/src/main.cpp): no frames run, so Dawn's async-pipeline callbacks are
+// delivered by polling here (the game's render thread does this every frame).
+extern "C" void sh_gpu_process_events() { aurora::webgpu::g_instance.ProcessEvents(); }

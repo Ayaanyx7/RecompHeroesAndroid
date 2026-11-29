@@ -917,6 +917,12 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
         requiredFeatures.push_back(feature);
       }
 #endif
+      // Device-wide lock in Dawn: the pipeline thread creates shader modules / pipelines and
+      // Dawn's worker pool finishes parallel async compiles while the render thread records.
+      // SH_NO_DEVICE_SYNC=1 drops it (comparison only).
+      if (feature == wgpu::FeatureName::ImplicitDeviceSynchronization && std::getenv("SH_NO_DEVICE_SYNC") == nullptr) {
+        requiredFeatures.push_back(feature);
+      }
     }
     std::string featureList;
     for (auto featureName : requiredFeatures) {

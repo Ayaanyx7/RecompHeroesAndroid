@@ -516,5 +516,35 @@ struct EfbCopyCommand {
 std::string generate_wgsl(const ShaderKey& key);
 bool channel_lit_path(const ShaderKey& k, unsigned j);
 
+// --- Ubershader (hybrid mode) --------------------------------------------------
+//
+// One WGSL module for every ShaderKey: the key is read from the pixel uniform at draw time and
+// each generate_wgsl branch runs as a runtime branch. A draw whose specific pipeline is still
+// compiling draws with the uber pipeline of its fixed state (cull/depth/blend/mask/msaa) instead
+// of being skipped. Layout: group 1 = VertexShaderConstants (full struct), group 2 =
+// UberPixelConstants, group 3 = the 8 texmaps at binding 2t/2t+1 (unused ones get a dummy).
+// The ShaderKey bit-packed into aligned words (one vec4u per TEV stage) so the shader decodes a
+// field with one load + extractBits. Layout documented in gxcore_uber.cpp pack_uber_config().
+struct UberConfig {
+  std::uint32_t common[4]{};
+  std::uint32_t litchan[4]{};
+  std::uint32_t texgen[8]{};
+  std::uint32_t stage[kMaxTevStages][4]{};
+};
+static_assert(sizeof(UberConfig) == 12 * 16);
+
+struct UberPixelConstants {
+  PixelShaderConstants psc{};
+  UberConfig cfg{};
+};
+static_assert(sizeof(UberPixelConstants) % 16 == 0);
+
+UberConfig pack_uber_config(const ShaderKey& key);
+// False when the key's alpha test always passes (or it has no TEV): the uber variant without
+// `discard` keeps early depth testing.
+bool uber_alpha_test(const ShaderKey& key);
+// Constant module text (no key dependence) per alpha-test variant; cached by the caller.
+std::string generate_uber_wgsl(bool alpha_test);
+
 } // namespace gxruntime::gxcore
 

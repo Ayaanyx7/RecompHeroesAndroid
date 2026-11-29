@@ -64,6 +64,7 @@ struct Strings {
     const wchar_t* cancel;
     const wchar_t* footer;
     const wchar_t* pick_title;
+    const wchar_t* shaders;
 };
 
 const Strings kStrings[kLangCount] = {
@@ -72,35 +73,35 @@ const Strings kStrings[kLangCount] = {
      L"✓ Sonic Heroes (USA) · G9SE8P", L"This image is {}. Sonic Heroes USA (G9SE8P) is required.",
      L"Could not read the image: {}", L"Begin", L"Exporting game files", L"Verifying game code",
      L"{} does not match. Use an unmodified copy of the disc.", L"Export failed: {}", L"Ready! Starting…",
-     L"Cancel", L"Esc: quit · Enter: continue", L"Select your Sonic Heroes disc (USA)"},
+     L"Cancel", L"Esc: quit · Enter: continue", L"Select your Sonic Heroes disc (USA)", L"Preparing shaders"},
     {L"Native PC-Rekompilierung", L"Einrichtung", L"Sprache", L"Später im F1-Menü änderbar.",
      L"Spiel-Disc", L"Durchsuchen…", L"Wähle deine eigene Kopie: ISO, RVZ, CISO, GCM, GCZ, WIA oder nkit.iso.",
      L"✓ Sonic Heroes (USA) · G9SE8P", L"Dieses Abbild ist {}. Benötigt wird Sonic Heroes USA (G9SE8P).",
      L"Abbild konnte nicht gelesen werden: {}", L"Starten", L"Spieldateien werden exportiert",
      L"Spielcode wird geprüft", L"{} stimmt nicht überein. Verwende eine unveränderte Kopie.",
      L"Export fehlgeschlagen: {}", L"Fertig! Starte…", L"Abbrechen", L"Esc: beenden · Enter: weiter",
-     L"Wähle deine Sonic-Heroes-Disc (USA)"},
+     L"Wähle deine Sonic-Heroes-Disc (USA)", L"Shader werden vorbereitet"},
     {L"Recompilation native pour PC", L"Configuration", L"Langue", L"Modifiable plus tard dans le menu F1.",
      L"Disque du jeu", L"Parcourir…", L"Choisis ta propre copie : ISO, RVZ, CISO, GCM, GCZ, WIA ou nkit.iso.",
      L"✓ Sonic Heroes (USA) · G9SE8P", L"Cette image est {}. Sonic Heroes USA (G9SE8P) est requis.",
      L"Impossible de lire l'image : {}", L"Commencer", L"Exportation des fichiers du jeu",
      L"Vérification du code du jeu", L"{} ne correspond pas. Utilise une copie non modifiée.",
      L"L'exportation a échoué : {}", L"Prêt ! Lancement…", L"Annuler",
-     L"Échap : quitter · Entrée : continuer", L"Choisis ton disque de Sonic Heroes (USA)"},
+     L"Échap : quitter · Entrée : continuer", L"Choisis ton disque de Sonic Heroes (USA)", L"Préparation des shaders"},
     {L"Recompilación nativa para PC", L"Configuración", L"Idioma", L"Puedes cambiarlo luego en el menú F1.",
      L"Disco del juego", L"Examinar…", L"Elige tu propia copia: ISO, RVZ, CISO, GCM, GCZ, WIA o nkit.iso.",
      L"✓ Sonic Heroes (USA) · G9SE8P", L"Esta imagen es {}. Se necesita Sonic Heroes USA (G9SE8P).",
      L"No se pudo leer la imagen: {}", L"Empezar", L"Exportando archivos del juego",
      L"Verificando el código del juego", L"{} no coincide. Usa una copia sin modificar del disco.",
      L"La exportación falló: {}", L"¡Listo! Iniciando…", L"Cancelar",
-     L"Esc: salir · Enter: continuar", L"Selecciona tu disco de Sonic Heroes (USA)"},
+     L"Esc: salir · Enter: continuar", L"Selecciona tu disco de Sonic Heroes (USA)", L"Preparando shaders"},
     {L"Ricompilazione nativa per PC", L"Configurazione", L"Lingua", L"Puoi cambiarla dopo nel menu F1.",
      L"Disco del gioco", L"Sfoglia…", L"Scegli la tua copia: ISO, RVZ, CISO, GCM, GCZ, WIA o nkit.iso.",
      L"✓ Sonic Heroes (USA) · G9SE8P", L"Questa immagine è {}. Serve Sonic Heroes USA (G9SE8P).",
      L"Impossibile leggere l'immagine: {}", L"Inizia", L"Esportazione dei file del gioco",
      L"Verifica del codice del gioco", L"{} non corrisponde. Usa una copia non modificata.",
      L"Esportazione non riuscita: {}", L"Pronto! Avvio…", L"Annulla", L"Esc: esci · Invio: continua",
-     L"Scegli il tuo disco di Sonic Heroes (USA)"},
+     L"Scegli il tuo disco di Sonic Heroes (USA)", L"Preparazione degli shader"},
 };
 
 std::wstring Widen(const std::string& s) {
@@ -335,7 +336,7 @@ bool SavePng(Image& img, const fs::path& p) {
 constexpr UINT kMsgWorkerDone = WM_APP + 1;
 constexpr UINT_PTR kTimerFrame = 1, kTimerLaunch = 2;
 
-enum class Phase { Setup, Exporting, Verifying, Done };
+enum class Phase { Setup, Exporting, Verifying, Shaders, Done };
 enum Target { kNone, kLangPrev, kLangNext, kBrowse, kPrepare, kCancel, kFullscreen, kClose };
 
 struct Launcher {
@@ -617,8 +618,88 @@ struct Launcher {
             return;
         }
         Log("installed game data from %s", image.u8string().c_str());
+        phase = Phase::Shaders;
+        PrecompileShaders();
         phase = Phase::Done;
         PostMessageW(wnd, kMsgWorkerDone, 0, 0);
+    }
+
+    // Compiles the bundled pipeline seed list into the GPU shader cache with a hidden
+    // "SonicHeroes.exe --precompile" (own desktop, never shown), so the first launch doesn't
+    // build shaders while the menus wait. Progress comes as "done total" lines on its stdout.
+    // Cancel / close skip it (the game then compiles them in the background as before).
+    void PrecompileShaders() {
+        wchar_t exe[MAX_PATH];
+        if (GetModuleFileNameW(nullptr, exe, MAX_PATH) == 0)
+            return;
+        if (!fs::exists(fs::path(exe).parent_path() / "initial_pipeline_cache.db"))
+            return;
+        SECURITY_ATTRIBUTES sa{sizeof sa, nullptr, TRUE};
+        HANDLE rd = nullptr, wr = nullptr;
+        if (!CreatePipe(&rd, &wr, &sa, 0))
+            return;
+        SetHandleInformation(rd, HANDLE_FLAG_INHERIT, 0);
+        static HDESK desk = CreateDesktopW(L"SHPrecompile", nullptr, nullptr, 0, GENERIC_ALL, nullptr);
+        STARTUPINFOW si{};
+        si.cb = sizeof si;
+        si.lpDesktop = desk ? const_cast<wchar_t*>(L"SHPrecompile") : nullptr;
+        si.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
+        si.wShowWindow = SW_HIDE;
+        si.hStdOutput = wr;
+        si.hStdError = wr;
+        si.hStdInput = nullptr;
+        std::wstring cmd = L"\"" + std::wstring(exe) + L"\" --precompile";
+        PROCESS_INFORMATION pi{};
+        const bool started = CreateProcessW(exe, cmd.data(), nullptr, nullptr, TRUE, BELOW_NORMAL_PRIORITY_CLASS,
+                                            nullptr, fs::path(exe).parent_path().c_str(), &si, &pi) != 0;
+        CloseHandle(wr);
+        if (!started) {
+            CloseHandle(rd);
+            return;
+        }
+        CloseHandle(pi.hThread);
+        done = 0;
+        total = 0;
+        {
+            std::lock_guard lk(m);
+            current.clear();
+        }
+        // Watchdog: cancel or a stuck child ends it (ReadFile returns once the child is gone).
+        std::atomic<bool> finished{false};
+        std::thread watchdog([&] {
+            const auto start = std::chrono::steady_clock::now();
+            while (!finished) {
+                if (cancel || std::chrono::steady_clock::now() - start > std::chrono::minutes(5)) {
+                    TerminateProcess(pi.hProcess, 1);
+                    break;
+                }
+                if (WaitForSingleObject(pi.hProcess, 100) == WAIT_OBJECT_0)
+                    break;
+            }
+        });
+        std::string pending;
+        char buf[256];
+        DWORD got = 0;
+        while (ReadFile(rd, buf, sizeof buf, &got, nullptr) && got > 0) {
+            pending.append(buf, got);
+            size_t nl;
+            while ((nl = pending.find('\n')) != std::string::npos) {
+                unsigned d = 0, t = 0;
+                if (std::sscanf(pending.c_str(), "%u %u", &d, &t) == 2) {
+                    total = t;
+                    done = d;
+                }
+                pending.erase(0, nl + 1);
+            }
+        }
+        WaitForSingleObject(pi.hProcess, 10000);
+        finished = true;
+        watchdog.join();
+        DWORD code = 0;
+        GetExitCodeProcess(pi.hProcess, &code);
+        Log("precompile: terminado (codigo %lu, %u/%u)", code, done.load(), total.load());
+        CloseHandle(pi.hProcess);
+        CloseHandle(rd);
     }
 
     void OnWorkerDone() {
@@ -645,7 +726,7 @@ struct Launcher {
     }
 
     void Close() {
-        if (phase == Phase::Exporting || phase == Phase::Verifying) {
+        if (phase == Phase::Exporting || phase == Phase::Verifying || phase == Phase::Shaders) {
             cancel = true;
             closing = true;  // window goes away once the worker has cleaned up
             return;
@@ -659,7 +740,10 @@ struct Launcher {
         case kLangNext: if (phase == Phase::Setup) SetLanguage(lang + 1); break;
         case kBrowse: if (phase == Phase::Setup) Browse(); break;
         case kPrepare: Prepare(); break;
-        case kCancel: if (phase == Phase::Exporting || phase == Phase::Verifying) cancel = true; break;
+        case kCancel:
+            if (phase == Phase::Exporting || phase == Phase::Verifying || phase == Phase::Shaders)
+                cancel = true;
+            break;
         case kFullscreen: SetFullscreen(!fullscreen); break;
         case kClose: Close(); break;
         default: break;
@@ -852,8 +936,9 @@ struct Launcher {
                 std::lock_guard lk(m);
                 file = current;
             }
-            const std::wstring head = ph == Phase::Exporting ? S().exporting
+            const std::wstring head = ph == Phase::Exporting   ? S().exporting
                                       : ph == Phase::Verifying ? S().verifying
+                                      : ph == Phase::Shaders   ? S().shaders
                                                                : S().done;
             wchar_t pct[32];
             std::swprintf(pct, 32, L"%d%%", (int)(frac * 100.f + 0.5f));

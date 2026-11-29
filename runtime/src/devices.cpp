@@ -146,10 +146,52 @@ uint16_t AutoInputButtons() {
     return b;
 }
 
+// Test automation: SH_AUTOSTICK="20:60:0:100;..." holds pad-1's main stick at (x, y) from second 20
+// to 60 after launch (x/y -127..127, up = +y). Used by the pipeline seed sweep to walk stages.
+static bool AutoStick(int& x, int& y) {
+    struct Hold {
+        double from, to;
+        int x, y;
+    };
+    static std::vector<Hold> holds;
+    static bool parsed = false;
+    static const auto t0 = std::chrono::steady_clock::now();
+    if (!parsed) {
+        parsed = true;
+        if (const char* spec = std::getenv("SH_AUTOSTICK")) {
+            const char* p = spec;
+            while (*p) {
+                Hold h{};
+                if (std::sscanf(p, "%lf:%lf:%d:%d", &h.from, &h.to, &h.x, &h.y) == 4)
+                    holds.push_back(h);
+                const char* semi = std::strchr(p, ';');
+                if (!semi)
+                    break;
+                p = semi + 1;
+            }
+        }
+    }
+    if (holds.empty())
+        return false;
+    const double now = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    for (const Hold& h : holds) {
+        if (now >= h.from && now < h.to) {
+            x = std::clamp(h.x, -127, 127);
+            y = std::clamp(h.y, -127, 127);
+            return true;
+        }
+    }
+    return false;
+}
+
 void SiLatchPads() {
     DolPadState pads[4] = {};
     const uint32_t connected = dol_platform_available() ? dol_platform_pad_read(pads) : 1u;
     pads[0].button |= AutoInputButtons();
+    if (int sx = 0, sy = 0; AutoStick(sx, sy)) {
+        pads[0].stick_x = static_cast<decltype(pads[0].stick_x)>(sx);
+        pads[0].stick_y = static_cast<decltype(pads[0].stick_y)>(sy);
+    }
     for (uint32_t ch = 0; ch < 4; ch++) {
         if (!(g_si_poll & (0x80u >> ch)))
             continue;

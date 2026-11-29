@@ -118,9 +118,21 @@
     tras un FIFO rechazado. ARREGLADO: se recupera cada frame y apunta motivo en `renderer_errors.log`.
 35. **Tirones / cargas simuladas** (`perf.log` en dist: cada frame >25 ms con desglose). Hecho: los frames sin
     dibujo del bucle de menús ya no esperan vsync (título->menú 66->27 ms, selección partida 66->26, selección
-    equipo 85->53). Pendiente: (a) pop de modelos en selección de equipo = pipelines compilando en segundo plano
-    -> semilla `initial_pipeline_cache.db` precompilada al arrancar; (b) 53 ms restantes en selección de equipo
+    equipo 85->53). (a) Pop de modelos en selección de equipo (28 pipelines nuevos): compilación en paralelo
+    (Dawn `CreateRenderPipelineAsync`, 4 a la vez, `SH_PIPE_PARALLEL`) 595 -> ~300 ms; semilla
+    `initial_pipeline_cache.db` (barrido `tools\pipeline_seed_sweep.ps1`) que se compila de fondo al arrancar
+    y en el launcher tras instalar (`SonicHeroes.exe --precompile`, oculto). Pendiente: (b) 53 ms restantes en selección de equipo
     (CPU, perfilar); (c) arranque 470 ms (espera al servidor de archivos CRI `adxm_fs_proc`, 1 trozo/vsync;
     acelerarlo con retraces adelantados midió peor); (d) tirones de 50-110 ms al cargar nivel.
+    (e) Ubershader modo híbrido (Dolphin): draw con pipeline aún compilando se dibuja con el uber de su estado
+    fijo en vez de saltarse (`docs/ubershader_plan.md`, `SH_PIPE_FORCE_UBER`, `SH_NO_UBER`). HECHO: selección
+    de equipo en frío sin frames congelados ni pop, mismo fps, ubers en semilla y `--precompile`.
+36. **Línea "menos coste"** (pedido usuario vía fork, tras ubershader): mismo juego a 60 gastando menos máquina,
+    repartir carga CPU/GPU (preferible más a GPU). Medido: GPU 14 % RTX 3070 1280x960; CPU render ~0,45 núcleos
+    (parse GX, ~6440 draws/frame), juego ~0,3, Dawn/driver ~0,2. Estudiar y medir: decodificar vértices GX en GPU
+    (hoy 152 B/vértice, 3 copias CPU), primitivas->triángulos en GPU, decodificar texturas en GPU (compute),
+    formato vértice compacto, agrupar draws mismo estado/bind group, repartir hilos render/Dawn, no recalcular
+    frames estáticos, opción resolución interna baja + FSR 1. Validar antes/después e imagen idéntica; lo que
+    no compense, descartarlo y apuntarlo en INFORME.
 33. **Menú de opciones PC: nada de modal gigante.** Debe ser nativo y funcionar como las opciones de Sonic Heroes:
     los rombos se van, queda el rombo a la izquierda y las opciones a la derecha. Quitar las fotos (previews).

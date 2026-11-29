@@ -174,6 +174,10 @@ std::string tev_compare(bool vec, std::uint8_t comparison,
   std::string zero = vec ? "vec3i(0,0,0)" : "0";
   std::string cval = vec ? "tevin_c.rgb" : "tevin_c.a";
   std::string cond;
+  // A8 (alpha combiner, mode 3) compares .a only. Checked before the switch: its default
+  // branch builds a vec3 expression, which is invalid WGSL for the scalar alpha result.
+  if (compare_mode == 3 && !vec)
+    return "(" + d + " + select(" + zero + ", " + cval + ", (tevin_a.a " + cmp + " tevin_b.a)))";
   switch (compare_mode) {
   case 0: // R8
     cond = std::string("(tevin_a.r ") + cmp + " tevin_b.r)";
@@ -192,9 +196,6 @@ std::string tev_compare(bool vec, std::uint8_t comparison,
                        "tevin_b.rgb))) * tevin_c.rgb)";
     return "(" + d + " + max(sign(tevin_a.rgb - tevin_b.rgb), vec3i(0,0,0)) "
                      "* tevin_c.rgb)";
-  }
-  if (compare_mode == 3 && !vec) { // A8 uses .a comparison
-    cond = std::string("(tevin_a.a ") + cmp + " tevin_b.a)";
   }
   return "(" + d + " + select(" + zero + ", " + cval + ", " + cond + "))";
 }

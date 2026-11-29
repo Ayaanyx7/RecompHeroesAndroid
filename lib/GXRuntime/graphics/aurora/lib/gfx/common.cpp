@@ -923,8 +923,9 @@ template <>
 PipelineRef pipeline_ref(const gxcore::PipelineConfig& config) {
   if (PipelineRef ready; find_ready_pipeline(ShaderType::GXCore, config, ready))
     return ready;
-  return find_pipeline(ShaderType::GXCore, config,
-                       [=] { return gxcore::create_pipeline(config); });
+  return find_pipeline_async(
+      ShaderType::GXCore, config, [=] { return gxcore::create_pipeline(config); },
+      [=](std::function<void(wgpu::RenderPipeline)> done) { gxcore::create_pipeline_async(config, std::move(done)); });
 }
 #endif
 
@@ -1666,18 +1667,27 @@ void render_pass(const wgpu::RenderPassEncoder& pass, u32 idx) {
 static std::atomic<uint32_t> g_skippedDraws{0};
 uint32_t take_skipped_draws() noexcept { return g_skippedDraws.exchange(0, std::memory_order_relaxed); }
 
-bool bind_pipeline(PipelineRef ref, const wgpu::RenderPassEncoder& pass) {
+bool try_bind_pipeline(PipelineRef ref, const wgpu::RenderPassEncoder& pass) {
   if (ref == g_currentPipeline) {
     return true;
   }
   wgpu::RenderPipeline pipeline;
   if (!get_pipeline(ref, pipeline)) {
-    g_skippedDraws.fetch_add(1, std::memory_order_relaxed);  // pipeline still compiling
     return false;
   }
   pass.SetPipeline(pipeline);
   g_currentPipeline = ref;
   return true;
+}
+
+void count_skipped_draw() noexcept { g_skippedDraws.fetch_add(1, std::memory_order_relaxed); }
+
+bool bind_pipeline(PipelineRef ref, const wgpu::RenderPassEncoder& pass) {
+  if (try_bind_pipeline(ref, pass)) {
+    return true;
+  }
+  count_skipped_draw();  // pipeline still compiling
+  return false;
 }
 
 static Range push(ByteBuffer& target, const uint8_t* data, size_t length, size_t alignment) {

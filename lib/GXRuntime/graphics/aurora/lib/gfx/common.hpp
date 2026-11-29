@@ -317,6 +317,9 @@ PipelineRef pipeline_ref(const PipelineConfig& config);
 bool bind_pipeline(PipelineRef ref, const wgpu::RenderPassEncoder& pass);
 // Draws skipped since the last call because their pipeline was still compiling (render worker).
 uint32_t take_skipped_draws() noexcept;
+// bind_pipeline without counting a skipped draw (callers with a fallback pipeline count it).
+bool try_bind_pipeline(PipelineRef ref, const wgpu::RenderPassEncoder& pass);
+void count_skipped_draw() noexcept;
 
 BindGroupRef bind_group_ref(const WGPUBindGroupDescriptor& descriptor);
 wgpu::BindGroup find_bind_group(BindGroupRef id);

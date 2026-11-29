@@ -141,6 +141,7 @@ void SettingsUpdateFrame();    // once per presented frame
 void PerfGameFrame();          // perf.log: game thread frame (GXCopyDisp)
 void PerfPresent();            // perf.log: presented frame (render thread)
 void PerfMenuMs(double ms);
+uint32_t PipelinesQueued();  // pipelines waiting to compile (aurora stats)
 bool PerfStallCheck();
 void PerfText(const char* text);
 void PerfRel(const char* what, const char* name);

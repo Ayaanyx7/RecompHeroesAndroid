@@ -160,6 +160,42 @@ Fecha: 2026-11-27 · Objetivo: G9SE8P (GameCube, USA)
      - `tools\auto-test.ps1 -Pad "13:S;15:S;19:A" -Shots "30,40" [-TracePc] [-Profile ini:dur]`: mando interno (`SH_AUTOINPUT`) y capturas con PrintWindow.
      - `tools\measure-cpu.ps1 -Pad ... -Windows "40:46,125:135"`: núcleos, GPU 3D y RAM por ventana de tiempo.
      - `SH_PROFILE=ini:dur` con `SH_PROFILE_THREAD=game|render`: perfil por hilo; `build/prof.sh` lo simboliza.
+10. **Tirones, cargas y shaders (en curso).**
+   - `perf.log` (junto al exe): cada frame >25 ms del hilo del juego y del render con desglose (pipelines
+     compilados y en cola, texturas nuevas con decode/reemplazo/subida, parse, present, menú PC, REL
+     cargado), resumen por segundo bajo 58 fps, ráfagas de pipelines ("N listos, media, peor", "cola
+     vaciada: pico N, X ms") y, si el juego no dibuja en 30 ms, la lista de hilos del juego que esperan.
+   - **Compilación de pipelines en paralelo**: el hilo de pipelines usa `CreateRenderPipelineAsync` de Dawn
+     (DXC y PSO en su pool de trabajo), hasta 4 a la vez (`SH_PIPE_PARALLEL=N`, 0 = el método viejo de uno en
+     uno). Los de fondo (semilla, caché) usan la mitad para no quitar CPU al juego. Device con
+     `ImplicitDeviceSynchronization` (`SH_NO_DEVICE_SYNC=1` lo quita, solo para comparar). Medido en la
+     selección de equipo en frío (28 pipelines): 1 hilo 595 ms, 2 = 547, 4 = 296, 12 = 311.
+   - **Semilla de pipelines** `initial_pipeline_cache.db` (junto al exe; solo configuraciones de estado GX, nada
+     del juego): Aurora la fusiona en `%APPDATA%\Sonic Heroes\pipeline_cache.db` y la compila de fondo en cada
+     arranque, en orden de uso (menús primero). Con MSAA activo compila también la variante multimuestra.
+     Se genera con `tools\pipeline_seed_sweep.ps1` (menús con los 4 equipos + cada fase con debugHeroes,
+     stick adelante y saltos, salida a resultados; escritorio oculto) y `tools\pipeline_seed_merge.py`.
+     Prueba: `SH_AUTOSTICK="desde:hasta:x:y;..."` mantiene el stick del mando 1.
+   - **Launcher**: tras exportar y verificar el disco, fase "Preparando shaders": lanza oculto
+     `SonicHeroes.exe --precompile` (abre solo el renderer, compila la semilla en la caché de shaders de Dawn,
+     progreso por stdout, log en `precompile.log`, máximo 5 min, Cancelar lo salta). Probado: 435 pipelines
+     (semilla + ubers) en 1,8 s.
+   - **Ubershader (modo híbrido, como Dolphin)**: un shader WGSL único que interpreta la configuración TEV,
+     texgen e iluminación desde un uniform (`gxcore_uber.cpp`), un pipeline por estado fijo (blend, depth,
+     cull; ~40 en total, 2 variantes: con y sin `discard`). Si el pipeline específico de un draw aún compila,
+     el draw se dibuja con el uber en vez de saltarse; el específico sigue compilando y lo sustituye sin
+     cambio visible. Los ubers se piden al cargar la semilla (delante de la cola) y entran en `--precompile`.
+     Medido en la selección de equipo en frío: antes ~30 frames congelados (0,5 s) al aparecer los
+     personajes; ahora 0, ~22900 draws uber, mismo fps, capturas idénticas. `SH_NO_UBER=1` lo desactiva;
+     `SH_PIPE_FORCE_UBER=1` dibuja todo con el uber (validación; 60 fps en Seaside Hill, ~2x GPU).
+     perf.log: "uber N draws" en cada ráfaga de pipelines.
+   - **Servidor de archivos CRI**: `adxm_fs_proc` hace un paso de E/S por vsync (pensado para un lector real);
+     aquí las lecturas son instantáneas, así que antes de que ese hilo duerma se ejecutan pasos extra de
+     `SVM_ExecSvrFs` (`SH_CRI_FS_STEPS=N`, por defecto 6; `SH_CRI_FS_PACED=1` o `SH_REAL_LOAD_PACING=1`
+     vuelven al ritmo de consola). No adelanta retraces.
+   - Herramientas: `SH_TEX_CHURN=1` (`tex_churn.txt`: cada textura decodificada/subida con dirección, hash y
+     coste) para ver texturas que se rehacen cada frame.
+
 9. **Giro de los anillos (acelera, frena y cambia de sentido): comportamiento original, no es un fallo.**
    - El Exec de cada anillo (`stage01D` `fn_3_8FF0`, recompilado como `sub_908090E4`) hace en cada frame `angX += 0x40` y `spin += 7.0 · sin(angX)`. Solo el tipo 4 usa `spin += 1.0`.
    - La velocidad oscila entre +7° y −7° por frame, con un periodo de 65536/64 = 1024 frames (~17 s).

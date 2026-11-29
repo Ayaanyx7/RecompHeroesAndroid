@@ -2,6 +2,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include "gxcore_draw.hpp"
+#include "pipeline_cache.hpp"
 #include "texture_replacement.hpp"
 
 #include "../webgpu/gpu.hpp"
@@ -13,11 +14,13 @@
 #include <gxruntime/gxcore/texture_decode.hpp>
 
 #include <absl/container/flat_hash_map.h>
+#include <absl/container/flat_hash_set.h>
 
 #include <algorithm>
 #include <cstring>
 #include <array>
 #include <chrono>
+#include <mutex>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -123,6 +126,9 @@ wgpu::BlendFactor to_blend_factor_dst(gxc::DstBlendFactor factor) {
 // t occupies binding 2t (texture) + 2t+1 (sampler), matching the WGSL. Cached per
 // mask; used_mask=1 (texmap 0 only) reproduces the pre-Mfin single-texmap layout.
 wgpu::BindGroupLayout texture_bind_group_layout(uint32_t used_mask = 1u) {
+  // Called from the render thread (bind groups) and the pipeline thread (layouts).
+  static std::mutex s_mutex;
+  std::lock_guard lock{s_mutex};
   static absl::flat_hash_map<uint32_t, wgpu::BindGroupLayout> cache;
   auto it = cache.find(used_mask);
   if (it != cache.end())
@@ -208,9 +214,48 @@ absl::flat_hash_map<uint32_t, TextureHandle> g_efbCopyTextures;
 
 } // namespace
 
-wgpu::RenderPipeline create_pipeline(const PipelineConfig& config) {
+namespace {
+// Pops the two error scopes pushed before CreateShaderModule; true when the shader module, layout
+// or (sync path) pipeline was rejected.
+bool pop_pipeline_scopes() {
+  bool failed = false;
+  for (int scope = 0; scope < 2; ++scope) {
+    const wgpu::Future future = g_device.PopErrorScope(
+        wgpu::CallbackMode::WaitAnyOnly,
+        [&](wgpu::PopErrorScopeStatus status, wgpu::ErrorType type, wgpu::StringView message) {
+          if (status == wgpu::PopErrorScopeStatus::Success && type != wgpu::ErrorType::NoError) {
+            failed = true;
+            Log.error("pipeline rejected (draws using it are skipped): {}", message);
+          }
+        });
+    webgpu::g_instance.WaitAny(future, 1000000000ull);
+  }
+  return failed;
+}
+
+void dump_rejected_pipeline(const std::string& wgsl) {
+  static std::atomic<int> s_dumped{0};
+  const int n = s_dumped.fetch_add(1) + 1;
+  if (n <= 4) {  // keep the first few rejected shaders for diagnosis
+    char name[64];
+    std::snprintf(name, sizeof name, "rejected_pipeline_%d.wgsl", n);
+    if (FILE* f = std::fopen(name, "wb")) {
+      std::fwrite(wgsl.data(), 1, wgsl.size(), f);
+      std::fclose(f);
+    }
+  }
+}
+
+// Builds the shader module, layout and descriptor of a GXCore pipeline, then hands the
+// descriptor to finish (sync CreateRenderPipeline or Dawn's parallel async compile).
+template <typename Finish>
+auto build_pipeline(const PipelineConfig& config, Finish&& finish) {
   const gxc::PipelineKey& key = config.key;
-  const std::string wgsl = gxc::generate_wgsl(key.shader);
+  // Ubershader (hybrid mode): one module for every key; the key arrives in the uniform.
+  const bool uber = config.version == GXCoreUberConfigVersion;
+  // Two uber modules: without `discard` (alpha test always passes: keeps early depth) and with.
+  static const std::string s_uberWgsl[2] = {gxc::generate_uber_wgsl(false), gxc::generate_uber_wgsl(true)};
+  const std::string wgsl = uber ? s_uberWgsl[key.shader.pad3 != 0 ? 1 : 0] : gxc::generate_wgsl(key.shader);
   // Debug: SH_PIPE_DUMP=1 keeps the WGSL of the pipeline being created in last_pipeline.wgsl, so
   // the one a backend rejects (fatal WebGPU error, abort) is left on disk.
   static const bool s_pipe_dump = std::getenv("SH_PIPE_DUMP") != nullptr;
@@ -241,12 +286,13 @@ wgpu::RenderPipeline create_pipeline(const PipelineConfig& config) {
   // never references it); 1 = shared dynamic VS uniform. On the TEV path (S14)
   // 2 = shared dynamic PS uniform and 3 = texture; else 2 = texture. Putting
   // the PS uniform before the texture keeps an untextured TEV draw gap-free.
-  const bool tev = key.shader.tev_valid != 0;
-  const bool textured = key.shader.textured != 0;
+  // Uber: always the TEV layout (group 2 = UberPixelConstants) with all 8 texmaps in group 3.
+  const bool tev = uber || key.shader.tev_valid != 0;
+  const bool textured = uber || key.shader.textured != 0;
   // Multi-texmap: the texture group's layout matches the set of texmaps the WGSL
   // declares (derived identically from the shader key), so pipeline and bind
   // group agree. Untextured draws never use the texture group (layoutCount below).
-  const uint32_t tex_mask = textured ? gxc::used_texmap_mask(key.shader) : 1u;
+  const uint32_t tex_mask = uber ? 0xFFu : textured ? gxc::used_texmap_mask(key.shader) : 1u;
   std::array<wgpu::BindGroupLayout, 4> bindGroupLayouts{
       g_staticBindGroupLayout,
       g_uniformBindGroupLayout,
@@ -320,29 +366,30 @@ wgpu::RenderPipeline create_pipeline(const PipelineConfig& config) {
   // vertex FORMAT carries that attribute. A lit/emboss draw whose format omits
   // it reads the cached fallback from the uniform instead (I_CACHED_NORMAL), so
   // the shader does not declare the input and the layout must not provide it.
-  if ((key.shader.lit_valid != 0 || has_emboss || gxc::shader_texgen_uses_row(key.shader, 1u)) &&
-      key.shader.has_vertex_normal != 0) {
+  // The ubershader declares every input (the fixed layout always carries them).
+  if (uber || ((key.shader.lit_valid != 0 || has_emboss || gxc::shader_texgen_uses_row(key.shader, 1u)) &&
+               key.shader.has_vertex_normal != 0)) {
     attributes.push_back(wgpu::VertexAttribute{
         .format = wgpu::VertexFormat::Float32x3,
         .offset = gxc::kVertexNormalOffset,
         .shaderLocation = 8,
     });
   }
-  if (key.shader.has_tex_mtx_idx != 0) {
+  if (uber || key.shader.has_tex_mtx_idx != 0) {
     attributes.push_back(wgpu::VertexAttribute{
         .format = wgpu::VertexFormat::Uint32,
         .offset = gxc::kVertexTexMtxIdxOffset,
         .shaderLocation = 9,
     });
   }
-  if ((has_emboss || gxc::shader_texgen_uses_row(key.shader, 4u)) && key.shader.has_vertex_binormal != 0) {
+  if (uber || ((has_emboss || gxc::shader_texgen_uses_row(key.shader, 4u)) && key.shader.has_vertex_binormal != 0)) {
     attributes.push_back(wgpu::VertexAttribute{
         .format = wgpu::VertexFormat::Float32x3,
         .offset = gxc::kVertexBinormalOffset,
         .shaderLocation = 10,
     });
   }
-  if ((has_emboss || gxc::shader_texgen_uses_row(key.shader, 3u)) && key.shader.has_vertex_tangent != 0) {
+  if (uber || ((has_emboss || gxc::shader_texgen_uses_row(key.shader, 3u)) && key.shader.has_vertex_tangent != 0)) {
     attributes.push_back(wgpu::VertexAttribute{
         .format = wgpu::VertexFormat::Float32x3,
         .offset = gxc::kVertexTangentOffset,
@@ -442,35 +489,144 @@ wgpu::RenderPipeline create_pipeline(const PipelineConfig& config) {
           },
       .fragment = &fragmentState,
   };
-  wgpu::RenderPipeline pipeline = g_device.CreateRenderPipeline(&descriptor);
-  bool failed = false;
-  for (int scope = 0; scope < 2; ++scope) {
-    const wgpu::Future future = g_device.PopErrorScope(
-        wgpu::CallbackMode::WaitAnyOnly,
-        [&](wgpu::PopErrorScopeStatus status, wgpu::ErrorType type, wgpu::StringView message) {
-          if (status == wgpu::PopErrorScopeStatus::Success && type != wgpu::ErrorType::NoError) {
-            failed = true;
-            Log.error("pipeline rejected (draws using it are skipped): {}", message);
-          }
-        });
-    webgpu::g_instance.WaitAny(future, 1000000000ull);
+  return finish(descriptor, wgsl);
+}
+} // namespace
+
+namespace {
+// Ubershader pipeline of config's fixed state. State a pipeline ignores is zeroed so equivalent
+// states share one uber pipeline (blend factors without blending, depth func without the test).
+PipelineConfig uber_config(const PipelineConfig& c) {
+  PipelineConfig u{};
+  u.version = GXCoreUberConfigVersion;
+  gxc::PipelineKey& k = u.key;
+  k.cull_mode = c.key.cull_mode;
+  k.depth_test = c.key.depth_test;
+  k.depth_func = c.key.depth_test != 0 ? c.key.depth_func : 0;
+  k.depth_update = c.key.depth_test != 0 ? c.key.depth_update : 0;
+  k.blend_subtract = c.key.blend_subtract;
+  k.blend_enable = c.key.blend_subtract != 0 ? 0 : c.key.blend_enable;
+  if (k.blend_enable != 0) {
+    k.src_factor = c.key.src_factor;
+    k.dst_factor = c.key.dst_factor;
   }
-  if (failed) {
-    static std::atomic<int> s_dumped{0};
-    if (s_dumped.fetch_add(1) < 4) {  // keep the first few rejected shaders for diagnosis
-      char name[64];
-      std::snprintf(name, sizeof name, "rejected_pipeline_%d.wgsl", s_dumped.load());
-      if (FILE* f = std::fopen(name, "wb")) {
-        std::fwrite(wgsl.data(), 1, wgsl.size(), f);
-        std::fclose(f);
-      }
+  k.color_update = c.key.color_update;
+  k.alpha_update = c.key.alpha_update;
+  k.shader.pad3 = gxc::uber_alpha_test(c.key.shader) ? 1 : 0;  // module variant (build_pipeline)
+  u.msaaSamples = c.msaaSamples;
+  return u;
+}
+
+// Requests the uber pipeline (front of the compile queue) once per state; returns its ref.
+PipelineRef uber_pipeline_ref(const PipelineConfig& c) {
+  const PipelineConfig u = uber_config(c);
+  const PipelineRef ref = xxh3_hash(u, static_cast<HashType>(ShaderType::GXCore));
+  static std::mutex s_mutex;
+  static absl::flat_hash_set<PipelineRef> s_requested;
+  {
+    std::lock_guard lock{s_mutex};
+    if (!s_requested.insert(ref).second)
+      return ref;
+  }
+  request_pipeline_first(ShaderType::GXCore, u, [u] { return create_pipeline(u); },
+                         [u](std::function<void(wgpu::RenderPipeline)> done) {
+                           create_pipeline_async(u, std::move(done));
+                         });
+  return ref;
+}
+
+// Texture + sampler for the uber bind group's unused texmap slots (never sampled).
+struct UberDummy {
+  wgpu::Texture texture;
+  wgpu::TextureView view;
+  wgpu::Sampler sampler;
+};
+const UberDummy& uber_dummy() {
+  static const UberDummy s_dummy = [] {
+    UberDummy d;
+    const wgpu::TextureDescriptor td{
+        .label = "GXCore uber dummy texture",
+        .usage = wgpu::TextureUsage::TextureBinding | wgpu::TextureUsage::CopyDst,
+        .dimension = wgpu::TextureDimension::e2D,
+        .size = {1, 1, 1},
+        .format = wgpu::TextureFormat::RGBA8Unorm,
+        .mipLevelCount = 1,
+        .sampleCount = 1,
+    };
+    d.texture = g_device.CreateTexture(&td);
+    d.view = d.texture.CreateView();
+    const wgpu::SamplerDescriptor sd{.label = "GXCore uber dummy sampler"};
+    d.sampler = g_device.CreateSampler(&sd);
+    return d;
+  }();
+  return s_dummy;
+}
+
+std::atomic<uint32_t> g_uberDraws{0};
+} // namespace
+
+void prepare_uber_pipeline(const PipelineConfig& config) {
+  static const bool s_off = std::getenv("SH_NO_UBER") != nullptr;
+  if (!s_off)
+    uber_pipeline_ref(config);
+}
+
+wgpu::RenderPipeline create_pipeline(const PipelineConfig& config) {
+  return build_pipeline(config, [](const wgpu::RenderPipelineDescriptor& descriptor, const std::string& wgsl) {
+    wgpu::RenderPipeline pipeline = g_device.CreateRenderPipeline(&descriptor);
+    if (pop_pipeline_scopes()) {
+      dump_rejected_pipeline(wgsl);
+      return wgpu::RenderPipeline{};
     }
-    return {};
-  }
-  return pipeline;
+    return pipeline;
+  });
+}
+
+// Parallel compile: Dawn runs the HLSL/DXC compile and PSO creation of each async pipeline on its
+// worker pool, so the pipeline thread can keep several in flight instead of one at a time. done
+// runs on whichever thread completes it (AllowSpontaneous), possibly before this returns.
+void create_pipeline_async(const PipelineConfig& config, std::function<void(wgpu::RenderPipeline)> done) {
+  build_pipeline(config, [&](const wgpu::RenderPipelineDescriptor& descriptor, const std::string& wgsl) {
+    if (pop_pipeline_scopes()) {
+      dump_rejected_pipeline(wgsl);
+      done({});
+      return 0;
+    }
+    g_device.CreateRenderPipelineAsync(
+        &descriptor, wgpu::CallbackMode::AllowSpontaneous,
+        [done = std::move(done), wgsl](wgpu::CreatePipelineAsyncStatus status, wgpu::RenderPipeline pipeline,
+                                       wgpu::StringView message) {
+          if (status != wgpu::CreatePipelineAsyncStatus::Success) {
+            Log.error("pipeline rejected (draws using it are skipped): {}", message);
+            dump_rejected_pipeline(wgsl);
+            done({});
+            return;
+          }
+          done(std::move(pipeline));
+        });
+    return 0;
+  });
 }
 
 void render(const DrawData& data, const wgpu::RenderPassEncoder& pass) {
+  // Hybrid mode: the specific pipeline wasn't ready at submit; if it still isn't, draw with the
+  // ubershader of this fixed state instead of skipping the draw.
+  if (data.uberPipeline != 0 && (data.forceUber || !try_bind_pipeline(data.pipeline, pass))) {
+    if (!try_bind_pipeline(data.uberPipeline, pass)) {
+      count_skipped_draw();
+      return;
+    }
+    g_uberDraws.fetch_add(1, std::memory_order_relaxed);
+    const std::array vsOffsets{data.uniformRange.offset};
+    pass.SetBindGroup(1, g_uniformBindGroup, vsOffsets.size(), vsOffsets.data());
+    const std::array psOffsets{data.uberUniformRange.offset};
+    pass.SetBindGroup(2, g_uniformBindGroup, psOffsets.size(), psOffsets.data());
+    pass.SetBindGroup(3, find_bind_group(data.uberTextureBindGroup));
+    pass.SetVertexBuffer(0, g_vertexBuffer, data.vertRange.offset, data.vertRange.size);
+    pass.SetIndexBuffer(g_indexBuffer, wgpu::IndexFormat::Uint16, data.idxRange.offset, data.idxRange.size);
+    pass.DrawIndexed(data.indexCount);
+    return;
+  }
   if (!bind_pipeline(data.pipeline, pass)) {
     return;
   }
@@ -930,10 +1086,51 @@ bool submit_draw_plan(const gxc::DrawPlan& plan) {
       ++g_textureCacheStats.raw_fallback;
     }
     g_texPerfMs[2] += std::chrono::duration<double, std::milli>(PerfClock::now() - perf_t2).count();
+    // Debug: SH_TEX_CHURN=1 logs every texture decode+upload (tex_churn.txt): which guest textures
+    // are rebuilt and how often (same address, new content every frame = churn).
+    static FILE* s_churn = std::getenv("SH_TEX_CHURN") ? std::fopen("tex_churn.txt", "w") : nullptr;
+    if (s_churn != nullptr) {
+      std::fprintf(s_churn, "%llu %08X %ux%u f%u lv%u tex %016llx key %016llx tlut %08X/%u ui%d %.2f ms\n",
+                   (unsigned long long)g_frameCounter, address, width, height, format, level_count,
+                   (unsigned long long)texel_hash, (unsigned long long)content_hash, tlut_address, tlut_entries,
+                   plan.ui_2d ? 1 : 0, std::chrono::duration<double, std::milli>(PerfClock::now() - perf_t0).count());
+      std::fflush(s_churn);
+    }
     g_textureCache.emplace(key, handle);
     g_textureAddrKey[addr_slot] = key;
     return handle;
   };
+
+  // Hybrid mode: when the specific pipeline isn't built yet, also prepare the ubershader's data
+  // (render() picks whichever is ready). SH_PIPE_FORCE_UBER=1 draws everything with the uber
+  // (validation: captures must match the specific pipelines); SH_NO_UBER=1 turns hybrid off.
+  static const bool s_forceUber = std::getenv("SH_PIPE_FORCE_UBER") != nullptr;
+  static const bool s_noUber = std::getenv("SH_NO_UBER") != nullptr;
+  const PipelineConfig pipeConfig{
+      .version = GXCorePipelineConfigVersion,
+      .key = plan.pipeline,
+      .msaaSamples = get_sample_count(),
+  };
+  const PipelineRef specificRef = pipeline_ref(pipeConfig);
+  bool wantUber = false;
+  if (!s_noUber) {
+    static absl::flat_hash_set<PipelineRef> s_readyRefs;  // render thread only; refs never un-ready
+    if (s_forceUber) {
+      wantUber = true;
+    } else if (!s_readyRefs.contains(specificRef)) {
+      if (pipeline_ready(specificRef))
+        s_readyRefs.insert(specificRef);
+      else
+        wantUber = true;
+    }
+  }
+  PipelineRef uberRef = 0;
+  if (wantUber) {
+    uberRef = uber_pipeline_ref(pipeConfig);
+    wantUber = s_forceUber || pipeline_ready(uberRef);
+  }
+  std::array<TextureHandle, 8> uberTex;
+  std::array<wgpu::Sampler, 8> uberSamp;
 
   BindGroupRef textureBindGroup = 0;
   if (plan.pipeline.shader.textured != 0) {
@@ -1035,6 +1232,10 @@ bool submit_draw_plan(const gxc::DrawPlan& plan) {
               .entries = entries.data(),
           };
           textureBindGroup = bind_group_ref(descriptor);
+          if (wantUber) {
+            uberTex[0] = bound;
+            uberSamp[0] = sampler;
+          }
         }
       }
     } else {
@@ -1067,6 +1268,10 @@ bool submit_draw_plan(const gxc::DrawPlan& plan) {
             .binding = 2u * t, .textureView = bound->sampleTextureView.Get()};
         entries[entryCount++] = WGPUBindGroupEntry{.binding = 2u * t + 1u,
                                                    .sampler = heldSamplers[heldCount].Get()};
+        if (wantUber) {
+          uberTex[t] = bound;
+          uberSamp[t] = heldSamplers[heldCount];
+        }
         ++heldCount;
       }
       if (!complete)
@@ -1124,12 +1329,32 @@ bool submit_draw_plan(const gxc::DrawPlan& plan) {
     }
   }
 
+  Range uberUniformRange{};
+  BindGroupRef uberTextureBindGroup = 0;
+  if (wantUber) {
+    gxc::UberPixelConstants upc;
+    upc.psc = plan.pixel_constants;
+    upc.cfg = gxc::pack_uber_config(plan.pipeline.shader);
+    uberUniformRange = push_uniform(reinterpret_cast<const uint8_t*>(&upc), sizeof(upc));
+    const UberDummy& dummy = uber_dummy();
+    std::array<WGPUBindGroupEntry, 16> entries{};
+    for (uint32_t t = 0; t < 8u; ++t) {
+      entries[2u * t] = WGPUBindGroupEntry{
+          .binding = 2u * t, .textureView = uberTex[t] ? uberTex[t]->sampleTextureView.Get() : dummy.view.Get()};
+      entries[2u * t + 1u] = WGPUBindGroupEntry{
+          .binding = 2u * t + 1u, .sampler = uberSamp[t] ? uberSamp[t].Get() : dummy.sampler.Get()};
+    }
+    const WGPUBindGroupDescriptor descriptor{
+        .label = {"GXCore Uber Texture Bind Group", WGPU_STRLEN},
+        .layout = texture_bind_group_layout(0xFFu).Get(),
+        .entryCount = entries.size(),
+        .entries = entries.data(),
+    };
+    uberTextureBindGroup = bind_group_ref(descriptor);
+  }
+
   push_draw_command(DrawData{
-      .pipeline = pipeline_ref(PipelineConfig{
-          .version = GXCorePipelineConfigVersion,
-          .key = plan.pipeline,
-          .msaaSamples = get_sample_count(),
-      }),
+      .pipeline = specificRef,
       .vertRange = vertRange,
       .idxRange = idxRange,
       .uniformRange = uniformRange,
@@ -1137,11 +1362,20 @@ bool submit_draw_plan(const gxc::DrawPlan& plan) {
       .indexCount = static_cast<uint32_t>(plan.indices.size()),
       .textureBindGroup = textureBindGroup,
       .tev = tev,
+      .forceUber = s_forceUber,
+      .uberPipeline = wantUber ? uberRef : 0,
+      .uberUniformRange = uberUniformRange,
+      .uberTextureBindGroup = uberTextureBindGroup,
   });
   return true;
 }
 
 } // namespace aurora::gfx::gxcore
+
+// perf.log: draws drawn with the ubershader (hybrid mode) since the last call.
+extern "C" unsigned sh_uber_draws_take() {
+  return aurora::gfx::gxcore::g_uberDraws.exchange(0, std::memory_order_relaxed);
+}
 
 // perf.log: new textures since last call and their cost (ms) split decode / replace+upscale / upload.
 extern "C" void sh_texture_perf_take(unsigned* count, double ms[3]) {

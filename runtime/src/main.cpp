@@ -2,7 +2,9 @@
 //
 // Boots the recompiled main.dol against the game data exported from the user's own disc into
 // game/ (next to the executable), the way the console's IPL and apploader would.
+#include <algorithm>
 #include <chrono>
+#include <cwchar>
 #include <cstdlib>
 #include "runtime.h"
 
@@ -270,8 +272,59 @@ void sh::ClearCachesOnExit() {
 
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) { return RunGame(); }
 
+extern "C" void sh_gpu_process_events();
+
+// --precompile (started hidden by the launcher after installing): opens the renderer only, lets
+// the pipeline thread compile the bundled seed list (initial_pipeline_cache.db) into the GPU
+// shader cache, prints "done total" progress lines on stdout and exits. The first real launch
+// then loads the compiled shaders instead of building them while the menus wait.
+static int RunPrecompile() {
+    SettingsLoad(ExeDir() / "SonicHeroes.ini");
+    AuroraBackendConfig cfg{};
+    cfg.app_name = "Sonic Heroes";
+    cfg.window_width = 640;
+    cfg.window_height = 360;
+    cfg.vsync = false;
+    cfg.start_fullscreen = false;
+    cfg.msaa = g_settings.msaa;  // same MSAA variants the game will ask for
+    char arg0[] = "SonicHeroes";
+    char* argv[] = {arg0, nullptr};
+    if (!dol_aurora_initialize(1, argv, &cfg)) {
+        Log("precompile: no se pudo abrir el renderer");
+        return 1;
+    }
+    const HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
+    const auto t0 = std::chrono::steady_clock::now();
+    uint32_t peak = 0, last_done = UINT32_MAX;
+    for (;;) {
+        sh_gpu_process_events();
+        const uint32_t queued = PipelinesQueued();
+        peak = (std::max)(peak, queued);
+        const uint32_t done = peak - queued;
+        if (done != last_done && out != nullptr && out != INVALID_HANDLE_VALUE) {
+            char line[48];
+            const int n = std::snprintf(line, sizeof line, "%u %u\n", done, peak);
+            DWORD written = 0;
+            WriteFile(out, line, (DWORD)n, &written, nullptr);
+            last_done = done;
+        }
+        const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        if (queued == 0 || secs > 300.0)
+            break;
+        Sleep(15);
+    }
+    Log("precompile: %u pipelines en %.1f s", peak,
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+    dol_aurora_shutdown();
+    return 0;
+}
+
 static int RunGameImpl() {
     const auto exe_dir = ExeDir();
+    if (std::wcsstr(GetCommandLineW(), L" --precompile") != nullptr) {
+        g_log = _wfopen((exe_dir / "precompile.log").c_str(), L"w");
+        return RunPrecompile();
+    }
 #ifdef SH_DEBUG_TOOLS
     g_log = _wfopen((exe_dir / "debugHeroes.log").c_str(), L"w");  // own log: can run beside the game
 #else
