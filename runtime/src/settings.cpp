@@ -54,6 +54,7 @@ struct AuroraRecompMenu {
     int (*mods_restart)();
     bool* hd_font;
     int* renderer;  // AuroraBackend, applies on restart
+    bool* nitpick_team_select;
 };
 void aurora_set_recomp_menu(const AuroraRecompMenu* menu);
 }
@@ -131,7 +132,11 @@ const char kDefaultIni[] =
     "; buttons: iconos de botones: auto (segun el mando), gamecube, xbox o playstation\n"
     "buttons = auto\n"
     "; mods: carga la carpeta mods\\ (packs de texturas de Dolphin y archivos del disco)\n"
-    "mods = true\n";
+    "mods = true\n"
+    "; nitpicks: detalles del juego original que se pueden pulir (false = como en la consola)\n"
+    "; nitpick_team_select: seleccion de equipo con los personajes completos desde el primer frame\n"
+    ";   (el juego oculta 2 frames parpados, pestanas y alas de los recien elegidos)\n"
+    "nitpick_team_select = false\n";
 
 std::string Trim(std::string s) {
     while (!s.empty() && isspace((unsigned char)s.back()))
@@ -241,6 +246,8 @@ void SettingsLoad(const std::filesystem::path& path) {
         s.pillarbox_2d = ParseBool(it->second);
     if (auto it = kv.find("hd_font"); it != kv.end())
         s.hd_font = ParseBool(it->second);
+    if (auto it = kv.find("nitpick_team_select"); it != kv.end())
+        s.nitpick_team_select = ParseBool(it->second);
     if (auto it = kv.find("clear_cache_on_exit"); it != kv.end())
         s.clear_cache_on_exit = ParseBool(it->second);
     if (auto it = kv.find("volume"); it != kv.end())
@@ -322,6 +329,7 @@ void SettingsSave() {
         {"buttons", std::array<const char*, 4>{"auto", "gamecube", "xbox", "playstation"}[std::clamp(s.button_style, 0, 3)]},
         {"mods", s.mods ? "true" : "false"},
         {"mods_disabled", s.mods_disabled},
+        {"nitpick_team_select", s.nitpick_team_select ? "true" : "false"},
     };
     std::vector<std::string> lines;
     std::map<std::string, bool> written;
@@ -388,7 +396,8 @@ void SettingsApplyRenderer() {
                 &g_settings.volume,    &g_settings.language, &g_settings.button_style,
                 &g_settings.music_volume, &g_settings.sfx_volume, &g_settings.voice_volume, &g_settings.hud_filter, &MenuApply,
                 &SettingsSave, &g_settings.mods, &ModsCount, &ModsName, &ModsDesc, &ModsGet, &ModsSet,
-                &ModsNeedRestart, &g_settings.hd_font, &g_settings.renderer};
+                &ModsNeedRestart, &g_settings.hd_font, &g_settings.renderer,
+                &g_settings.nitpick_team_select};
         aurora_set_recomp_menu(&menu);
         PcMenuInit();
         HdTextInit();

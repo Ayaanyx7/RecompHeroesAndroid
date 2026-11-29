@@ -36,7 +36,7 @@ constexpr uint64_t kOptionsHex[2] = {0x42c9bc618d433e21ull, 0x363f39cfb06b0cb9ul
 
 
 // SH_SETAT="t:key=v,key=v;t:key=v": at t seconds (SH_BURST clock) change those settings
-// (aspect 0/1/2, scale, fs, vsync, hud, hudf, tex, aniso, shine, fps, pillar, btn).
+// (aspect 0/1/2, scale, fs, vsync, hud, hudf, tex, aniso, shine, fps, pillar, btn, nitteam).
 struct SetAt {
     double t;
     std::string changes;
@@ -101,6 +101,8 @@ void ApplySetAt(const std::string& changes) {
             g.pillarbox_2d = i != 0;
         else if (k == "btn")
             g.button_style = i;
+        else if (k == "nitteam")
+            g.nitpick_team_select = i != 0;
     }
     Log("SH_SETAT: %s", changes.c_str());
     SettingsApplyRenderer();

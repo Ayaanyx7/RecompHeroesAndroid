@@ -32,6 +32,7 @@ extern "C" struct AuroraRecompMenu {
   int (*mods_restart)();  // a change only applies when the game starts again
   bool* hd_font;          // game texts redrawn with the HD font (Nunito)
   int* renderer;          // AuroraBackend (0 auto, 2 D3D12, 1 D3D11, 4 Vulkan); applies on restart
+  bool* nitpick_team_select;  // Nitpicks (original-game quirks, off = original): team select parts
 };
 
 struct ImFont;

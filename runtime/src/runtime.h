@@ -118,6 +118,8 @@ struct Settings {
     bool clear_cache_on_exit = false;  // delete the shader caches on exit (and at start): fresh runs
     bool hd_font = false;      // game texts redrawn in HD with Nunito (SonicHeroes.pak)
     bool model_shine = true;   // environment-map shine on the playable characters
+    // Nitpicks: quirks of the original game, smoothed only on request (default off = original).
+    bool nitpick_team_select = false;  // team select characters complete from their first frame
     bool show_fps = true;      // FPS counter, top-left
     int hud_filter = 1;         // HUD/menu art: 0 original, 1 bilinear, 2 scale2x 4x upscale
     bool texture_smooth = true;  // bilinear/trilinear instead of the game's point sampling

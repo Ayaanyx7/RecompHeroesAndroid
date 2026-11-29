@@ -173,8 +173,10 @@
     tildes e íes; por abajo jotas y exclamaciones. Con fuente HD la sombra del texto no es HD (chirría).
     Arreglo: letras encajadas en las filas que muestra el juego (2..23,5) y sombra con la hoja HD (la pasada
     de sombra pedía mipmaps y el gancho HD la rechazaba). Verificado en pistas en español.
-40. **Selección de equipo: Rouge sin pestañas ni alas** — HECHO (fallo usuario 2026-11-29). Al cambiar a Team
-    Dark, los 2 primeros frames Rouge salía sin párpados, pestañas ni alas (hueco transparente en los ojos).
-    Era el juego: adv_player (advertiseD) no dibuja esas partes hasta su 3.ª actualización (antes salen mal
-    puestas). Arreglo: la primera actualización se ejecuta tres veces (`[wrap] fn_1_5E8C`, hle.cpp). Verificado
-    con ráfaga por frame: Sonic -> Dark -> Rose -> Chaotix y vuelta, primer frame completo.
+40. **Selección de equipo: Rouge sin pestañas ni alas** — HECHO como opción (fallo usuario 2026-11-29). Al
+    cambiar a Team Dark, los 2 primeros frames Rouge sale sin párpados, pestañas ni alas (hueco transparente
+    en los ojos). Es el juego: adv_player (advertiseD) no dibuja esas partes hasta su 3.ª actualización (antes
+    salen mal puestas). Regla: no cambiar el comportamiento base del juego. Queda en Opciones PC > Nitpicks >
+    "Personajes completos al elegir equipo" (`nitpick_team_select`, por defecto desactivado): la primera
+    actualización se ejecuta tres veces (`[wrap] fn_1_5E8C`, hle.cpp). Verificado con ráfaga por frame:
+    desactivado igual que el original, activado primer frame completo.

@@ -256,6 +256,20 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
     cats.push_back(std::move(lang));
   }
 
+  // Nitpicks: quirks of the original game, smoothed only on request (all off = the console game).
+  if (m.nitpick_team_select != nullptr) {
+    Category nit{T("Nitpicks"), {}};
+    auto [g, s] = toggle(m.nitpick_team_select);
+    nit.opts.push_back({T("Personajes completos al elegir equipo"),
+                        T("Al cambiar de equipo en la selección, el juego oculta durante 2 fotogramas los párpados, "
+                        "pestañas y alas de los personajes nuevos (Rouge sale un instante sin ellos). Activado: "
+                        "completos desde el primer fotograma. Desactivado: como el juego original."),
+                        Kind::Toggle, g, s, {T("No"), T("Sí")}, 0, 0, 1,
+                        T("Pequeños detalles del juego original que se pueden pulir. Desactivados: el juego tal "
+                        "cual es en la consola.")});
+    cats.push_back(std::move(nit));
+  }
+
   if (m.mods != nullptr && m.mod_count != nullptr) {
     Category mods{"Mods", {}};
     auto [g, s] = toggle(m.mods);

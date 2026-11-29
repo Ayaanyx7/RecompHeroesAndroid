@@ -332,13 +332,13 @@ void wrap_fn_800813F4(PPCContext& ctx, uint8_t* base) { PlayerDisp<sub_800813F4_
 // Team select characters (advertiseD adv_player): Disp (fn_1_5CBC) only draws the extra clumps
 // (eyelids and eyelashes at +0xEC, wings at +0xC4/+0xD8) once the frame counter at +0x194 (0 at
 // creation, +1 per Exec) passes 2, because the first updates still pose them wrong (Rouge's wings
-// open, away from her back). A newly picked team so showed Rouge without them for 2 frames. Here a
-// new character's first Exec (fn_1_5E8C) runs three times: its first drawn frame is already the
-// settled one, with every part.
+// open, away from her back), so a newly picked team shows Rouge without them for 2 frames. That is
+// the original game: kept by default. Nitpick option (nitpick_team_select): a new character's first
+// Exec (fn_1_5E8C) runs three times, so its first drawn frame is already the settled one.
 PPC_EXTERN_FUNC(sub_90005F78_orig);
 void wrap_fn_1_5E8C(PPCContext& ctx, uint8_t* base) {
     const uint32_t self = ctx.r[3];
-    const int runs = Read32(self + 0x194u) == 0u ? 3 : 1;
+    const int runs = sh::g_settings.nitpick_team_select && Read32(self + 0x194u) == 0u ? 3 : 1;
     for (int i = 0; i < runs; ++i) {
         ctx.r[3] = self;
         sub_90005F78_orig(ctx, base);
