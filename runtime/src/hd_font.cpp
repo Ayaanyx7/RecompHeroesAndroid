@@ -211,11 +211,16 @@ int Classify(const uint8_t* mask, int& x0, int& x1) {
 
 // The letter drawn with Nunito in a 96x96 cell: centred on the game letter's ink span [x0, x1]
 // (low-res columns), same cap height and baseline, squeezed if wider than that span allows.
-// cw x ch low-res box (cap top / baseline rows in it), drawn at 4x.
+// cw x ch low-res box (cap top / baseline rows in it), drawn at 4x. Ink stays inside 4x rows
+// [topHd, botHd] (0 = the whole box): accents above shrink the letter about the baseline, as the
+// game's font does with its accented capitals; descenders below only shorten the part under the
+// baseline (j, g, ¡), so the letter keeps its size.
 const std::vector<uint8_t>& Draw(int code, int x0, int x1, int capTop = kCapTop, int baseline = kBaseline,
-                                 int cw = kCell, int ch = kCell) {
-    const uint64_t key = (uint64_t(code) << 40) | (uint64_t(x0) << 32) | (uint64_t(x1) << 24) |
-                         (uint64_t(capTop) << 18) | (uint64_t(baseline) << 12) | (uint64_t(cw) << 6) | uint64_t(ch);
+                                 int cw = kCell, int ch = kCell, int topHd = 0, int botHd = 0) {
+    // (the limits are fixed per kind of texture: one bit tells them apart)
+    const uint64_t key = (uint64_t(topHd != 0) << 63) | (uint64_t(code) << 40) | (uint64_t(x0) << 32) |
+                         (uint64_t(x1) << 24) | (uint64_t(capTop) << 18) | (uint64_t(baseline) << 12) |
+                         (uint64_t(cw) << 6) | uint64_t(ch);
     if (auto it = g_drawn.find(key); it != g_drawn.end())
         return it->second;
     const int W = cw * kScale, H = ch * kScale;
@@ -232,18 +237,38 @@ const std::vector<uint8_t>& Draw(int code, int x0, int x1, int capTop = kCapTop,
         const float span = float(x1 - x0 + 1 + 2) * kScale;
         const float sx = std::min(1.f, span / (b.Width * scale));
         const float cx = (x0 + x1 + 1) * 0.5f * kScale, base = float(baseline * kScale);
-        // Keep accents and descenders inside the cell: shrink about the baseline if needed.
-        const float top = base + (b.Y - g_base) * scale, bottom = base + (b.Y + b.Height - g_base) * scale;
+        const float topLim = topHd > 0 ? float(topHd) : 1.f;
+        const float botLim = botHd > 0 ? float(botHd) : H - 1.f;
+        // Accents: shrink about the baseline until the top fits.
+        const float top = base + (b.Y - g_base) * scale;
         float k = 1.f;
-        if (top < 1.f)
-            k = std::min(k, (base - 1.f) / (base - top));
-        if (bottom > H - 1.f)
-            k = std::min(k, (H - 1.f - base) / (bottom - base));
+        if (top < topLim)
+            k = (base - topLim) / (base - top);
         Matrix mx;
         mx.Translate(cx, base);
         mx.Scale(scale * sx * k, scale * k);
         mx.Translate(-(b.X + b.Width * 0.5f), -g_base);
         p.Transform(&mx);
+        // Descenders: squeeze only what is under the baseline (control points included, so the
+        // curves stay inside too).
+        if (const INT n = p.GetPointCount(); n > 0) {
+            std::vector<PointF> pts(static_cast<size_t>(n));
+            std::vector<BYTE> types(static_cast<size_t>(n));
+            p.GetPathPoints(pts.data(), n);
+            p.GetPathTypes(types.data(), n);
+            float bottom = base;
+            for (const PointF& q : pts)
+                bottom = std::max(bottom, q.Y);
+            if (bottom > botLim) {
+                const float f = (botLim - base) / (bottom - base);
+                for (PointF& q : pts)
+                    if (q.Y > base)
+                        q.Y = base + (q.Y - base) * f;
+                GraphicsPath squeezed(pts.data(), types.data(), n, FillModeWinding);
+                p.Reset();
+                p.AddPath(&squeezed, FALSE);
+            }
+        }
         Bitmap bmp(W, H, PixelFormat32bppARGB);
         Graphics g(&bmp);
         g.SetSmoothingMode(SmoothingModeAntiAlias);
@@ -347,7 +372,9 @@ void BuildSheet(Sheet& sh) {
                     x0 = std::min(x0, x - bx0), x1 = std::max(x1, x - bx0);
         if (x1 < 0)
             continue;
-        const std::vector<uint8_t>& a = Draw(wc, x0, x1, g_sheetCap, g_sheetBase, bx1 - bx0, kRow);
+        // The game's quads show rows 2 to 23.5 of the 26 (row 0: markers; measured in game).
+        const std::vector<uint8_t>& a =
+            Draw(wc, x0, x1, g_sheetCap, g_sheetBase, bx1 - bx0, kRow, 2 * kScale, 23 * kScale + 1);
         const int W = (bx1 - bx0) * kScale;
         for (int y = kScale; y < kRow * kScale; ++y)  // below the marker line
             for (int x = 0; x < W; ++x)

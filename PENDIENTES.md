@@ -169,7 +169,9 @@
     Brillo de los modelos: debe afectar solo a personajes jugables (ahora apaga también anillos y entorno).
     HECHO: dibujos de personajes marcados (XF 0x104F por `[wrap]` del generador); brillo off = etapa del mapa
     de entorno lee negro solo en ellos (arregla también los destellos blancos según el ángulo). Verificado.
-39. **Fuente HD: letras cortadas y sombra baja resolución** (fallo usuario 2026-11-29). Se cortan por arriba
+39. **Fuente HD: letras cortadas y sombra baja resolución** — HECHO (fallo usuario 2026-11-29). Se cortan por arriba
     tildes e íes; por abajo jotas y exclamaciones. Con fuente HD la sombra del texto no es HD (chirría).
+    Arreglo: letras encajadas en las filas que muestra el juego (2..23,5) y sombra con la hoja HD (la pasada
+    de sombra pedía mipmaps y el gancho HD la rechazaba). Verificado en pistas en español.
 40. **Selección de equipo: Rouge sin pestañas ni alas 1 frame** (fallo usuario 2026-11-29). Al cambiar a Team Dark,
     durante 1 frame Rouge sale sin pestañas ni alas (partes con transparencia).

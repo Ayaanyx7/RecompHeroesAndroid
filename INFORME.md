@@ -253,6 +253,13 @@ Fecha: 2026-11-27 · Objetivo: G9SE8P (GameCube, USA)
    render guarda por dibujo). Con brillo desactivado, solo en esos dibujos la etapa TEV del mapa de
    entorno (aditivo: env x luz -> registro, otra etapa suma registro x konst) lee negro. Antes se movían
    las coordenadas: muestra dependiente de la cámara (destellos blancos) y anillos/entorno sin brillo.
+14. **Fuente HD: letras cortadas y sombra (2026-11-29).** Las hojas `font/a_euascii_*` (subtítulos y pistas)
+   se ven por quads que solo muestran las filas 2 a 23,5 de cada banda de 26 (medido en juego). Las letras
+   Nunito se encajan ahí: lo que sobresale por arriba (tildes de mayúsculas) encoge la letra sobre la línea
+   base, como la fuente original; lo que baja (j, g, ¡) se comprime solo bajo la línea base. La sombra es
+   otra pasada (blend dst x (1 - src)) con la misma hoja pero filtro con mipmaps: la caché pedía 9 niveles
+   y el gancho HD exigía 1, así que la sombra salía de la hoja original. Ahora el gancho acepta cualquier
+   número de niveles y sube la HD con uno.
 9. **Giro de los anillos (acelera, frena y cambia de sentido): comportamiento original, no es un fallo.**
    - El Exec de cada anillo (`stage01D` `fn_3_8FF0`, recompilado como `sub_908090E4`) hace en cada frame `angX += 0x40` y `spin += 7.0 · sin(angX)`. Solo el tipo 4 usa `spin += 1.0`.
    - La velocidad oscila entre +7° y −7° por frame, con un periodo de 65536/64 = 1024 frames (~17 s).

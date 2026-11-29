@@ -1008,9 +1008,11 @@ bool submit_draw_plan(const gxc::DrawPlan& plan) {
         const float scale = gxc::g_texture_draw_scale(texel_hash, &shift_x);
         gxc::set_ui_draw_scale(address, scale, shift_x);
       }
-      // HD font: the game's text atlas redrawn at 4x with our font (wins over texture packs).
+      // HD font: the game's text atlas redrawn at 4x with our font (wins over texture packs). Any
+      // level count: the subtitle shadow samples the same sheet with a mipmapped filter (the sheet
+      // itself has one level), and must get the HD letters too.
       if (gxc::g_hd_font_atlas != nullptr && width == height && (width == 512u || width == 256u) && format == 9u &&
-          level_count == 1u && decoded.size() >= size_t(width) * height * 4u &&
+          decoded.size() >= size_t(width) * height * 4u &&
           gxc::g_hd_font_atlas(decoded.data(), width, height, nullptr)) {
         std::vector<uint8_t> hd = gxc::upscale_ui_4x(decoded.data(), width, height);
         gxc::g_hd_font_atlas(decoded.data(), width, height, hd.data());
@@ -1018,6 +1020,7 @@ bool submit_draw_plan(const gxc::DrawPlan& plan) {
         own_replacement = true;
         up_w = width * 4u;
         up_h = height * 4u;
+        level_count = 1;
       } else if (gxc::g_texture_replace != nullptr) {
         std::vector<uint8_t> repl;
         uint32_t rw = 0, rh = 0;
