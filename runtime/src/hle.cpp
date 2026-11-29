@@ -385,3 +385,93 @@ void hook_OSSetAlarm(PPCContext& ctx, uint8_t*) {
         Log("OSSetAlarm(ticks %08X%08X) from %s", ctx.r[5], ctx.r[6], SymbolName(ctx.lr));
 }
 
+
+// ---- PRS decompression (Expand2__FPvPv, 0x800D52AC) ------------------------------------------
+// Native SEGA PRS decoder, same output as the game's routine. Interrupts are checked every 16 KB
+// of output (the guest loop checks them per token), so audio/DVD callbacks are not held back.
+static uint32_t Prs(PPCContext& ctx, uint8_t* base, uint32_t src_ea, uint32_t dst_ea, uint8_t* out_override) {
+    const uint8_t* s = PPC_HOST(base, src_ea);
+    uint8_t* const d0 = out_override ? out_override : PPC_HOST(base, dst_ea);
+    uint8_t* d = d0;
+    uint32_t bits = *s++, nbits = 9;
+    auto bit = [&]() -> uint32_t {
+        if (--nbits == 0) {
+            bits = *s++;
+            nbits = 8;
+        }
+        const uint32_t b = bits & 1u;
+        bits >>= 1;
+        return b;
+    };
+    uint8_t* next_check = d + 16384;
+    for (;;) {
+        if (bit()) {
+            *d++ = *s++;
+            continue;
+        }
+        int32_t off;
+        uint32_t len;
+        if (bit()) {
+            const uint32_t lo = s[0], v = lo | (uint32_t)s[1] << 8;
+            s += 2;
+            if (v == 0)
+                break;
+            off = (int32_t)((v >> 3) | 0xFFFFE000u);
+            len = lo & 7u;
+            len = len == 0 ? (uint32_t)*s++ + 1u : len + 2u;
+        } else {
+            len = bit() << 1;
+            len |= bit();
+            len += 2u;
+            off = (int32_t)((uint32_t)*s++ | 0xFFFFFF00u);
+        }
+        const uint8_t* from = d + off;
+        if ((uint32_t)-off >= len) {
+            std::memcpy(d, from, len);
+        } else {
+            for (uint32_t i = 0; i < len; ++i)  // overlapping run: forward byte copy repeats the pattern
+                d[i] = from[i];
+        }
+        d += len;
+        if (d >= next_check && out_override == nullptr) {
+            next_check = d + 16384;
+            if (g_ppc_irq_pending)
+                ppc_interrupt_check(ctx, base, 0x800D52C0u);
+        }
+    }
+    return (uint32_t)(d - d0);
+}
+
+#ifdef SH_PRS_VERIFY
+// Verification build (define SH_PRS_VERIFY and move Expand2__FPvPv from [hle] to [hook] in recomp.ini):
+// decode natively into a host buffer, run the game's routine, compare. 2026-11-29: Seaside Hill load,
+// 701 calls, 0 different; native 26.8 ms vs game 48.7 ms.
+void hook_Expand2__FPvPv(PPCContext& ctx, uint8_t* base) {
+    static thread_local bool inside = false;
+    if (inside)
+        return;
+    static std::vector<uint8_t> buf(8u << 20);
+    const uint32_t src = ctx.r[3], dst = ctx.r[4];
+    const auto t0 = std::chrono::steady_clock::now();
+    const uint32_t n = Prs(ctx, base, src, dst, buf.data());
+    const auto t1 = std::chrono::steady_clock::now();
+    PPCContext c = ctx;
+    inside = true;
+    LookupFunc(0x800D52ACu)(c, base);
+    inside = false;
+    const auto t2 = std::chrono::steady_clock::now();
+    const bool same = c.r[3] == n && std::memcmp(PPC_HOST(base, dst), buf.data(), n) == 0;
+    static uint32_t calls = 0, bad = 0;
+    static double native_ms = 0, guest_ms = 0;
+    ++calls;
+    bad += same ? 0 : 1;
+    native_ms += std::chrono::duration<double, std::milli>(t1 - t0).count();
+    guest_ms += std::chrono::duration<double, std::milli>(t2 - t1).count();
+    char line[160];
+    std::snprintf(line, sizeof line, "prs: %u llamadas, %u distintas, tam %u%s | nativo %.1f ms, juego %.1f ms", calls,
+                  bad, n, same ? "" : " DISTINTA", native_ms, guest_ms);
+    PerfText(line);
+}
+#else
+void hle_Expand2__FPvPv(PPCContext& ctx, uint8_t* base) { ctx.r[3] = Prs(ctx, base, ctx.r[3], ctx.r[4], nullptr); }
+#endif

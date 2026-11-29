@@ -212,6 +212,9 @@ Fecha: 2026-11-27 · Objetivo: G9SE8P (GameCube, USA)
    - **Carga de nivel** (medido, sin arreglar): frames de 30-94 ms; el disco no pesa (<=7 ms por frame). El
      trabajo es la descompresión PRS (`Expand2`) y la espera activa del juego en `GXReadDrawSync` hasta que el
      hilo render parsea la FIFO anterior al token (ver PENDIENTES 35d).
+   - **PRS nativo (hecho):** `Expand2__FPvPv` (0x800D52AC) reemplazado por decodificador nativo en `hle.cpp`
+     (`[hle]` en recomp.ini; chequea interrupciones cada 16 KB). Verificado contra la rutina del juego: 701
+     llamadas en carga de Seaside Hill, 0 diferencias (`SH_PRS_VERIFY`). Peor frame de carga de fase 42-46 → 31-36 ms.
    - **Espera de tokens GX en juego (arreglado):** RenderWare (`fn_801ADE4C` -> `fn_801B2894`) pide
      `GXSetDrawSync` y gira en `GXReadDrawSync` hasta que la GPU pasa el token, ~3 veces por frame. Cada espera
      duraba lo que el hilo render tardaba en parsear lo no publicado (publicacion cada 48 KB): 1,27 ms de media,

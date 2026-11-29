@@ -153,5 +153,6 @@
     worker ~11 % (los 0,45/0,3/0,2 "núcleos" de antes eran sesgo de ticks). Coste por draw muy repartido
     (build_draw_plan ~27 % del render, resto 2-5 % cada cosa). Siguiente: decodificar vértices en GPU o
     repartir build_draw_plan en hilos si en CPU lenta el render no llega.
+    PRS (`Expand2`) nativo hecho y verificado (0 diferencias en 701 llamadas); carga de fase peor 46 → 36 ms.
 33. **Menú de opciones PC: nada de modal gigante.** Debe ser nativo y funcionar como las opciones de Sonic Heroes:
     los rombos se van, queda el rombo a la izquierda y las opciones a la derecha. Quitar las fotos (previews).
