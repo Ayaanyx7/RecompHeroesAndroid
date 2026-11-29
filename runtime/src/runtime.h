@@ -46,6 +46,7 @@ void ThreadsInit();
 void DebugWatchInit();                // SH_WATCH (debug): hardware write watch on a guest address
 void DebugWatchFrame(bool options);
 void OptionsHexInit();                // PC hexagon art for the game's Options screen
+void PauseOptionsInit();              // pause menu Options line art (pause_options.cpp)
 void hle_OSSaveContextImpl(PPCContext& ctx);
 void hle_OSLoadContextImpl(PPCContext& ctx);
 // Per-fiber interrupt delivery frames (setjmp based).

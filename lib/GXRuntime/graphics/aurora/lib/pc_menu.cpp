@@ -1,6 +1,6 @@
 // PC options menu: the recomp's own settings (image, graphics, interface, sound, language) as a
 // full-screen, gamepad-driven menu in the style of the game's menus. It opens from the game's
-// Options screen (a prompt is shown there), with SELECT/VIEW/SHARE on a pad or F1 anywhere.
+// Options screen (PC hexagon) and from the in-stage pause menu (Options line).
 // The selected option's name and description are shown on the right.
 #include "pc_menu.hpp"
 
@@ -414,17 +414,27 @@ void draw(const AuroraRecompMenu* mp) {
     }
   }
 
+  // SH_PCMENU_CLOSE=<t>: closes the menu at t seconds, like B (automated tests of the menu
+  // opened from the game, e.g. the pause menu Options line).
+  {
+    static const char* s_close = std::getenv("SH_PCMENU_CLOSE");
+    static bool s_closed = false;
+    if (s_close != nullptr && !s_closed && g_open && ImGui::GetTime() >= std::atof(s_close)) {
+      s_closed = true;
+      set_open(mp, false);
+    }
+  }
   if (g_requestOpen.exchange(false) && !g_open) {
     set_open(mp, true);
     g_cat = 0;
     g_row = 0;
     g_confirmArmed = false;
   }
-  // Open / close.
-  const bool toggle_key = pressed({ImGuiKey_F1, ImGuiKey_GamepadBack}, false);
-  if (toggle_key)
-    set_open(mp, !g_open);
-  else if (g_open && pressed({ImGuiKey_Escape, ImGuiKey_GamepadFaceRight, ImGuiKey_Backspace}, false))
+  // Close. It only opens from the game's own menus (Options screen PC hexagon, pause menu
+  // Options line); F1 / SELECT no longer open it anywhere, but still close it like B does.
+  if (g_open && pressed({ImGuiKey_Escape, ImGuiKey_GamepadFaceRight, ImGuiKey_Backspace, ImGuiKey_F1,
+                         ImGuiKey_GamepadBack},
+                        false))
     set_open(mp, false);
 
   ImDrawList* dl = ImGui::GetForegroundDrawList();

@@ -230,7 +230,11 @@ void PadToQuad(std::vector<uint8_t>& rgba, uint32_t& w, uint32_t& h) {
 // The titles are pre-rendered words (white fill, blue outline) in advertise/<lang>/adv_option.one
 // of the player's disc. The letters P, C, "Setting" and s are cut from those words at startup and
 // set side by side, so the title uses the game's font. Nothing of the disc is shipped.
+}  // namespace
 
+// Disc file helpers (.one archives, RenderWare texture dictionaries), shared with the pause menu
+// Options line (pause_options.cpp).
+namespace sh::disc {
 std::vector<uint8_t> ReadAll(const std::filesystem::path& p) {
     std::vector<uint8_t> v;
     if (FILE* f = sh::plat::Fopen(p, "rb")) {
@@ -386,6 +390,10 @@ bool TxdTexture(const std::vector<uint8_t>& t, const char* name, Tex& out) {
     walk(walk, 0, t.size(), 0);
     return found;
 }
+}  // namespace sh::disc
+
+namespace {
+using namespace sh::disc;
 
 bool IsFill(const uint8_t* p) { return p[3] > 128 && std::min(p[0], p[1]) > 128; }
 

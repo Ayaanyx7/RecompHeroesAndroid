@@ -29,6 +29,7 @@ std::uint32_t g_watch_seen[kWatchMax] = {};
 unsigned g_watch_count = 0;
 std::uint32_t g_opt_alive_frame = 0;
 bool g_opt_pc_selected = false;
+PauseOpt g_pause_opt;
 namespace {
 // Options PC hexagon textures, GX RGBA8 (4x4 tiles: 32 bytes AR then 32 bytes GB per tile).
 struct OptTex {
@@ -37,7 +38,7 @@ struct OptTex {
   float scale = 1.f;  // texels per texel of the low-resolution art (HD art: 4)
   std::uint32_t levels = 1;  // mip levels stored back to back in gx
 };
-OptTex g_opt_tex[2];
+OptTex g_opt_tex[4];
 // Hexagon layout: everything moves left so the third upper hexagon fits (game's 4:3 NDC).
 constexpr float kOptLayoutDx = -0.10f;
 
@@ -70,7 +71,7 @@ void append_gx_rgba8(std::vector<std::uint8_t>& gx, const std::uint8_t* rgba, st
 
 void set_opt_texture_scaled(unsigned slot, std::uint32_t w, std::uint32_t h, const std::uint8_t* rgba,
                             float scale) {
-  if (slot >= 2u || rgba == nullptr || w == 0u || h == 0u)
+  if (slot >= 4u || rgba == nullptr || w == 0u || h == 0u)
     return;
   OptTex t;
   t.w = (w + 3u) & ~3u;
@@ -81,7 +82,7 @@ void set_opt_texture_scaled(unsigned slot, std::uint32_t w, std::uint32_t h, con
   g_opt_tex[slot] = std::move(t);
 }
 void set_opt_texture_mipped(unsigned slot, std::uint32_t w, std::uint32_t h, const std::uint8_t* rgba) {
-  if (slot >= 2u || rgba == nullptr || w == 0u || h == 0u)
+  if (slot >= 4u || rgba == nullptr || w == 0u || h == 0u)
     return;
   OptTex t;
   t.w = (w + 3u) & ~3u;
@@ -1737,6 +1738,33 @@ DrawPlan GxCoreState::build_draw_plan(const ar::ConsumedDraw& draw,
         plan.opt_cx = xs * cx + x_shift;
         plan.opt_cy = cy * yz;
       }
+      // In-stage pause menu Options line (runtime pause_options.cpp). Draw order there: box art,
+      // Continue, Restart, Quit, the PAUSE label, then the selection bar (4x4 texture); the bar is
+      // the first 4x4 texture after the Quit word in the frame.
+      if (hud && draw.texture.width != 0u && g_pause_opt.frame != 0u && g_hud_frame - g_pause_opt.frame <= 3u) {
+        static std::uint32_t s_quit_frame = ~0u, s_bar_frame = ~0u;
+        const std::uint32_t a = draw.texture.address & 0x1FFFFFFFu;
+        std::uint8_t role = kOptNone;
+        if (a == (g_pause_opt.head & 0x1FFFFFFFu)) {
+          role = kPauseHead;
+        } else if (a == (g_pause_opt.quit & 0x1FFFFFFFu)) {
+          role = kPauseQuit;
+          s_quit_frame = g_hud_frame;
+        } else if (draw.texture.width == 4u && draw.texture.height == 4u && s_quit_frame == g_hud_frame &&
+                   s_bar_frame != g_hud_frame) {
+          role = kPauseBar;
+          s_bar_frame = g_hud_frame;
+        }
+        if (role != kOptNone) {
+          plan.opt_role = role;
+          plan.opt_xs = xs;
+          plan.opt_left = xs * ndc_min + x_shift;
+          plan.opt_w = xs * (ndc_max - ndc_min);
+          plan.opt_h = (ndcy_max - ndcy_min) * yz;
+          plan.opt_cx = xs * 0.5f * (ndc_min + ndc_max) + x_shift;
+          plan.opt_cy = 0.5f * (ndcy_min + ndcy_max) * yz;
+        }
+      }
     }
     c.projection[0][0] = pr[0] * xs;
     c.projection[0][2] = pr[1] * xs - x_shift;
@@ -2298,7 +2326,7 @@ bool opt_set_custom(DrawPlan& p, unsigned slot) {
     return false;
   OptTexBind b;
   b.has_texture = true;
-  b.address = 0x7FE00000u + slot * 0x100000u;  // not guest memory: a cache identity only
+  b.address = 0x7F800000u + slot * 0x100000u;  // not guest memory: a cache identity only
   b.size = b.available = static_cast<std::uint32_t>(t.gx.size());
   b.format = 6u;  // RGBA8
   b.width = t.w, b.height = t.h, b.data = t.gx.data();
@@ -2405,6 +2433,7 @@ struct OptFrame {
   std::chrono::steady_clock::time_point spin_time{};
 };
 OptFrame g_optf;
+float g_pause_line = 0.f;  // pause menu line spacing in final NDC (from this frame's Quit word)
 
 void opt_emit(DrawPlan& plan, void (*observer)(const DrawPlan&, void*), void* user) {
   OptFrame& f = g_optf;
@@ -2540,6 +2569,58 @@ void opt_emit(DrawPlan& plan, void (*observer)(const DrawPlan&, void*), void* us
         plan.constants.projection[1][2] = plan.constants.projection[1][2] * b - (1.f - b) * T;
       }
     }
+    break;
+  case kPauseHead: {
+    // Pause box art with the box one line taller (slot 3, rows added inside the box): drawn at
+    // the game's texel scale, so the quad grows away from its top edge (texture row 0) by the
+    // height ratio, in its own plane (the art spins in when the menu opens).
+    const OptTex& t = g_opt_tex[3];
+    if (t.h != 0u && plan.tex_height != 0u && plan.vertex_count >= 3u) {
+      constexpr std::uint32_t kU = kVertexUvOffset / 4u, kV = kU + 1u;
+      const float b = float(t.h) / float(plan.tex_height);
+      float vmin = 1e30f, vmax = -1e30f;
+      for (std::uint32_t i = 0; i < plan.vertex_count; ++i) {
+        const float v = plan.vertices[std::size_t(i) * kVertexFloats + kV];
+        vmin = std::min(vmin, v), vmax = std::max(vmax, v);
+      }
+      if (vmax - vmin > 1e-6f && opt_set_custom(plan, 3u)) {
+        const std::vector<float> src = plan.vertices;
+        for (std::uint32_t i = 0; i < plan.vertex_count; ++i) {
+          // Each vertex moves away from the top-edge vertex in its column (closest u).
+          const float* q = src.data() + std::size_t(i) * kVertexFloats;
+          const float* top = nullptr;
+          for (std::uint32_t j = 0; j < plan.vertex_count; ++j) {
+            const float* c = src.data() + std::size_t(j) * kVertexFloats;
+            if (c[kV] - vmin < 1e-4f * (vmax - vmin) + 1e-7f &&
+                (top == nullptr || std::fabs(c[kU] - q[kU]) < std::fabs(top[kU] - q[kU])))
+              top = c;
+          }
+          float* d = plan.vertices.data() + std::size_t(i) * kVertexFloats;
+          for (int k = 0; k < 3 && top != nullptr; ++k)
+            d[k] = top[k] + (q[k] - top[k]) * b;
+        }
+      }
+    }
+    break;
+  }
+  case kPauseQuit: {
+    // "Options" (slot 2, same size as the game's words) in the Quit line, with the Quit draw's
+    // own state (fades, colour); Quit itself one line lower (the rows the box art gained).
+    g_pause_line = plan.tex_height != 0u && g_opt_tex[3].h != 0u
+                       ? plan.opt_h * float(g_pause_opt.extra_rows) / float(plan.tex_height)
+                       : 0.f;
+    if (g_pause_line > 0.f && g_opt_tex[2].h != 0u) {
+      DrawPlan word = plan;
+      if (opt_set_custom(word, 2u))
+        observer(word, user);
+      opt_move(plan, 0.f, -g_pause_line);
+    }
+    break;
+  }
+  case kPauseBar:
+    // The game's cursor is on its third line for both Options and Quit: the bar follows Quit down.
+    if (g_pause_opt.sel == 3 && g_pause_line > 0.f)
+      opt_move(plan, 0.f, -g_pause_line);
     break;
   default:
     break;

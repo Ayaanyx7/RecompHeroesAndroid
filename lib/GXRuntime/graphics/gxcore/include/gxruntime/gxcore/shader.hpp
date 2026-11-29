@@ -419,6 +419,9 @@ enum : std::uint8_t {
   kOptHex,          // other upper-row hexagon
   kOptIcon,         // icon on the last hexagon
   kOptTitle,        // selected option's title
+  kPauseHead,       // pause menu box art (drawn one line taller)
+  kPauseQuit,       // pause menu Quit word ("Options" drawn in its place, Quit one line lower)
+  kPauseBar,        // pause menu selection bar (one line lower while Quit is selected)
 };
 struct DrawPlan {
   bool ok = false;

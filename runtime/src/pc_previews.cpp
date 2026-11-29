@@ -119,6 +119,7 @@ void PcMenuInit() {
     gxc::g_watch_hash[1] = kOptionsHex[1];
     gxc::g_watch_count = 2;
     OptionsHexInit();
+    PauseOptionsInit();
     ParseSetAt();
 }
 

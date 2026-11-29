@@ -118,7 +118,7 @@ Fecha: 2026-11-27 · Objetivo: G9SE8P (GameCube, USA)
        - Contador de frames: `g_hud_frame` (en `GxCoreSink::flush_frame`).
        - Sin verificar en captura: la prueba automática no llega a ningún subtítulo.
    - Facilidades de uso:
-     - Al arrancar aparece durante 10 s el aviso "F1: opciones   F11: pantalla completa".
+     - Al arrancar aparece durante 10 s el aviso "Opciones PC: menú de pausa > Opciones   F11: pantalla completa" (en el idioma del juego).
      - F11 o Alt+Enter alternan la pantalla completa.
      - El menú F1 añade vsync, volumen (0–100, `volume` en el ini) y una sección "Controles" con el mapeo de teclado y mando.
    - Logos SEGA y Sonic Team en negro: resuelto.
@@ -432,7 +432,8 @@ Ayudas de prueba: `SH_FULL_BLAST=1` mantiene llena la barra de Team Blast (float
     (cada píxel del contorno va al relleno más cercano); se pegan contornos y luego rellenos, como en los títulos del
     juego. Se dibuja con la misma escala de texel que el título original. Si el disco no cuadra, cae a Arial sin cursiva.
 - El `ppc/ppc_recomp.9.cpp` actual está parcheado a mano igual que lo generaría el recompilador con la entrada `[hle]`.
-- El menú Opciones PC (overlay con el estilo del juego) se sigue abriendo también con F1 / SELECT.
+- El menú Opciones PC (overlay con el estilo del juego) ya no se abre con F1 / SELECT (siguen cerrándolo, como B / Esc):
+  solo desde los menús del juego (hexágono PC de Options y línea Opciones del menú de pausa).
   - El aviso "[SELECT] Opciones PC" en la pantalla Options se quitó.
   - Sin pie de controles ni nota "Los cambios se aplican...", y sin subtítulo "Sonic Heroes Recomp" en la cabecera.
   - Al abrir con A, esa pulsación no cambia ningún valor.
@@ -537,3 +538,18 @@ Ayudas de prueba: `SH_FULL_BLAST=1` mantiene llena la barra de Team Blast (float
 - En fase: F5 victoria (ACTION::SetGoalAction 0x80019898), F6/F7/F8 líneas de pista (fn_8011137C).
   `SH_DBG_HINTS=all` + `SH_DBG_SHOTS=<dir>` recorre toda la tabla de pistas de la fase con capturas.
 - Datos de ingeniería inversa: `docs/re/INDEX.md`.
+
+## Menú de pausa con "Opciones" (2026-11-29)
+- Menú de pausa de 1 jugador: Continuar / Volver a empezar / Opciones / Abandonar. Opciones (START, sonido de
+  confirmar) abre el menú Opciones PC con el juego en pausa; al cerrarlo se vuelve al menú de pausa.
+- `runtime/src/pause_options.cpp`: `[wrap] fn_80019BFC` (cursor de la pausa) con 4 líneas; el cursor del juego
+  (+0x24C) queda en su 3.ª línea (Abandonar) para Opciones y Abandonar, y el START sobre Opciones se borra del
+  estado del mando (+0x50) antes de que el juego lo vea. Regla del juego de saltar "Volver a empezar" igual.
+  Tras cerrar el menú PC se ignora START 20 frames (que no se vuelva a abrir).
+- Arte: al arrancar se leen `game_disp{E,F,G,I,S}.one` del disco del jugador; la palabra se monta con letras
+  recortadas de Continue/Restart/Quit de los 5 idiomas (O y p hechas desde la o, c desde la C; fuente ancha en
+  inglés, estrecha en el resto) y la caja (pause_001) se estira 29 filas dentro de su parte recta.
+- gxcore (roles kPause*): caja con la textura alta (slot 3), "Opciones" (slot 2) en la línea de Abandonar y
+  Abandonar + la barra (si está seleccionada) una línea más abajo. Identificación por dirección de téxeles.
+- Sin cambios: pausa de 2 jugadores (diccionario con texturas *2p*). Con un pack HD que cambie esas texturas, la caja
+  y "Opciones" salen en baja resolución. `SH_PAUSE_DUMP=1` vuelca el arte; `SH_PCMENU_CLOSE=<s>` cierra el menú PC.

@@ -55,7 +55,18 @@ extern unsigned g_watch_count;
 // 3+3 and a 6th one (PC options) is drawn with the game's own hexagon art plus our icon.
 extern std::uint32_t g_opt_alive_frame;  // g_hud_frame when the options selection last ran
 extern bool g_opt_pc_selected;           // cursor on the PC hexagon
-// slot 0: icon (RGBA8), slot 1: title shown while the PC hexagon is selected.
+// slot 0: icon (RGBA8), slot 1: title shown while the PC hexagon is selected,
+// slot 2: pause menu "Options" word, slot 3: pause menu box art one line taller.
+// In-stage pause menu Options line (runtime pause_options.cpp): the game's box art and its
+// Restart / Quit words are recognised by their texel addresses (physical) while the game's pause
+// cursor runs; the box is drawn one line taller, "Options" in the Quit line, Quit one line lower.
+struct PauseOpt {
+  std::uint32_t frame = 0;          // g_hud_frame when the pause cursor last ran (0: never)
+  std::uint32_t head = 0, quit = 0;  // texel addresses of the box art and of the Quit word
+  std::uint32_t extra_rows = 0;      // texel rows the box art (slot 3) gained
+  int sel = 0;                       // highlighted line: 0 Continue, 1 Restart, 2 Options, 3 Quit
+};
+extern PauseOpt g_pause_opt;
 void set_opt_texture(unsigned slot, std::uint32_t w, std::uint32_t h, const std::uint8_t* rgba);
 // Same with a mip chain (art drawn smaller than its size, e.g. an HD icon): trilinear.
 void set_opt_texture_mipped(unsigned slot, std::uint32_t w, std::uint32_t h, const std::uint8_t* rgba);

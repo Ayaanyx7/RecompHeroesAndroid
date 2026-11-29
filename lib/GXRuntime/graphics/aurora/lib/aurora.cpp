@@ -533,7 +533,19 @@ bool begin_frame() noexcept {
     // Startup hint: where the options are.
     if (!pcmenu::is_open() && ImGui::GetTime() < 10.0) {
       const float size = 20.f * window::get_window_size().scale;
-      const char* hint = "F1 / SELECT: opciones PC   F11: pantalla completa";
+      // The PC menu opens from the game's own menus now (pause menu Options line, Options
+      // screen hexagon), not from F1 / SELECT.
+      static const char* const kHints[5] = {
+          "PC options: pause menu > Options   F11: fullscreen",
+          "PC-Optionen: Pausemen\xC3\xBC > Optionen   F11: Vollbild",
+          "Options PC : menu pause > Options   F11 : plein \xC3\xA9" "cran",
+          "Opciones PC: men\xC3\xBA de pausa > Opciones   F11: pantalla completa",
+          "Opzioni PC: menu di pausa > Opzioni   F11: schermo intero",
+      };
+      const int lang = g_recompMenu != nullptr && g_recompMenu->language != nullptr
+                           ? std::clamp(*g_recompMenu->language, 0, 4)
+                           : 3;
+      const char* hint = kHints[lang];
       const ImVec2 ts = ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, 0.f, hint);
       const ImVec2 ds = ImGui::GetIO().DisplaySize;
       const float alpha = ImGui::GetTime() > 8.0 ? static_cast<float>(10.0 - ImGui::GetTime()) / 2.f : 1.f;

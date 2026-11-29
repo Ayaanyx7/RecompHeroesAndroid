@@ -238,3 +238,8 @@
     (Interfaz / HUD, deslizador 50-100 %, por defecto 100; ini `subtitle_size`). Los dos pases de cada letra
     (y la banda de fondo) se escalan en NDC respecto al centro de la pantalla y el tope de la primera línea
     (gxcore.cpp `scale_sub_run`). Verificado al 70 % con fondo Negro en Seaside Hill.
+53. **"Opciones" nativo en el menú de pausa** — HECHO (petición usuario 2026-11-29). Pausa de 1 jugador:
+    Continuar / Volver a empezar / Opciones / Abandonar. Palabra hecha con letras de la fuente de pausa del
+    propio disco (game_disp?.one, nada empaquetado), caja estirada, barra azul del juego. Opciones abre el
+    menú PC con el juego en pausa; F1 / Back ya no lo abren (sí lo cierran). runtime/src/pause_options.cpp,
+    wrap fn_80019BFC. Verificado es/en en testdist. Sin probar: caso sin Restart, de/fr/it en juego.
