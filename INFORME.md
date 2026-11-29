@@ -294,9 +294,12 @@ Fecha: 2026-11-27 · Objetivo: G9SE8P (GameCube, USA)
 17. **Fondo de subtítulos y carga de la fuente HD (2026-11-29).**
    - Opción "Fondo de subtítulos" (No / Translúcido / Negro, por defecto No; ini `subtitle_bg`). Los subtítulos
      salen de la hoja de fuente 256x256 C8 en dos pasadas: sombra (blend dst x (1 - color de la letra)) y letras
-     (src x alfa + dst x (1 - color)). En la pasada de sombra se añade una etapa TEV: K + (1 - K) x letra
-     (K = 1 o 5/8), así toda la caja de cada glifo oscurece y queda una franja por línea detrás del texto.
-     `SH_TEV_DUMP=sub` vuelca solo los dibujos de texturas 256x256 (con blend y alpha compare).
+     (src x alfa + dst x (1 - color)), un draw por letra con su matriz y proyección. Con la opción, el sink
+     retiene la tanda de pasadas (`DrawPlan::sub_pass`, `GxCoreSink::flush_held_sub`) y dibuja antes una
+     banda: rectángulos por línea en NDC con los quads de las letras (de tope de mayúscula a fin de
+     descendente), margen 0,4 de la mayúscula, líneas unidas; una línea en otra tanda del mismo frame
+     empieza donde acaba la anterior (sin solape en Translúcido). Banda: negro con alfa konst (1 o 5/8),
+     matriz y proyección identidad. `SH_TEV_DUMP=sub` vuelca los dibujos 256x256; `SH_SUB_LOG=1` las tandas.
    - Tirón de la fuente HD: las letras de referencia (1592 con GDI+) y las hojas de subtítulos se preparan en un
      hilo aparte al arrancar (`HdFontPreload`). El atlas de texto ya no se suaviza entero a 2048x2048: el hook
      rellena todo el 4x, letras de Nunito y solo las celdas que no son letras suavizadas (con 2 texeles de

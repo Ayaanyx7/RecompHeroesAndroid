@@ -215,7 +215,10 @@ private:
       const gxruntime::aurora_recomp::ConsumedDraw& draw,
       unsigned long long cumulative_draw, void* user);
   void flush_held_title();
+  void flush_held_sub();
 
+  // Subtitle passes held back until the run ends, to draw the background band under them first.
+  std::vector<DrawPlan> held_sub_;
   // Title screen: left character art held back to draw after the right one (gxcore.cpp).
   bool held_title_ = false;
   DrawPlan held_title_plan_{};

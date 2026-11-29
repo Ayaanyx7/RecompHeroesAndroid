@@ -992,23 +992,14 @@ DrawPlan GxCoreState::build_draw_plan(const ar::ConsumedDraw& draw,
       }
     }
     // Subtitle background (option): the subtitles are drawn from a 256x256 C8 font sheet in two
-    // passes, a shadow that darkens (blend dst * (1 - src colour), src colour = letter) and the
-    // letters. One more stage makes the shadow pass darken its whole glyph boxes too:
-    // out = K + (1 - K) * letter, so the line of glyph boxes leaves a dark band behind the text.
-    if (g_subtitle_bg > 0 && stages < kMaxTevStages && draw.texture.width == 256u &&
-        draw.texture.height == 256u && draw.texture.format == 9u) {
+    // passes, a shadow (blend dst * (1 - src colour), src colour = letter; drawn offset) and the
+    // letters (src * src alpha + dst * (1 - src colour)). Both are tagged: the sink holds them back
+    // and draws a band under them first (GxCoreSink::flush_held_sub).
+    if (g_subtitle_bg > 0 && draw.texture.width == 256u && draw.texture.height == 256u &&
+        draw.texture.format == 9u) {
       const std::uint32_t cm = bp_valid_[0x41] ? bp_regs_[0x41] : 0u;
-      if (bits(cm, 1, 0) != 0u && bits(cm, 1, 11) == 0u && bits(cm, 3, 8) == 0u && bits(cm, 3, 5) == 3u) {
-        TevStageKey& ts = key.tev_stages[stages];
-        ts = TevStageKey{};
-        ts.cc_a = 14u, ts.cc_b = 12u, ts.cc_c = 0u, ts.cc_d = 15u, ts.cc_clamp = 1u;  // KONST, ONE, CPREV
-        ts.ac_a = 7u, ts.ac_b = 7u, ts.ac_c = 7u, ts.ac_d = 0u, ts.ac_clamp = 1u;    // APREV
-        ts.ksel_kc = g_subtitle_bg >= 2 ? 0u : 3u;  // 1 (black) or 5/8
-        for (std::uint8_t i = 0; i < 4u; ++i)
-          ts.ras_swap[i] = ts.tex_swap[i] = i;
-        ts.tevorders_colorchan = key.tev_stages[stages - 1u].tevorders_colorchan;
-        key.num_tev_stages = static_cast<std::uint8_t>(stages + 1u);
-      }
+      if (bits(cm, 1, 0) != 0u && bits(cm, 1, 11) == 0u && bits(cm, 3, 5) == 3u)
+        plan.sub_pass = bits(cm, 3, 8) == 0u ? 1u : 2u;
     }
     if (bp_valid_[0xF3]) { // AlphaTest (BP 0xF3)
       const std::uint32_t at = bp_regs_[0xF3];
@@ -2570,6 +2561,11 @@ void GxCoreSink::on_consumed_draw(const ar::ConsumedDraw& draw,
       draw, self->counters_, &self->cached_attrs_);
   // Title screen characters keep the game's draw order (Sonic first, behind Knuckles).
   self->flush_held_title();
+  if (plan.sub_pass != 0u && plan.ok) {
+    self->held_sub_.push_back(std::move(plan));
+    return;
+  }
+  self->flush_held_sub();
   if (plan.opt_role != kOptNone)
     opt_emit(plan, self->plan_observer_, self->plan_observer_user_);
   else
@@ -2585,6 +2581,206 @@ void GxCoreSink::flush_held_title() {
   if (plan_observer_ != nullptr)
     plan_observer_(held_title_plan_, plan_observer_user_);
   held_title_plan_ = DrawPlan{};
+}
+
+namespace {
+// Background band of a run of subtitle passes: one rectangle per line of the letter passes (their
+// glyph quads cover the whole letter, accents and descenders included; the shadow pass is drawn
+// offset), padded by about 4 sheet pixels, consecutive lines joined halfway. Drawn black (or
+// translucent) with alpha blending, in the letters' own coordinates.
+bool build_sub_band(const std::vector<DrawPlan>& held, DrawPlan& band) {
+  struct Line {
+    float x0, x1, y0, y1;
+  };
+  constexpr int kMaxLines = 16;
+  Line lines[kMaxLines];
+  int n = 0;
+  const DrawPlan* tpl = nullptr;
+  float quad_h = 0.f, ratio = 0.f;  // glyph quad height (NDC); NDC x per NDC y of a square
+  static const bool s_log = std::getenv("SH_SUB_LOG") != nullptr;
+  static int s_logged = 0;
+  FILE* log = s_log && s_logged < 6 ? std::fopen("sublog.txt", "a") : nullptr;
+  if (log != nullptr)
+    std::fprintf(log, "run: %zu passes\n", held.size());
+  // Each glyph is its own draw, placed by its own matrix and projection (the HUD mapping can
+  // differ per draw): the lines are gathered in NDC.
+  for (const DrawPlan& p : held) {
+    if (p.sub_pass != 2u || p.vertex_count == 0u || p.vertices.size() < kVertexFloats)
+      continue;
+    if (tpl == nullptr)
+      tpl = &p;
+    const float* v = p.vertices.data();
+    const std::size_t nv = p.vertices.size() / kVertexFloats;
+    const bool idx = p.pipeline.shader.has_pos_mtx_idx != 0u;
+    const float(*pr)[4] = p.constants.projection;
+    for (std::size_t t = 0; t + 2u < p.indices.size(); t += 3u) {
+      float x0 = 1e30f, x1 = -1e30f, y0 = 1e30f, y1 = -1e30f, vy0 = 1e30f, vy1 = -1e30f, vx0 = 1e30f,
+            vx1 = -1e30f;
+      bool ok = true;
+      for (std::size_t k = 0; k < 3u && ok; ++k) {
+        const std::size_t i = p.indices[t + k];
+        ok = i < nv;
+        if (!ok)
+          break;
+        const float* q = v + i * kVertexFloats;
+        std::uint32_t row = 0;
+        std::memcpy(&row, q + 3, sizeof row);
+        ok = !idx || row <= 61u;
+        if (!ok)
+          break;
+        const float(*m)[4] = idx ? &p.constants.transformmatrices[row] : p.constants.posnormalmatrix;
+        float e[4];
+        for (int r = 0; r < 3; ++r)
+          e[r] = m[r][0] * q[0] + m[r][1] * q[1] + m[r][2] * q[2] + m[r][3];
+        e[3] = 1.f;
+        float c[4];
+        for (int r = 0; r < 4; ++r)
+          c[r] = pr[r][0] * e[0] + pr[r][1] * e[1] + pr[r][2] * e[2] + pr[r][3] * e[3];
+        ok = std::fabs(c[3]) > 1e-6f;
+        if (!ok)
+          break;
+        x0 = std::min(x0, c[0] / c[3]), x1 = std::max(x1, c[0] / c[3]);
+        y0 = std::min(y0, c[1] / c[3]), y1 = std::max(y1, c[1] / c[3]);
+        vy0 = std::min(vy0, e[1]), vy1 = std::max(vy1, e[1]);
+        vx0 = std::min(vx0, e[0]), vx1 = std::max(vx1, e[0]);
+      }
+      if (!ok || x1 <= x0 || y1 <= y0)
+        continue;
+      if (log != nullptr)
+        std::fprintf(log, " tri ndc x %.4f..%.4f y %.4f..%.4f view h %.3f idx%d\n", x0, x1, y0, y1, vy1 - vy0, int(idx));
+      quad_h = std::max(quad_h, y1 - y0);
+      // The letters' view space has square pixels: the glyph's NDC/view scales per axis give
+      // the NDC width of a square on screen.
+      if (ratio == 0.f && vx1 > vx0 && vy1 > vy0)
+        ratio = ((x1 - x0) / (vx1 - vx0)) / ((y1 - y0) / (vy1 - vy0));
+      int j = 0;
+      while (j < n && !(y0 < lines[j].y1 && y1 > lines[j].y0))
+        ++j;
+      if (j == n) {
+        if (n == kMaxLines)
+          continue;
+        lines[n++] = {x0, x1, y0, y1};
+      } else {
+        Line& l = lines[j];
+        l.x0 = std::min(l.x0, x0), l.x1 = std::max(l.x1, x1);
+        l.y0 = std::min(l.y0, y0), l.y1 = std::max(l.y1, y1);
+      }
+    }
+  }
+  if (log != nullptr) {
+    std::fprintf(log, " lines %d\n", n);
+    std::fclose(log);
+    s_logged += n > 0;
+  }
+  if (tpl == nullptr || n == 0)
+    return false;
+  std::sort(lines, lines + n, [](const Line& a, const Line& b) { return a.y0 < b.y0; });
+  // Margin: 0.4 of the capital height all round (a glyph quad spans the capital top to the
+  // descender bottom: 21.5 sheet rows, capitals 18), below the descender line too.
+  const float py = quad_h * (0.4f * 18.f / 21.5f);
+  const float px = py * (ratio > 0.f ? ratio : 1.f);
+  for (int i = 0; i < n; ++i)
+    lines[i].x0 -= px, lines[i].x1 += px, lines[i].y0 -= py, lines[i].y1 += py;
+  for (int i = 0; i + 1 < n; ++i)
+    if (lines[i + 1].y0 - lines[i].y1 < lines[i].y1 - lines[i].y0) {
+      const float mid = 0.5f * (lines[i].y1 + lines[i + 1].y0);
+      lines[i].y1 = lines[i + 1].y0 = mid;
+    }
+  // Each subtitle line can come in its own run: a band next to one drawn before in this frame
+  // starts where that one ends (touching, no overlap: translucent bands would darken there).
+  static std::uint32_t s_frame = ~0u;
+  static std::vector<Line> s_prev;
+  if (s_frame != g_hud_frame)
+    s_frame = g_hud_frame, s_prev.clear();
+  for (int i = 0; i < n; ++i) {
+    Line& l = lines[i];
+    const float h = l.y1 - l.y0;
+    for (const Line& q : s_prev) {
+      if (l.x1 <= q.x0 || l.x0 >= q.x1)
+        continue;
+      if (l.y0 + l.y1 < q.y0 + q.y1) {  // below that band (or overlapping it from below)
+        if (q.y0 - l.y1 < h)
+          l.y1 = q.y0;
+      } else if (l.y0 - q.y1 < h) {
+        l.y0 = q.y1;
+      }
+    }
+    if (l.y1 > l.y0)
+      s_prev.push_back(l);
+  }
+  band = *tpl;
+  band.sub_pass = 0u;
+  band.vertices.resize(std::size_t(n) * 4u * kVertexFloats);
+  band.indices.clear();
+  // The band is in NDC already: identity position matrix and projection (depth: the first
+  // letter's).
+  float src[kVertexFloats];
+  std::memcpy(src, tpl->vertices.data(), sizeof src);
+  {
+    const bool idx = tpl->pipeline.shader.has_pos_mtx_idx != 0u;
+    std::uint32_t row = 0;
+    std::memcpy(&row, src + 3, sizeof row);
+    if (idx && row > 61u)
+      return false;
+    float(*m)[4] = idx ? &band.constants.transformmatrices[row] : band.constants.posnormalmatrix;
+    float e[4] = {0.f, 0.f, 0.f, 1.f};
+    for (int r = 0; r < 3; ++r)
+      e[r] = m[r][0] * src[0] + m[r][1] * src[1] + m[r][2] * src[2] + m[r][3];
+    const float(*pr)[4] = tpl->constants.projection;
+    const float cz = pr[2][0] * e[0] + pr[2][1] * e[1] + pr[2][2] * e[2] + pr[2][3];
+    const float cw = pr[3][0] * e[0] + pr[3][1] * e[1] + pr[3][2] * e[2] + pr[3][3];
+    src[2] = std::fabs(cw) > 1e-6f ? cz / cw : cz;
+    for (int r = 0; r < 3; ++r)
+      for (int c = 0; c < 4; ++c)
+        m[r][c] = r == c ? 1.f : 0.f;
+    for (int r = 0; r < 4; ++r)
+      for (int c = 0; c < 4; ++c)
+        band.constants.projection[r][c] = r == c ? 1.f : 0.f;
+  }
+  for (int i = 0; i < n; ++i) {
+    const float xs[4] = {lines[i].x0, lines[i].x1, lines[i].x1, lines[i].x0};
+    const float ys[4] = {lines[i].y0, lines[i].y0, lines[i].y1, lines[i].y1};
+    for (int c = 0; c < 4; ++c) {
+      float* o = &band.vertices[(std::size_t(i) * 4u + std::size_t(c)) * kVertexFloats];
+      std::memcpy(o, src, sizeof(float) * kVertexFloats);
+      o[0] = xs[c], o[1] = ys[c];
+    }
+    const std::uint16_t b = static_cast<std::uint16_t>(i * 4);
+    for (const std::uint16_t k : {0, 1, 2, 0, 2, 3})
+      band.indices.push_back(static_cast<std::uint16_t>(b + k));
+  }
+  band.vertex_count = static_cast<std::uint32_t>(n) * 4u;
+  ShaderKey& key = band.pipeline.shader;
+  TevStageKey& ts = key.tev_stages[0];
+  ts = TevStageKey{};
+  ts.cc_a = ts.cc_b = ts.cc_c = ts.cc_d = 15u;  // black
+  ts.ac_a = ts.ac_b = ts.ac_c = 7u, ts.ac_d = 6u;  // konst alpha
+  ts.cc_clamp = ts.ac_clamp = 1u;
+  ts.ksel_ka = g_subtitle_bg >= 2 ? 0u : 3u;  // 1 or 5/8
+  for (std::uint8_t i = 0; i < 4u; ++i)
+    ts.ras_swap[i] = ts.tex_swap[i] = i;
+  key.num_tev_stages = 1u;
+  key.num_ind_stages = 0u;
+  PipelineKey& pipe = band.pipeline;
+  pipe.cull_mode = 0u;
+  pipe.blend_enable = 1u, pipe.blend_subtract = 0u;
+  pipe.src_factor = 4u, pipe.dst_factor = 5u;  // src alpha, 1 - src alpha
+  pipe.color_update = 1u;
+  return true;
+}
+}  // namespace
+
+void GxCoreSink::flush_held_sub() {
+  if (held_sub_.empty())
+    return;
+  if (plan_observer_ != nullptr) {
+    DrawPlan band;
+    if (build_sub_band(held_sub_, band))
+      plan_observer_(band, plan_observer_user_);
+    for (const DrawPlan& p : held_sub_)
+      plan_observer_(p, plan_observer_user_);
+  }
+  held_sub_.clear();
 }
 
 bool GxCoreSink::submit_packet(const ar::RenderPacket& packet) {
@@ -2605,6 +2801,7 @@ bool GxCoreSink::submit_packet(const ar::RenderPacket& packet) {
       copy_observer_ != nullptr) {
     consumer_.flush_assembly();
     flush_held_title();  // its geometry belongs before the copy too
+    flush_held_sub();
     const ar::RenderResourcePacket& r = packet.resource;
     // BP 0x4F clear R/A, 0x50 clear B/G, 0x51 clear Z (GXSetCopyClear encoding).
     const std::uint32_t c0 = live_state_.bp(0x4Fu);
@@ -2656,6 +2853,7 @@ bool GxCoreSink::submit_packet(const ar::RenderPacket& packet) {
 
 void GxCoreSink::flush_frame() {
   consumer_.flush_assembly();
+  flush_held_sub();
   ++g_hud_frame;
 }
 
