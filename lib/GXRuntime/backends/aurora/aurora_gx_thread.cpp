@@ -32,6 +32,7 @@ struct GxEvent {
     std::size_t data_size;
     std::uint64_t sync_id;
     void (*fence_cb)(std::uint32_t) = nullptr;
+    std::int64_t issued_ns = 0;  // Fence: steady_clock time the game issued it (perf.log latency)
 };
 
 struct GxChunk {
@@ -59,6 +60,10 @@ std::thread::id g_render_thread;
 void (*g_present_callback)() = nullptr;
 // perf.log: render-thread time split: GX parse+draw (feed), present (aurora end frame + swap).
 double g_perf_ms[2] = {};
+// perf.log: fences (GXSetDrawSync / GXDrawDone) completed, total and worst issue->done latency.
+std::atomic<std::uint32_t> g_fence_count{0};
+std::atomic<std::uint64_t> g_fence_total_us{0};
+std::atomic<std::uint64_t> g_fence_max_us{0};
 
 std::unique_ptr<GxChunk> take_free_locked() {
     if (!g_free.empty()) {
@@ -138,10 +143,20 @@ void process(GxChunk& c) {
             shadow_frontend_call_display_list(c.data.data() + ev.data_offset,
                                               static_cast<u32>(ev.data_size));
             break;
-        case GxEventType::Fence:
+        case GxEventType::Fence: {
             if (ev.fence_cb)
                 ev.fence_cb(static_cast<std::uint32_t>(ev.sync_id));
+            const auto now = PerfClock::now().time_since_epoch();
+            const std::uint64_t us =
+                static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(now).count() -
+                                           ev.issued_ns) / 1000u;
+            g_fence_count.fetch_add(1, std::memory_order_relaxed);
+            g_fence_total_us.fetch_add(us, std::memory_order_relaxed);
+            std::uint64_t prev = g_fence_max_us.load(std::memory_order_relaxed);
+            while (us > prev && !g_fence_max_us.compare_exchange_weak(prev, us, std::memory_order_relaxed)) {
+            }
             break;
+        }
         case GxEventType::Sync:
             {
                 std::lock_guard lk(g_mutex);
@@ -203,7 +218,9 @@ void gx_thread_sync() {
 }
 
 void gx_thread_fence(void (*cb)(std::uint32_t), std::uint32_t arg) {
-    g_cur->events.push_back({g_cur->fifo.size(), GxEventType::Fence, 0, 0, arg, cb});
+    const std::int64_t ns =
+        std::chrono::duration_cast<std::chrono::nanoseconds>(PerfClock::now().time_since_epoch()).count();
+    g_cur->events.push_back({g_cur->fifo.size(), GxEventType::Fence, 0, 0, arg, cb, ns});
     publish();
 }
 
@@ -219,6 +236,12 @@ void dol_aurora_gx_fence(void (*callback)(unsigned), unsigned arg) {
 }
 
 void dol_aurora_set_present_callback(void (*callback)(void)) { gx_aurora::g_present_callback = callback; }
+
+void dol_aurora_fence_perf_take(unsigned* count, double* total_ms, double* max_ms) {
+    *count = gx_aurora::g_fence_count.exchange(0, std::memory_order_relaxed);
+    *total_ms = static_cast<double>(gx_aurora::g_fence_total_us.exchange(0, std::memory_order_relaxed)) / 1000.0;
+    *max_ms = static_cast<double>(gx_aurora::g_fence_max_us.exchange(0, std::memory_order_relaxed)) / 1000.0;
+}
 
 void dol_aurora_perf_take(double ms[2]) {
     for (int i = 0; i < 2; ++i) {

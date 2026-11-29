@@ -14,6 +14,7 @@ struct AuroraStatsPerf { uint32_t queued, created, draws, merged, vert, uni, idx
 extern "C" const AuroraStatsPerf* aurora_get_stats();
 extern "C" void sh_texture_perf_take(unsigned* count, double ms[3]);
 extern "C" void dol_aurora_perf_take(double ms[2]);
+extern "C" void dol_aurora_fence_perf_take(unsigned* count, double* total_ms, double* max_ms);
 extern "C" void sh_pipeline_perf_take(unsigned* count, double* totalMs, double* maxMs);
 extern "C" unsigned sh_uber_draws_take();  // draws drawn with the ubershader (hybrid mode)
 
@@ -119,11 +120,14 @@ void PerfGameFrame() {
         uint32_t dvd_reads = 0;
         double dvd_ms = 0;
         DvdPerfTake(&dvd_reads, &dvd_ms);
+        unsigned fences = 0;
+        double fence_ms = 0, fence_max = 0;
+        dol_aurora_fence_perf_take(&fences, &fence_ms, &fence_max);
         if (ms > kSpikeMs) {
             const uint32_t ms_ptr = Read32(0x8042C180u);
-            Line("%8.2f juego  %6.1f ms | retraces %u | ocioso %.1f ms | dvd %u lect %.1f ms | %s modo %u action %u", t,
-                 ms, retrace - last_retrace, (idle - last_idle) * 1000.0, dvd_reads, dvd_ms, g_rel,
-                 ms_ptr ? Read32(ms_ptr + 0x38u) : 99u, Read32(0x8029C31Cu));
+            Line("%8.2f juego  %6.1f ms | retraces %u | ocioso %.1f ms | dvd %u lect %.1f ms | vallas %u %.1f ms (peor %.1f) | %s modo %u action %u",
+                 t, ms, retrace - last_retrace, (idle - last_idle) * 1000.0, dvd_reads, dvd_ms, fences, fence_ms,
+                 fence_max, g_rel, ms_ptr ? Read32(ms_ptr + 0x38u) : 99u, Read32(0x8029C31Cu));
         }
         last_retrace = retrace;
         last_idle = idle;

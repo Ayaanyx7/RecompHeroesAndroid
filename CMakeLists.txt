@@ -47,7 +47,9 @@ if(SH_PPC_DIR AND EXISTS "${SH_PPC_DIR}/ppc_config.h")
     target_include_directories(sh_ppc PUBLIC "${SH_PPC_DIR}" runtime/include)
     if(MSVC)
         # FMA for the fmadd family; strict IEEE (no fast-math) to match Gekko results.
-        target_compile_options(sh_ppc PRIVATE /bigobj /w /arch:AVX2)
+        # Recompiled code: line tables only (function names + lines for the profiler / crash logs).
+        # Full /Z7 type info made a ~400 MB PDB and slowed every link.
+        target_compile_options(sh_ppc PRIVATE /bigobj /w /arch:AVX2 -gline-tables-only)
     endif()
 
 endif()
