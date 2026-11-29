@@ -14,7 +14,7 @@ typedef long long gx_off_t;
 #else
 #include <sys/types.h>
 typedef off_t gx_off_t;
-#define gx_fseek(f, o, w) gx_fseek((f), (o), (w))
+#define gx_fseek(f, o, w) fseeko((f), (o), (w))
 #endif
 
 // GameCube disc header fields (big-endian, in the first sector).

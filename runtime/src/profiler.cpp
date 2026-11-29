@@ -5,6 +5,7 @@
 // Logs the hottest executable offsets ("prof exe+0x...") for llvm-symbolizer.
 #include "runtime.h"
 
+#ifdef _WIN32
 #include <windows.h>
 #include <tlhelp32.h>
 
@@ -210,3 +211,9 @@ void StartProfiler(const char* tag) {
 }
 
 }  // namespace sh
+#else
+// Linux: no sampling profiler yet (perf works on the binary).
+namespace sh {
+void StartProfiler(const char*) {}
+}  // namespace sh
+#endif

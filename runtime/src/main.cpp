@@ -15,9 +15,18 @@ extern "C" {
 #include "gxruntime/platform.h"
 }
 
+#include "platform.h"
+
+#ifdef _WIN32
 #include <windows.h>
 #include <dbghelp.h>
 #include <shellapi.h>
+#else
+#include <execinfo.h>
+#include <signal.h>
+#include <strings.h>
+#include <unistd.h>
+#endif
 
 #include <csignal>
 #include <exception>
@@ -38,11 +47,7 @@ std::mutex g_log_mutex;
 
 uint32_t Be32(const uint8_t* p) { return (uint32_t)p[0] << 24 | p[1] << 16 | p[2] << 8 | p[3]; }
 
-std::filesystem::path ExeDir() {
-    wchar_t buf[MAX_PATH * 4];
-    GetModuleFileNameW(nullptr, buf, (DWORD)std::size(buf));
-    return std::filesystem::path(buf).parent_path();
-}
+std::filesystem::path ExeDir() { return plat::ExeDir(); }
 
 bool ReadFileBytes(const std::filesystem::path& p, std::vector<uint8_t>* out) {
     std::ifstream f(p, std::ios::binary);
@@ -135,6 +140,16 @@ bool ResolveGuest(void*, u32 address, u32 size, DolGuestAddressSpace space, DolG
 }
 
 // Call stack of the current thread into the log (abort / terminate: no exception record).
+#ifndef _WIN32
+void LogStack() {
+    void* frames[48];
+    const int n = backtrace(frames, 48);
+    char** names = backtrace_symbols(frames, n);
+    for (int i = 1; i < n; i++)
+        Log("  #%d %s", i - 1, names ? names[i] : "?");
+    std::free(names);
+}
+#else
 void LogStack() {
     void* frames[48];
     const USHORT n = CaptureStackBackTrace(1, 48, frames, nullptr);
@@ -163,9 +178,10 @@ void LogStack() {
                 (unsigned long long)((uint8_t*)frames[i] - (uint8_t*)mod));
     }
 }
+#endif
 
 void OnAbort(int) {
-    Log("CRASH: abort() en hilo %lu", GetCurrentThreadId());
+    Log("CRASH: abort() en hilo %lu", plat::ThreadId());
     LogStack();
     if (g_log)
         std::fflush(g_log);
@@ -188,6 +204,28 @@ void OnTerminate() {
     std::abort();
 }
 
+#ifndef _WIN32
+// SIGSEGV & co.: log where (host and guest address) and the stack, then let the default action run.
+void CrashSignal(int sig, siginfo_t* info, void*) {
+    const uint64_t addr = (uint64_t)(uintptr_t)info->si_addr;
+    Log("CRASH: senal %d, acceso %llX (guest %08llX); lr=%s r1=%08X", sig, (unsigned long long)addr,
+        (unsigned long long)(addr - (uint64_t)(uintptr_t)g_base), SymbolName(g_ctx.lr), g_ctx.r[1]);
+    LogStack();
+    if (g_log)
+        std::fflush(g_log);
+    signal(sig, SIG_DFL);
+    raise(sig);
+}
+
+void InstallCrashHandlers() {
+    struct sigaction sa {};
+    sa.sa_sigaction = CrashSignal;
+    sa.sa_flags = SA_SIGINFO | SA_RESETHAND;
+    sigemptyset(&sa.sa_mask);
+    for (int sig : {SIGSEGV, SIGBUS, SIGILL, SIGFPE})
+        sigaction(sig, &sa, nullptr);
+}
+#else
 LONG WINAPI CrashFilter(EXCEPTION_POINTERS* info) {
     const auto* rec = info->ExceptionRecord;
     uint64_t guest = 0;
@@ -201,6 +239,16 @@ LONG WINAPI CrashFilter(EXCEPTION_POINTERS* info) {
         std::fflush(g_log);
     return EXCEPTION_CONTINUE_SEARCH;
 }
+
+void InstallCrashHandlers() {
+    SetUnhandledExceptionFilter(CrashFilter);
+    AddVectoredExceptionHandler(1, [](EXCEPTION_POINTERS* info) -> LONG {
+        if (info->ExceptionRecord->ExceptionCode == EXCEPTION_ACCESS_VIOLATION)
+            CrashFilter(info);
+        return EXCEPTION_CONTINUE_SEARCH;
+    });
+}
+#endif
 
 }  // namespace
 
@@ -216,8 +264,7 @@ void Log(const char* fmt, ...) {
         std::fflush(g_log);
     }
     std::fprintf(stderr, "%s\n", buf);
-    OutputDebugStringA(buf);
-    OutputDebugStringA("\n");
+    plat::DebugOut(buf);
 }
 
 void Fatal(const char* fmt, ...) {
@@ -227,8 +274,8 @@ void Fatal(const char* fmt, ...) {
     std::vsnprintf(buf, sizeof(buf), fmt, args);
     va_end(args);
     Log("FATAL: %s", buf);
-    MessageBoxA(nullptr, buf, "Sonic Heroes", MB_ICONERROR | MB_OK);
-    ExitProcess(1);
+    plat::ErrorBox("Sonic Heroes", buf);
+    plat::ExitNow(1);
 }
 
 }  // namespace sh
@@ -247,7 +294,10 @@ static int RunGame() {
     }
 }
 
-extern "C" int aurora_main(int, char**) { return RunGame(); }
+extern "C" int aurora_main(int argc, char** argv) {
+    plat::SetArgs(argc, argv);
+    return RunGame();
+}
 
 // clear_cache_on_exit: the caches are still open while the game exits, so a hidden helper deletes
 // them a moment after this process is gone.
@@ -256,6 +306,14 @@ void sh::ClearCachesOnExit() {
     if (done || !g_settings.clear_cache_on_exit)
         return;
     done = true;
+#ifndef _WIN32
+    // POSIX: open files can be unlinked; the space is freed when this process closes them.
+    const std::filesystem::path dir = plat::UserDataDir();
+    std::error_code ec;
+    for (const char* base : {"pipeline_cache.db", "dawn_cache.db"})
+        for (const char* ext : {"", "-wal", "-shm"})
+            std::filesystem::remove(dir / (std::string(base) + ext), ec);
+#else
     const wchar_t* appdata = _wgetenv(L"APPDATA");
     if (appdata == nullptr)
         return;
@@ -270,9 +328,12 @@ void sh::ClearCachesOnExit() {
         CloseHandle(pi.hThread);
         CloseHandle(pi.hProcess);
     }
+#endif
 }
 
+#ifdef _WIN32
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) { return RunGame(); }
+#endif
 
 extern "C" void sh_gpu_process_events();
 
@@ -295,7 +356,9 @@ static int RunPrecompile() {
         Log("precompile: no se pudo abrir el renderer");
         return 1;
     }
+#ifdef _WIN32
     const HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
+#endif
     const auto t0 = std::chrono::steady_clock::now();
     uint32_t peak = 0, last_done = UINT32_MAX;
     for (;;) {
@@ -303,17 +366,24 @@ static int RunPrecompile() {
         const uint32_t queued = PipelinesQueued();
         peak = (std::max)(peak, queued);
         const uint32_t done = peak - queued;
-        if (done != last_done && out != nullptr && out != INVALID_HANDLE_VALUE) {
+        if (done != last_done) {
             char line[48];
             const int n = std::snprintf(line, sizeof line, "%u %u\n", done, peak);
-            DWORD written = 0;
-            WriteFile(out, line, (DWORD)n, &written, nullptr);
+#ifdef _WIN32
+            if (out != nullptr && out != INVALID_HANDLE_VALUE) {
+                DWORD written = 0;
+                WriteFile(out, line, (DWORD)n, &written, nullptr);
+            }
+#else
+            if (write(STDOUT_FILENO, line, (size_t)n) < 0) {
+            }
+#endif
             last_done = done;
         }
         const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
         if (queued == 0 || secs > 300.0)
             break;
-        Sleep(15);
+        plat::SleepMs(15);
     }
     Log("precompile: %u pipelines en %.1f s", peak,
         std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
@@ -323,42 +393,32 @@ static int RunPrecompile() {
 
 static int RunGameImpl() {
     const auto exe_dir = ExeDir();
-    if (std::wcsstr(GetCommandLineW(), L" --precompile") != nullptr) {
-        g_log = _wfopen((exe_dir / "precompile.log").c_str(), L"w");
+    const std::vector<std::string>& args = plat::Args();
+    if (std::find(args.begin() + (args.empty() ? 0 : 1), args.end(), "--precompile") != args.end()) {
+        g_log = plat::Fopen(exe_dir / "precompile.log", "w");
         return RunPrecompile();
     }
 #ifdef SH_DEBUG_TOOLS
-    g_log = _wfopen((exe_dir / "debugHeroes.log").c_str(), L"w");  // own log: can run beside the game
+    g_log = plat::Fopen(exe_dir / "debugHeroes.log", "w");  // own log: can run beside the game
 #else
-    g_log = _wfopen((exe_dir / "SonicHeroes.log").c_str(), L"w");
+    g_log = plat::Fopen(exe_dir / "SonicHeroes.log", "w");
 #endif
-    SetUnhandledExceptionFilter(CrashFilter);
+    InstallCrashHandlers();
     std::signal(SIGABRT, OnAbort);
     std::set_terminate(OnTerminate);
-    AddVectoredExceptionHandler(1, [](EXCEPTION_POINTERS* info) -> LONG {
-        if (info->ExceptionRecord->ExceptionCode == EXCEPTION_ACCESS_VIOLATION)
-            CrashFilter(info);
-        return EXCEPTION_CONTINUE_SEARCH;
-    });
 
     std::filesystem::path game = exe_dir / "game";
     bool show_launcher = false;  // --launcher: preview the launcher art
-    {
-        int argc = 0;
-        wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc);
-        for (int i = 1; argv && i < argc; i++) {
-            if (_wcsicmp(argv[i], L"--launcher") == 0)
-                show_launcher = true;
-            else if (argv[i][0] == L'-' && argv[i][1] == L'-') {
-                // other --flags take a value (debugHeroes: --team N / --stage N)
-                if (i + 1 < argc && argv[i + 1][0] != L'-')
-                    i++;
-            }
-            else
-                game = std::filesystem::path(argv[i]);
-        }
-        if (argv)
-            LocalFree(argv);
+    for (size_t i = 1; i < args.size(); i++) {
+        const std::string& a = args[i];
+        if (a == "--launcher" || a == "--LAUNCHER")
+            show_launcher = true;
+        else if (a.size() >= 2 && a[0] == '-' && a[1] == '-') {
+            // other --flags take a value (debugHeroes: --team N / --stage N)
+            if (i + 1 < args.size() && !args[i + 1].empty() && args[i + 1][0] != '-')
+                i++;
+        } else
+            game = plat::PathFromUtf8(a);
     }
     SettingsLoad(exe_dir / "SonicHeroes.ini");
     if (show_launcher || !std::filesystem::exists(game / "sys" / "main.dol")) {
@@ -393,12 +453,11 @@ static int RunGameImpl() {
     // clear_cache_on_exit (ini): the shader / pipeline caches in %APPDATA%\Sonic Heroes are deleted
     // when the game closes, and at start too (in case it was killed), so every run is a first run.
     if (g_settings.clear_cache_on_exit) {
-        if (const wchar_t* appdata = _wgetenv(L"APPDATA")) {
+        if (const std::filesystem::path dir = plat::UserDataDir(); !dir.empty()) {
             std::error_code ec;
-            const std::filesystem::path dir = std::filesystem::path(appdata) / L"Sonic Heroes";
-            for (const wchar_t* base : {L"pipeline_cache.db", L"dawn_cache.db"})
-                for (const wchar_t* ext : {L"", L"-wal", L"-shm"})
-                    std::filesystem::remove(dir / (std::wstring(base) + ext), ec);
+            for (const char* base : {"pipeline_cache.db", "dawn_cache.db"})
+                for (const char* ext : {"", "-wal", "-shm"})
+                    std::filesystem::remove(dir / (std::string(base) + ext), ec);
         }
         std::atexit(ClearCachesOnExit);
         Log("caches: se borran al cerrar (clear_cache_on_exit)");
@@ -414,8 +473,8 @@ static int RunGameImpl() {
     cfg.start_fullscreen = g_settings.fullscreen;
     cfg.msaa = g_settings.msaa;
     cfg.backend = g_settings.renderer;
-    cfg.force_untextured = GetEnvironmentVariableA("SH_UNTEXTURED", nullptr, 0) != 0;
-    cfg.graphics_logging = GetEnvironmentVariableA("SH_GFX_LOG", nullptr, 0) != 0;
+    cfg.force_untextured = plat::HasEnv("SH_UNTEXTURED");
+    cfg.graphics_logging = plat::HasEnv("SH_GFX_LOG");
     char arg0[] = "SonicHeroes";
     char* argv[] = {arg0, nullptr};
     if (!dol_aurora_initialize(1, argv, &cfg))
@@ -440,19 +499,19 @@ static int RunGameImpl() {
     // Threaded GX (default): the game runs on its own thread and only queues GX FIFO bytes;
     // this thread (window/WebGPU owner) parses, renders and presents in parallel.
     // SH_GX_SINGLE_THREAD=1 keeps the old single-thread path.
-    if (GetEnvironmentVariableA("SH_GX_SINGLE_THREAD", nullptr, 0) == 0) {
+    if (!plat::HasEnv("SH_GX_SINGLE_THREAD")) {
         dol_aurora_set_present_callback([] {
             PerfPresent();
             const auto t = std::chrono::steady_clock::now();
             SettingsUpdateFrame();
             PerfMenuMs(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count());
         });
-        SetThreadDescription(GetCurrentThread(), L"render");
+        plat::SetThreadName("render");
         StartProfiler("render");  // this thread renders from here on
         dol_aurora_run_threaded(
             [](void*) -> int {
                 ThreadsInit();  // this thread becomes the guest's fiber host
-                SetThreadDescription(GetCurrentThread(), L"game");
+                plat::SetThreadName("game");
                 StartProfiler();
                 try {
                     CallGuest(g_ctx, PPC_CONFIG_ENTRY);

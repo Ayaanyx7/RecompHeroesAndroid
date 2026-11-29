@@ -1,0 +1,148 @@
+// Windows side of the platform layer. See platform.h.
+#include "platform.h"
+
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <shellapi.h>
+
+#include <algorithm>
+#include <cstdlib>
+#include <iterator>
+
+namespace sh::plat {
+
+void* Reserve(size_t size) { return VirtualAlloc(nullptr, size, MEM_RESERVE, PAGE_NOACCESS); }
+bool Commit(void* p, size_t size) { return VirtualAlloc(p, size, MEM_COMMIT, PAGE_READWRITE) != nullptr; }
+
+void* FiberFromThread() { return ConvertThreadToFiber(nullptr); }
+void* FiberCreate(size_t stack_size, void (*entry)(void*), void* param) {
+    return CreateFiberEx(64 * 1024, stack_size, FIBER_FLAG_FLOAT_SWITCH, (LPFIBER_START_ROUTINE)entry, param);
+}
+void FiberSwitch(void* fiber) { SwitchToFiber(fiber); }
+void FiberDelete(void* fiber) { DeleteFiber(fiber); }
+
+uint64_t Ticks() {
+    LARGE_INTEGER t;
+    QueryPerformanceCounter(&t);
+    return (uint64_t)t.QuadPart;
+}
+uint64_t TickFreq() {
+    LARGE_INTEGER f;
+    QueryPerformanceFrequency(&f);
+    return (uint64_t)f.QuadPart;
+}
+
+static HANDLE IdleEvent() {
+    static HANDLE e = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    return e;
+}
+void IdleWait(uint64_t ns) {
+    static HANDLE timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
+                                                 TIMER_ALL_ACCESS);
+    LARGE_INTEGER due;
+    due.QuadPart = -(LONGLONG)(ns / 100);
+    if (timer && SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE)) {
+        const HANDLE handles[2] = {timer, IdleEvent()};
+        WaitForMultipleObjects(2, handles, FALSE, 5);
+    }
+}
+void IdleWake() { SetEvent(IdleEvent()); }
+
+namespace {
+struct ThreadStart {
+    std::string name;
+    void (*fn)(void*);
+    void* arg;
+};
+}  // namespace
+
+void StartThread(const char* name, void (*fn)(void*), void* arg) {
+    auto* s = new ThreadStart{name ? name : "", fn, arg};
+    HANDLE h = CreateThread(
+        nullptr, 0,
+        [](LPVOID p) -> DWORD {
+            auto* s = static_cast<ThreadStart*>(p);
+            if (!s->name.empty())
+                SetThreadName(s->name.c_str());
+            s->fn(s->arg);
+            delete s;
+            return 0;
+        },
+        s, 0, nullptr);
+    if (h)
+        CloseHandle(h);
+}
+
+void SetThreadName(const char* name) {
+    wchar_t w[64];
+    const int n = MultiByteToWideChar(CP_UTF8, 0, name, -1, w, (int)std::size(w));
+    if (n > 0)
+        SetThreadDescription(GetCurrentThread(), w);
+}
+void SleepMs(unsigned ms) { Sleep(ms); }
+void TimerResolution1ms() { timeBeginPeriod(1); }
+unsigned long ThreadId() { return GetCurrentThreadId(); }
+
+std::filesystem::path ExeDir() {
+    wchar_t buf[MAX_PATH * 4];
+    GetModuleFileNameW(nullptr, buf, (DWORD)std::size(buf));
+    return std::filesystem::path(buf).parent_path();
+}
+std::filesystem::path UserDataDir() {
+    const wchar_t* appdata = _wgetenv(L"APPDATA");
+    if (appdata == nullptr)
+        return {};
+    return std::filesystem::path(appdata) / L"Sonic Heroes";
+}
+FILE* Fopen(const std::filesystem::path& p, const char* mode) {
+    wchar_t wmode[8];
+    size_t i = 0;
+    for (; mode[i] && i + 1 < std::size(wmode); i++)
+        wmode[i] = (wchar_t)mode[i];
+    wmode[i] = 0;
+    return _wfopen(p.c_str(), wmode);
+}
+bool HasEnv(const char* name) { return GetEnvironmentVariableA(name, nullptr, 0) != 0; }
+std::filesystem::path PathFromUtf8(const std::string& s) {
+    return std::filesystem::path(std::u8string(s.begin(), s.end()));
+}
+std::filesystem::path FstName(const std::string& name) {
+    const int n = MultiByteToWideChar(932, 0, name.data(), (int)name.size(), nullptr, 0);
+    std::wstring w(n > 0 ? n : 0, L' ');
+    if (n > 0)
+        MultiByteToWideChar(932, 0, name.data(), (int)name.size(), w.data(), n);
+    return std::filesystem::path(w);
+}
+
+const std::vector<std::string>& Args() {
+    static const std::vector<std::string> args = [] {
+        std::vector<std::string> out;
+        int argc = 0;
+        wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+        for (int i = 0; argv && i < argc; i++) {
+            const int n = WideCharToMultiByte(CP_UTF8, 0, argv[i], -1, nullptr, 0, nullptr, nullptr);
+            std::string s(n > 1 ? n - 1 : 0, '\0');
+            if (n > 1)
+                WideCharToMultiByte(CP_UTF8, 0, argv[i], -1, s.data(), n, nullptr, nullptr);
+            out.push_back(std::move(s));
+        }
+        if (argv)
+            LocalFree(argv);
+        return out;
+    }();
+    return args;
+}
+void SetArgs(int, char**) {}
+
+void ErrorBox(const char* title, const char* message) {
+    MessageBoxA(nullptr, message, title, MB_ICONERROR | MB_OK);
+}
+void DebugOut(const char* line) {
+    OutputDebugStringA(line);
+    OutputDebugStringA("\n");
+}
+void ExitNow(int code) { ExitProcess((UINT)code); }
+
+}  // namespace sh::plat

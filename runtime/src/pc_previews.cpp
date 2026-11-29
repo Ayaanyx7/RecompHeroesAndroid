@@ -5,7 +5,7 @@
 //   Keys: see the photo keys in aurora/lib/pc_menu.cpp (aspect_0, res_2, lang_3, ...).
 // - SH_SETAT test hook: settings changed at given times (automated screenshots, tests).
 #define NOMINMAX
-#include <windows.h>
+#include "platform.h"
 
 #include <cctype>
 #include <cstdint>
@@ -39,9 +39,7 @@ namespace gxc = gxruntime::gxcore;
 constexpr uint64_t kOptionsHex[2] = {0x42c9bc618d433e21ull, 0x363f39cfb06b0cb9ull};
 
 void LoadAll() {
-    wchar_t buf[MAX_PATH];
-    GetModuleFileNameW(nullptr, buf, MAX_PATH);
-    const auto dir = std::filesystem::path(buf).parent_path() / "custom" / "options_screenshots";
+    const auto dir = plat::ExeDir() / "custom" / "options_screenshots";
     std::error_code ec;
     for (const auto& e : std::filesystem::directory_iterator(dir, ec)) {
         std::string ext = e.path().extension().string();

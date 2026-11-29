@@ -12,7 +12,7 @@
 //                             unwinds after it).
 #include "runtime.h"
 
-#include <windows.h>
+#include "platform.h"
 
 #include <cstring>
 #include <unordered_map>
@@ -38,7 +38,7 @@ void SwitchTo(Fiber* target) {
     Fiber* self = g_current;
     self->snapshot = g_ctx;
     g_current = target;
-    SwitchToFiber(target->handle);
+    plat::FiberSwitch(target->handle);
     // Resumed.
     g_current = self;
     g_ctx = self->snapshot;
@@ -68,7 +68,7 @@ void LoadFromGuestContext(PPCContext& ctx, uint32_t gc) {
     ctx.srr1 = ctx.msr;
 }
 
-void CALLBACK FiberEntry(void* param) {
+void FiberEntry(void* param) {
     Fiber* self = (Fiber*)param;
     g_current = self;
     LoadFromGuestContext(g_ctx, self->start_context);
@@ -84,7 +84,7 @@ void CALLBACK FiberEntry(void* param) {
 }  // namespace
 
 void ThreadsInit() {
-    g_main_fiber.handle = ConvertThreadToFiber(&g_main_fiber);
+    g_main_fiber.handle = plat::FiberFromThread();
     if (!g_main_fiber.handle)
         Fatal("ConvertThreadToFiber failed");
     g_current = &g_main_fiber;
@@ -139,8 +139,7 @@ void hle_OSLoadContextImpl(PPCContext& ctx) {
     } else {
         target = new Fiber();  // (c)
         target->start_context = gc;
-        target->handle = CreateFiberEx(64 * 1024, 8 * 1024 * 1024, FIBER_FLAG_FLOAT_SWITCH,
-                                       FiberEntry, target);
+        target->handle = plat::FiberCreate(8 * 1024 * 1024, FiberEntry, target);
         if (!target->handle)
             Fatal("CreateFiberEx failed");
         g_owner[gc] = target;
@@ -160,7 +159,7 @@ void hook_OSCreateThread(PPCContext& ctx, uint8_t*) {
         for (auto& [c, f] : g_owner)
             still_owned |= f == old;
         if (!still_owned) {
-            DeleteFiber(old->handle);
+            plat::FiberDelete(old->handle);
             delete old;
         }
     }

@@ -21,6 +21,15 @@ set(FETCHCONTENT_SOURCE_DIR_SDL "${CMAKE_CURRENT_SOURCE_DIR}/lib/SDL" CACHE PATH
 # CodeView line info so the sampling profiler can attribute lines.
 if(MSVC)
     add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:/arch:AVX2> $<$<COMPILE_LANGUAGE:C,CXX>:/Z7>)
+else()
+    # Linux (Clang/GCC): AVX2 + FMA like /arch:AVX2, line tables only.
+    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        set(SH_LINE_INFO -gline-tables-only)
+    else()
+        set(SH_LINE_INFO -g1)
+    endif()
+    add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:-mavx2> $<$<COMPILE_LANGUAGE:C,CXX>:-mfma>
+                        "$<$<COMPILE_LANGUAGE:C,CXX>:${SH_LINE_INFO}>")
 endif()
 add_subdirectory(lib/GXRuntime EXCLUDE_FROM_ALL)
 
@@ -50,6 +59,8 @@ if(SH_PPC_DIR AND EXISTS "${SH_PPC_DIR}/ppc_config.h")
         # Recompiled code: line tables only (function names + lines for the profiler / crash logs).
         # Full /Z7 type info made a ~400 MB PDB and slowed every link.
         target_compile_options(sh_ppc PRIVATE /bigobj /w /arch:AVX2 -gline-tables-only)
+    else()
+        target_compile_options(sh_ppc PRIVATE -w)
     endif()
 
 endif()
@@ -66,7 +77,6 @@ if(SH_PPC_DIR AND EXISTS "${SH_PPC_DIR}/ppc_config.h" AND EXISTS "${CMAKE_CURREN
         runtime/src/settings.cpp
         runtime/src/perf.cpp
         runtime/src/hd_font.cpp
-        runtime/src/installer.cpp
         runtime/src/button_icons.cpp
         runtime/src/pc_previews.cpp
         runtime/src/hd_text.cpp
@@ -74,27 +84,46 @@ if(SH_PPC_DIR AND EXISTS "${SH_PPC_DIR}/ppc_config.h" AND EXISTS "${CMAKE_CURREN
         runtime/src/options_hex.cpp
         runtime/src/mods.cpp
         runtime/src/custom_assets.cpp
-        runtime/src/profiler.cpp
-        runtime/res/app.rc)
+        runtime/src/profiler.cpp)
+    if(WIN32)
+        list(APPEND SH_RUNTIME_SOURCES runtime/src/platform_win.cpp runtime/src/installer.cpp runtime/res/app.rc)
+    else()
+        list(APPEND SH_RUNTIME_SOURCES runtime/src/platform_posix.cpp runtime/src/installer_posix.cpp)
+        find_package(Threads REQUIRED)
+    endif()
     function(sh_game_exe name)
-        add_executable(${name} WIN32 ${SH_RUNTIME_SOURCES} ${ARGN})
+        if(WIN32)
+            add_executable(${name} WIN32 ${SH_RUNTIME_SOURCES} ${ARGN})
+        else()
+            add_executable(${name} ${SH_RUNTIME_SOURCES} ${ARGN})
+        endif()
         target_include_directories(${name} PRIVATE runtime/include runtime/src)
-        target_link_libraries(${name} PRIVATE sh_ppc sh_disc GXRuntime::runtime GXRuntime::aurora winmm comctl32 comdlg32 gdiplus bcrypt dwmapi dbghelp)
+        target_link_libraries(${name} PRIVATE sh_ppc sh_disc GXRuntime::runtime GXRuntime::aurora)
+        if(WIN32)
+            target_link_libraries(${name} PRIVATE winmm comctl32 comdlg32 gdiplus bcrypt dwmapi dbghelp)
+        else()
+            target_link_libraries(${name} PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
+            # Finds its data (game/, mods/, ...) next to the executable; no install step.
+            set_target_properties(${name} PROPERTIES BUILD_RPATH "$ORIGIN" INSTALL_RPATH "$ORIGIN")
+        endif()
         if(MSVC)
             target_compile_options(${name} PRIVATE /arch:AVX2 /Z7)
             target_link_options(${name} PRIVATE /STACK:16777216 /DEBUG)
         endif()
-        # WebGPU runtime (Dawn) and the D3D12 shader compiler ship next to the executable.
-        file(GLOB SH_DAWN_DLLS "${CMAKE_BINARY_DIR}/_deps/dawn_prebuilt-src/bin/*.dll")
-        foreach(dll ${SH_DAWN_DLLS})
-            add_custom_command(TARGET ${name} POST_BUILD
-                COMMAND ${CMAKE_COMMAND} -E copy_if_different "${dll}" "$<TARGET_FILE_DIR:${name}>")
-        endforeach()
+        if(WIN32)
+            # WebGPU runtime (Dawn) and the D3D12 shader compiler ship next to the executable.
+            file(GLOB SH_DAWN_DLLS "${CMAKE_BINARY_DIR}/_deps/dawn_prebuilt-src/bin/*.dll")
+            foreach(dll ${SH_DAWN_DLLS})
+                add_custom_command(TARGET ${name} POST_BUILD
+                    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${dll}" "$<TARGET_FILE_DIR:${name}>")
+            endforeach()
+        endif()
     endfunction()
     sh_game_exe(SonicHeroes)
     # debugHeroes.exe: the same game plus the testing tools (stage / team picker, dialogue and victory
     # triggers). A separate target, so SonicHeroes.exe never contains them; never packaged.
-    option(SH_DEBUG_TOOLS "Also build debugHeroes.exe (testing tools)" ON)
+    # Windows only for now: the picker and F-key tools are Win32.
+    option(SH_DEBUG_TOOLS "Also build debugHeroes.exe (testing tools)" ${WIN32})
     if(SH_DEBUG_TOOLS)
         sh_game_exe(debugHeroes runtime/src/debug_tools.cpp)
         target_compile_definitions(debugHeroes PRIVATE SH_DEBUG_TOOLS=1)

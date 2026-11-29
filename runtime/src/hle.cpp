@@ -1,5 +1,6 @@
 // Native replacements (hle_*) and hooks (hook_*, run before the original body).
 #include "runtime.h"
+#include "platform.h"
 
 extern "C" {
 #include "gxruntime/aurora_backend.h"
@@ -15,7 +16,6 @@ extern "C" {
 #include <cstring>
 #include <string>
 
-#include <windows.h>
 
 using namespace sh;
 
@@ -120,7 +120,7 @@ void hle_OSResetSystem(PPCContext& ctx, uint8_t*) {
     Log("OSResetSystem(reset=%u, code=%08X, force_menu=%u): exiting", ctx.r[3], ctx.r[4], ctx.r[5]);
     MemoryCardFlush();
     ClearCachesOnExit();
-    ExitProcess(0);
+    plat::ExitNow(0);
 }
 
 void hle_ICFlashInvalidate(PPCContext&, uint8_t*) {}

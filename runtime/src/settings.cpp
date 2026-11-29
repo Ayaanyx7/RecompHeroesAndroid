@@ -1,13 +1,17 @@
 // User settings (SonicHeroes.ini next to the executable): display mode and renderer options.
 #include "runtime.h"
 
+#ifdef _WIN32
 #include <windows.h>
+#endif
 
 #include <algorithm>
 #include <array>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <map>
 #include <string>
@@ -143,6 +147,7 @@ bool ParseBool(const std::string& v) { return v == "true" || v == "1" || v == "y
 const char* const kLanguageCodes[] = {"en", "de", "fr", "es", "it"};
 
 int SystemLanguage() {
+#ifdef _WIN32
     switch (PRIMARYLANGID(GetUserDefaultUILanguage())) {
     case LANG_GERMAN: return 1;
     case LANG_FRENCH: return 2;
@@ -150,6 +155,19 @@ int SystemLanguage() {
     case LANG_ITALIAN: return 4;
     default: return 0;
     }
+#else
+    // LANGUAGE / LC_ALL / LC_MESSAGES / LANG, e.g. "es_ES.UTF-8".
+    const char* lang = nullptr;
+    for (const char* v : {"LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"})
+        if (const char* e = std::getenv(v); e && *e) {
+            lang = e;
+            break;
+        }
+    if (lang == nullptr)
+        return 0;
+    const std::string l(lang, std::min<size_t>(2, std::strlen(lang)));
+    return l == "de" ? 1 : l == "fr" ? 2 : l == "es" ? 3 : l == "it" ? 4 : 0;
+#endif
 }
 
 }  // namespace

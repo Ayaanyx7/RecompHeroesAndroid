@@ -6,6 +6,7 @@
 // for a GameCube button therefore shows the face button the player actually presses.
 #include "runtime.h"
 
+#ifdef _WIN32
 #include <windows.h>
 #include <objidl.h>
 #include <gdiplus.h>
@@ -484,3 +485,9 @@ void ButtonIconsUpdate() {
 }
 
 }  // namespace sh
+#else
+// Linux: PC button icons need a font rasterizer (stb_truetype, pending): the game keeps its GC icons.
+namespace sh {
+void ButtonIconsUpdate() {}
+}  // namespace sh
+#endif

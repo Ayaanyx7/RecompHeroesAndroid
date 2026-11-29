@@ -9,10 +9,19 @@
 //
 // Options object (r3): +0x2C state, +0x44/+0x48/+0x60..+0x6C submenu request, +0x94 option id,
 // +0x2CC cursor grid (ids[], +0x80 count, +0x84 cell, +0x88 wrap).
+#ifdef _WIN32
 #define NOMINMAX
 #include <windows.h>
 #include <objidl.h>
 #include <gdiplus.h>
+#else
+#include "raster.h"
+#endif
+#include "platform.h"
+#ifndef _WIN32
+#include <strings.h>
+#define _strnicmp strncasecmp
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -38,7 +47,9 @@ void set_opt_texture_mipped(unsigned slot, std::uint32_t w, std::uint32_t h, con
 
 namespace {
 namespace gxc = gxruntime::gxcore;
+#ifdef _WIN32
 using namespace Gdiplus;
+#endif
 
 constexpr uint32_t kPad = 0x80303EC8u;        // the game's pad reader
 constexpr uint32_t kSoundMan = 0x8042C388u;   // sound manager pointer
@@ -89,6 +100,7 @@ void Back(PPCContext& ctx, uint8_t* base, uint32_t obj) {
 
 // ---- Our art (drawn at run time, nothing shipped) ----
 
+#ifdef _WIN32
 void ToRgba(Bitmap& bmp, std::vector<uint8_t>& out) {
     const UINT w = bmp.GetWidth(), h = bmp.GetHeight();
     out.assign(size_t(w) * h * 4, 0);
@@ -145,6 +157,40 @@ void MakeIcon(std::vector<uint8_t>& rgba, uint32_t& w, uint32_t& h) {
 }
 
 // Shift the visible part of an image (alpha > 20) to the middle of its canvas (same size).
+#else
+// Linux: same spanner art with the small rasterizer (raster.h).
+void Spanner(sh::raster::Canvas& g, const uint8_t* fill, const uint8_t* hole, float len, float shaft) {
+    const float half = len * 0.5f, head = shaft * 1.55f;
+    g.FillRect(-half + head * 0.6f, -shaft * 0.5f, len - head * 1.2f, shaft, fill);
+    g.FillEllipse(-half - head * 0.1f, -head * 0.55f, head * 1.1f, head * 1.1f, fill);
+    g.FillEllipse(-half + head * 0.13f, -head * 0.3f, head * 0.6f, head * 0.6f, hole);
+    g.FillEllipse(half - head * 1.0f, -head * 0.55f, head * 1.1f, head * 1.1f, fill);
+    g.FillPolygon({{half - head * 0.45f, -head * 0.2f}, {half + head * 0.3f, -head * 0.42f},
+                   {half + head * 0.3f, head * 0.42f}, {half - head * 0.45f, head * 0.2f}},
+                  hole);
+}
+
+void MakeIcon(std::vector<uint8_t>& rgba, uint32_t& w, uint32_t& h) {
+    w = 160, h = 128;  // 2x the game's 80x64 icon quads
+    static const uint8_t clear[4] = {255, 239, 173, 0}, orange[4] = {255, 107, 0, 255}, cream[4] = {255, 239, 173, 255};
+    sh::raster::Canvas g((int)w, (int)h, clear);
+    const float len = 132.f, shaft = 17.f;
+    for (int k = 0; k < 2; k++) {
+        g.ResetTransform();
+        g.Translate(80.f, 64.f);
+        g.Rotate(k == 0 ? 38.f : -38.f);
+        if (k == 1)
+            g.Scale(-1.f, 1.f);
+        Spanner(g, orange, cream, len, shaft);
+    }
+    rgba = std::move(g.rgba);
+    for (size_t i = 0; i < rgba.size(); i += 4)
+        if (rgba[i + 3] != 0 && rgba[i] == 255 && rgba[i + 1] == 239 && rgba[i + 2] == 173)
+            rgba[i + 3] = 255;
+}
+
+#endif
+
 void CentreArt(std::vector<uint8_t>& rgba, uint32_t w, uint32_t h) {
     int x0 = int(w), y0 = int(h), x1 = -1, y1 = -1;
     for (uint32_t y = 0; y < h; y++)
@@ -187,7 +233,7 @@ void PadToQuad(std::vector<uint8_t>& rgba, uint32_t& w, uint32_t& h) {
 
 std::vector<uint8_t> ReadAll(const std::filesystem::path& p) {
     std::vector<uint8_t> v;
-    if (FILE* f = _wfopen(p.c_str(), L"rb")) {
+    if (FILE* f = sh::plat::Fopen(p, "rb")) {
         std::fseek(f, 0, SEEK_END);
         const long n = std::ftell(f);
         std::fseek(f, 0, SEEK_SET);
@@ -459,6 +505,7 @@ bool GameTitle(std::vector<uint8_t>& rgba, uint32_t& w, uint32_t& h) {
     return true;
 }
 
+#ifdef _WIN32
 void MakeTitle(std::vector<uint8_t>& rgba, uint32_t& w, uint32_t& h) {
     const wchar_t* text = L"PC Settings";
     h = 64;  // 2x the game's 32-pixel titles
@@ -484,6 +531,13 @@ void MakeTitle(std::vector<uint8_t>& rgba, uint32_t& w, uint32_t& h) {
     g.FillPath(&white, &path);
     ToRgba(bmp, rgba);
 }
+
+#else
+void MakeTitle(std::vector<uint8_t>& rgba, uint32_t& w, uint32_t& h) {
+    w = 8, h = 64;  // no system fonts here: transparent (the title cut from the disc is the normal path)
+    rgba.assign(size_t(w) * h * 4, 0);
+}
+#endif
 
 }  // namespace
 

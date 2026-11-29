@@ -2,46 +2,49 @@
 
 Objetivo: `SonicHeroes` nativo en Linux x86-64 (Xubuntu/Ubuntu 24.04), render Dawn + Vulkan, SDL3 para
 ventana/mando/audio. Mismo código recompilado (`ppc/`). Build de pruebas: WSL Ubuntu-24.04 (clang 18,
-cmake, ninja y devs instalados con apt; Mesa Vulkan; WSLg para ventana).
+cmake, ninja y devs instalados con apt; Mesa Vulkan). WSLg no está activo en esta máquina: las pruebas
+de arranque van con Xvfb + lavapipe (Vulkan por software).
 
-## Ya portable
-- Render: aurora + Dawn. Dawn para Linux: `AURORA_DAWN_PROVIDER package` descarga
-  `dawn-linux-x86_64.tar.gz` (AuroraDawnProvider.cmake). nod: `libnod-linux-x86_64.tar.gz`.
-- SDL3 (vendor, lib/SDL), disc_export, shexport, dsp, mods, hd_text, perf.
-- GXRuntime: casi todo ya protegido con `_WIN32` (OSMemory, pipeline_cache, render_worker, gpu.cpp...).
-  Sin proteger: `backends/aurora/aurora_gx_thread.cpp` (windows.h + CreateThread del hilo juego con pila 16 MB).
+## Compilar
+```
+tools/build-linux.sh            # build en ~/shbuild (SH_BUILD_DIR), -j2 (SH_JOBS), ppc/ del repo (SH_PPC_DIR)
+```
+Paquetes (Ubuntu): `clang cmake ninja-build pkg-config libvulkan-dev libx11-dev libxext-dev libxrandr-dev
+libxcursor-dev libxi-dev libxss-dev libxkbcommon-dev libwayland-dev wayland-protocols libasound2-dev
+libpulse-dev libudev-dev libdbus-1-dev`. Dawn y nod Linux se descargan solos (paquetes de aurora).
+Resultado: `~/shbuild/bin/SonicHeroes` (Dawn enlazado estático). Junto al binario: `game/`,
+`SonicHeroes.pak`, `initial_pipeline_cache.db`.
 
-## Capa Windows del runtime (runtime/src) y sustituto
-Regla: una capa `runtime/src/platform.h` + `platform_win.cpp` / `platform_posix.cpp`; el resto del
-runtime no incluye windows.h salvo lo que sea solo Windows (launcher Win32, debug tools).
+## Hecho
+- CMake: rama Clang/GCC (`-mavx2 -mfma`, solo tablas de línea; sh_ppc `-w`), libs Windows solo en WIN32,
+  Linux `Threads` + `dl`, rpath `$ORIGIN`, sin `app.rc`; debugHeroes solo Windows.
+- GXRuntime/aurora compilan en Linux (arreglos: `gx_fseek` en dvd.c, `<cmath>` en gxcore.cpp; hilo del
+  juego con pila 16 MB por pthread en `aurora_gx_thread.cpp`).
+- Capa `runtime/src/platform.h` (+ `platform_win.cpp` / `platform_posix.cpp`): espacio guest (mmap),
+  fibras (ucontext sobre pila mmap con guarda), reloj (`CLOCK_MONOTONIC`), espera ociosa (condvar,
+  `WakeIdle`), hilos con nombre, rutas (`/proc/self/exe`, `~/.local/share/Sonic Heroes` = la de SDL),
+  `Fopen` UTF-8, nombres Shift-JIS del disco (iconv CP932), argumentos, caja de error (SDL), salida.
+  memory/threads/machine/main/dvd/devices/pc_previews/settings usan la capa; Windows sigue igual.
+- Crash en Linux: SIGSEGV/SIGBUS/SIGILL/SIGFPE -> log con dirección guest + `backtrace()`.
+- PNG de `custom/` y del `.pak`: stb_image (copia de SDL) + `SDL_SavePNG`. Icono PC Settings:
+  rasterizador mínimo propio (`raster.h`).
+- Instalador Linux v1 (`installer_posix.cpp`): imagen por `SH_DISC`, junto al binario o diálogo SDL;
+  exporta con nod, comprueba SHA-1 (propio) de main.dol y RELs, precompila shaders (`--precompile`).
+- Menú Renderizador en Linux: Auto / Vulkan.
 
-| Pieza | Archivos | Linux |
-|---|---|---|
-| Espacio guest 4 GB | memory.cpp (VirtualAlloc) | mmap PROT_NONE + mprotect MEM1 |
-| Hilos guest = fibras | threads.cpp (ConvertThreadToFiber/CreateFiberEx/SwitchToFiber/DeleteFiber), machine.cpp (BindContextToCurrentFiber) | ucontext (makecontext/swapcontext) con pila mmap |
-| Tiempo | machine.cpp (QPC, timeBeginPeriod, waitable timer, CreateEventW, timer thread) | clock_gettime, clock_nanosleep, eventfd/condvar para WakeIdle, std::thread |
-| Hilo juego 16 MB | aurora_gx_thread.cpp (CreateThread) | pthread_attr_setstacksize |
-| Rutas/archivos | main, devices, dvd, options_hex, pc_previews, custom_assets (`_wfopen`, GetModuleFileNameW, _wgetenv APPDATA) | std::filesystem + UTF-8, /proc/self/exe, XDG_DATA_HOME/~/.local/share |
-| Variables entorno | main, installer, custom_assets (GetEnvironmentVariableA) | getenv |
-| Crash / símbolos | main.cpp (dbghelp, MessageBoxA) | SIGSEGV handler + backtrace(), SDL_ShowSimpleMessageBox |
-| Línea de comandos | main.cpp, debug_tools (CommandLineToArgvW) | argv de main |
-| GDI+ (dibujo texto/PNG) | button_icons, hd_font, options_hex, custom_assets, installer | stb_truetype + stb_image/stb_image_write; fuente: Nunito (ya incluida) en vez de Segoe UI |
-| SHA-1 disco | installer (BCrypt) | SHA-1 propio pequeño |
-| Launcher/instalador | installer.cpp (ventana Win32, GetOpenFileName, DWM, DPI, CreateProcessW precompile) | v1 Linux: ventana SDL simple o terminal + SDL_ShowOpenFileDialog; precompile con fork/exec |
-| Perfilador / watch | profiler.cpp, debug_watch.cpp | desactivados en Linux (stub) |
-| Debug picker | debug_tools/debug_picker.inc | solo args `--team/--stage` en Linux |
+## Pendiente
+- Fuente HD y iconos de botones PC (GDI+ en Windows): en Linux faltan (stb_truetype); el juego usa su
+  fuente e iconos GC. Título "PC Settings" sale del disco (el respaldo con fuente del sistema no existe).
+- Perfilador (`SH_PROFILE`) y `SH_WATCH`: solo Windows (en Linux usar `perf`).
+- debugHeroes en Linux (selector Win32).
+- Empaquetado: tar.gz (+ AppImage).
+- Probar en Linux real con GPU (WSL solo da lavapipe).
 
-## CMake
-- `if(MSVC)` ya separa flags; añadir rama Clang/GCC: `-mavx2 -mfma -g1` (sh_ppc `-w`), sin `app.rc`,
-  libs Windows solo en WIN32, Linux: `pthread dl`.
-- `ppc_context.h`: rama no-MSVC con `__builtin_bswap*`, `__attribute__((always_inline/noinline))`.
-
-## Orden
-1. CMake + Dawn/nod Linux + compilar sh_ppc y GXRuntime en WSL.
-2. platform layer: memoria, fibras, tiempo, hilos, rutas, entorno, crash (juego arranca con `game/` ya exportado).
-3. Texto/PNG sin GDI+ (stb).
-4. Launcher/instalador Linux mínimo.
-5. Empaquetado: tar.gz (+ AppImage después).
+## Probado (2026-11-29, WSL + Xvfb, GLES por software)
+Compila y enlaza entero (sh_ppc ~10 min con -j2). Arranca, vídeo de intro, menús, tarjeta de memoria,
+selección de equipo y fase (stage03) con HUD. Aurora descarta lavapipe para Vulkan (adaptador CPU) y cae a
+OpenGL ES de Mesa; con GPU real usará Vulkan. Instalador Linux sin probar aún (WSL ya tenía `game/`).
 
 ## Estado
-- [ ] 1  - [ ] 2  - [ ] 3  - [ ] 4  - [ ] 5
+- [x] 1 CMake + GXRuntime  - [x] 2 capa plataforma  - [ ] 3 texto sin GDI+ (PNG e icono hechos; fuente HD e
+  iconos de botones pendientes)  - [ ] 4 instalador (v1 escrito, sin probar)  - [ ] 5 empaquetado

@@ -4,7 +4,7 @@
 #include "ppc_symbols.h"
 namespace gxruntime::gxcore { extern std::uint64_t g_total_draws, g_total_vertices; extern bool g_hud_widescreen; extern bool g_stage_active; extern bool g_hud_force_4x3; }
 
-#include <windows.h>
+#include "platform.h"
 
 #include <algorithm>
 #include <atomic>
@@ -23,7 +23,7 @@ namespace sh {
 PPCContext g_ctx;
 
 namespace {
-LARGE_INTEGER g_qpc_freq, g_qpc_start;
+uint64_t g_qpc_freq = 1, g_qpc_start = 0;
 int64_t g_tb_offset = 0;
 bool g_dec_armed = false;
 uint64_t g_dec_deadline = 0;
@@ -66,48 +66,41 @@ PPCFunc* LookupRel(uint32_t address) {
     return nullptr;
 }
 
-DWORD WINAPI TimerThread(void*) {
-    SetThreadDescription(GetCurrentThread(), L"timer");
-    timeBeginPeriod(1);
+void TimerThread(void*) {
+    plat::TimerResolution1ms();
     for (;;) {
-        Sleep(1);
+        plat::SleepMs(1);
         g_ppc_irq_pending = 1;
     }
 }
 }  // namespace
 
 uint64_t HostTicksToTimebase(uint64_t host_ticks) {
-    const uint64_t f = (uint64_t)g_qpc_freq.QuadPart;
+    const uint64_t f = g_qpc_freq;
     return (host_ticks / f) * kTimebaseHz + ((host_ticks % f) * kTimebaseHz) / f;
 }
 
 uint64_t TimebaseNow() {
-    LARGE_INTEGER now;
-    QueryPerformanceCounter(&now);
-    return HostTicksToTimebase((uint64_t)(now.QuadPart - g_qpc_start.QuadPart)) + g_tb_offset;
+    return HostTicksToTimebase(plat::Ticks() - g_qpc_start) + g_tb_offset;
 }
 
 void RaiseIrq() { g_ppc_irq_pending = 1; }
 
 // Wakes the guest idle wait early (another host thread made an interrupt pending, e.g. the render
 // thread finishing a GX fence) instead of letting it sleep until its timer.
-static HANDLE IdleEvent() {
-    static HANDLE e = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-    return e;
-}
 void WakeIdle() {
     RaiseIrq();
-    SetEvent(IdleEvent());
+    plat::IdleWake();
 }
 
 void MachineInit() {
-    QueryPerformanceFrequency(&g_qpc_freq);
-    QueryPerformanceCounter(&g_qpc_start);
+    g_qpc_freq = plat::TickFreq();
+    g_qpc_start = plat::Ticks();
     std::memset(&g_ctx, 0, sizeof(g_ctx));
     std::memset(g_spr, 0, sizeof(g_spr));
     g_spr[287] = 0x00083214u;  // PVR: Gekko
     g_ctx.msr = 0x00002032u;   // FP, IR, DR
-    CreateThread(nullptr, 0, TimerThread, nullptr, 0, nullptr);
+    plat::StartThread("timer", TimerThread, nullptr);
 }
 
 void FuncTableInit() {
@@ -396,15 +389,8 @@ void ppc_interrupt_check(PPCContext& ctx, uint8_t*, uint32_t resume_pc) {
         if (g_dec_armed && g_dec_deadline < deadline)
             deadline = g_dec_deadline;
         if (deadline > t + kTimebaseHz / 5000) {  // more than 0.2 ms away
-            static HANDLE timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
-                                                          TIMER_ALL_ACCESS);
             const uint64_t wait_tb = std::min<uint64_t>(deadline - t, kTimebaseHz / 500);  // cap 2 ms
-            LARGE_INTEGER due;
-            due.QuadPart = -(LONGLONG)(wait_tb * 10000000ull / kTimebaseHz);
-            if (timer && SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE)) {
-                const HANDLE handles[2] = {timer, IdleEvent()};
-                WaitForMultipleObjects(2, handles, FALSE, 5);
-            }
+            plat::IdleWait(wait_tb * 1000000000ull / kTimebaseHz);
             const uint64_t slept = TimebaseNow() - t;
             g_idle_tb += slept;
             g_idle_total_tb.fetch_add(slept, std::memory_order_relaxed);

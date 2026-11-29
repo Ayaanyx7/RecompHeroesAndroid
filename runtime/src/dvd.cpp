@@ -13,7 +13,9 @@
 #include <string>
 #include <vector>
 
-#include <windows.h>
+#include <cwctype>
+
+#include "platform.h"
 
 namespace sh {
 namespace {
@@ -33,13 +35,7 @@ struct OpenFile {
 std::list<OpenFile> g_open;  // LRU of open handles
 
 // FST names are Shift-JIS; the exporter wrote them as Unicode file names.
-std::filesystem::path FstName(const std::string& name) {
-    const int n = MultiByteToWideChar(932, 0, name.data(), (int)name.size(), nullptr, 0);
-    std::wstring w(n > 0 ? n : 0, L' ');
-    if (n > 0)
-        MultiByteToWideChar(932, 0, name.data(), (int)name.size(), w.data(), n);
-    return std::filesystem::path(w);
-}
+std::filesystem::path FstName(const std::string& name) { return plat::FstName(name); }
 
 uint32_t Be32(const uint8_t* p) { return (uint32_t)p[0] << 24 | p[1] << 16 | p[2] << 8 | p[3]; }
 
@@ -59,7 +55,7 @@ FILE* Handle(const DiscFile* file) {
         }
     }
     const double t0 = PerfSeconds();
-    FILE* fp = _wfopen(file->path.c_str(), L"rb");
+    FILE* fp = plat::Fopen(file->path, "rb");
     const double open_ms = (PerfSeconds() - t0) * 1000.0;
     static const bool s_log = std::getenv("SH_DVD_LOG") != nullptr;  // debug: disc files opened
     if (s_log)
@@ -301,6 +297,9 @@ bool DvdRead(uint64_t offset, void* out, uint32_t length) {
         const uint32_t n = (uint32_t)std::min<uint64_t>(length, file->offset + file->size - offset);
         FILE* fp = Handle(file);
         const double t0 = PerfSeconds();
+#ifndef _WIN32
+#define _fseeki64 fseeko
+#endif
         if (!fp || _fseeki64(fp, (int64_t)(offset - file->offset), SEEK_SET) != 0 ||
             std::fread(dst, 1, n, fp) != n)
             return false;

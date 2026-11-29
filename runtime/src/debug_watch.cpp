@@ -1,6 +1,7 @@
 // Debug aid (SH_WATCH=<guest hex address>[,<len 1|2|4>]): hardware write watchpoint on a guest
 // address, armed on the guest host thread once the game's Options screen is up. Each distinct
 // writer is logged once with its recompiled function and generated source line (needs the PDB).
+#ifdef _WIN32
 #define NOMINMAX
 #include <windows.h>
 #include <dbghelp.h>
@@ -91,3 +92,11 @@ void DebugWatchFrame(bool options) {
 }
 
 }  // namespace sh
+#else
+#include "runtime.h"
+// Linux: no hardware watchpoints (SH_WATCH is a Windows debug aid).
+namespace sh {
+void DebugWatchInit() {}
+void DebugWatchFrame(bool) {}
+}  // namespace sh
+#endif

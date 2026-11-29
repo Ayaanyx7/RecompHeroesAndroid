@@ -21,7 +21,7 @@ extern "C" {
 #include <thread>
 #include <vector>
 
-#include <windows.h>
+#include "platform.h"
 
 namespace sh {
 namespace {
@@ -355,9 +355,16 @@ uint32_t RtcSeconds() {
     // Seconds since 2000-01-01 00:00 local time.
     std::time_t now = std::time(nullptr);
     std::tm lt;
+#ifdef _WIN32
     localtime_s(&lt, &now);
+#else
+    localtime_r(&now, &lt);
+#endif
     std::tm base{};
     base.tm_year = 100; base.tm_mon = 0; base.tm_mday = 1;
+#ifndef _WIN32
+#define _mkgmtime timegm
+#endif
     const std::time_t t2000 = _mkgmtime(&base);
     const std::time_t local_as_utc = _mkgmtime(&lt);
     return (uint32_t)(local_as_utc - t2000);
@@ -408,12 +415,13 @@ void CardWriteFile(const std::vector<uint8_t>& data) {
     std::lock_guard lk(g_card_io);
     std::error_code ec;
     std::filesystem::create_directories(g_card_path.parent_path(), ec);
-    const auto tmp = g_card_path.wstring() + L".tmp";
-    if (FILE* f = _wfopen(tmp.c_str(), L"wb")) {
+    std::filesystem::path tmp = g_card_path;
+    tmp += ".tmp";
+    if (FILE* f = plat::Fopen(tmp, "wb")) {
         const bool ok = std::fwrite(data.data(), 1, data.size(), f) == data.size();
         std::fclose(f);
         if (ok)
-            MoveFileExW(tmp.c_str(), g_card_path.c_str(), MOVEFILE_REPLACE_EXISTING);
+            std::filesystem::rename(tmp, g_card_path, ec);  // atomic replace
     }
 }
 
@@ -739,7 +747,7 @@ void DevicesInit() {
     InitSram();
     g_card.assign(kCardSize, 0xFF);
     if (!g_card_path.empty()) {
-        if (FILE* f = _wfopen(g_card_path.c_str(), L"rb")) {
+        if (FILE* f = plat::Fopen(g_card_path, "rb")) {
             std::fread(g_card.data(), 1, kCardSize, f);
             std::fclose(f);
             Log("memory card A: %s", g_card_path.string().c_str());
@@ -788,7 +796,7 @@ void DevicesUpdate(uint64_t now) {
         if (dol_platform_available() && dol_platform_should_quit()) {
             MemoryCardFlush();
             ClearCachesOnExit();
-            ExitProcess(0);
+            plat::ExitNow(0);
         }
     }
     DspUpdate(now);

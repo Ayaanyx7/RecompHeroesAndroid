@@ -5,36 +5,66 @@
 // to edit. Delete a file to get the default back. The PC Settings title is cut from the player's
 // own disc.
 #include "runtime.h"
+#include "platform.h"
 
+#ifdef _WIN32
 #include <windows.h>
 #include <objidl.h>
 #include <gdiplus.h>
+#pragma comment(lib, "ole32.lib")  // CreateStreamOnHGlobal
+#else
+#include <SDL3/SDL_iostream.h>
+#include <SDL3/SDL_surface.h>
+#endif
 
 #include <cstring>
 #include <fstream>
 #include <iterator>
 #include <map>
 #include <mutex>
-#pragma comment(lib, "ole32.lib")  // CreateStreamOnHGlobal
 
 namespace sh {
 namespace {
 
 std::filesystem::path CustomDir() {
-    static const std::filesystem::path dir = [] {
-        wchar_t buf[MAX_PATH];
-        GetModuleFileNameW(nullptr, buf, MAX_PATH);
-        return std::filesystem::path(buf).parent_path() / "custom";
-    }();
+    static const std::filesystem::path dir = plat::ExeDir() / "custom";
     return dir;
 }
 
 // SH_NO_CUSTOM=1 (automated tests): ignore custom\ (read the pak / generate, write nothing there).
 bool IgnoreCustom() {
-    static const bool ignore = GetEnvironmentVariableA("SH_NO_CUSTOM", nullptr, 0) != 0;
+    static const bool ignore = plat::HasEnv("SH_NO_CUSTOM");
     return ignore;
 }
 
+#ifndef _WIN32
+// PNG decode through SDL (Linux: the pak and custom/ hold PNG; JPEG is only in the Windows launcher).
+bool DecodePng(const std::vector<uint8_t>& png, std::vector<uint8_t>& rgba, uint32_t& w, uint32_t& h) {
+    SDL_Surface* src = SDL_LoadPNG_IO(SDL_IOFromConstMem(png.data(), png.size()), true);
+    if (src == nullptr)
+        return false;
+    SDL_Surface* s = SDL_ConvertSurface(src, SDL_PIXELFORMAT_RGBA32);
+    SDL_DestroySurface(src);
+    if (s == nullptr)
+        return false;
+    w = (uint32_t)s->w, h = (uint32_t)s->h;
+    rgba.resize(size_t(w) * h * 4);
+    for (uint32_t y = 0; y < h; y++)
+        std::memcpy(&rgba[size_t(y) * w * 4], static_cast<const uint8_t*>(s->pixels) + size_t(y) * s->pitch, size_t(w) * 4);
+    SDL_DestroySurface(s);
+    return true;
+}
+
+bool SavePng(const std::filesystem::path& path, const std::vector<uint8_t>& rgba, uint32_t w, uint32_t h) {
+    SDL_Surface* s = SDL_CreateSurfaceFrom((int)w, (int)h, SDL_PIXELFORMAT_RGBA32,
+                                           const_cast<uint8_t*>(rgba.data()), (int)(w * 4));
+    if (s == nullptr)
+        return false;
+    const bool ok = SDL_SavePNG(s, path.c_str());
+    SDL_DestroySurface(s);
+    return ok;
+}
+#else
 void EnsureGdiplus() {
     static std::once_flag once;
     std::call_once(once, [] {
@@ -43,6 +73,7 @@ void EnsureGdiplus() {
         Gdiplus::GdiplusStartup(&token, &in, nullptr);
     });
 }
+#endif
 
 // SonicHeroes.pak: "SHPK", u32 version (1), u32 count, then per file: u16 name length, name (UTF-8,
 // '/' separators), u32 size, the file's bytes XOR-ed with a xorshift32 keystream seeded from the name.
@@ -96,6 +127,7 @@ const PakFiles& Pak() {
     return pak;
 }
 
+#ifdef _WIN32
 // PNG bytes in memory -> RGBA8.
 bool DecodePng(const std::vector<uint8_t>& png, std::vector<uint8_t>& rgba, uint32_t& w, uint32_t& h) {
     HGLOBAL mem = GlobalAlloc(GMEM_MOVEABLE, png.size());
@@ -132,6 +164,7 @@ bool DecodePng(const std::vector<uint8_t>& png, std::vector<uint8_t>& rgba, uint
     stream->Release();
     return ok;
 }
+#endif
 
 }  // namespace
 
@@ -143,6 +176,11 @@ bool CustomLoad(const std::string& name, std::vector<uint8_t>& rgba, uint32_t& w
         const auto it = pak.find(name);
         return it != pak.end() && DecodePng(it->second, rgba, w, h);
     }
+#ifndef _WIN32
+    std::ifstream f(path, std::ios::binary);
+    const std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    return !bytes.empty() && DecodePng(bytes, rgba, w, h);
+#else
     EnsureGdiplus();
     Gdiplus::Bitmap bmp(path.c_str());
     if (bmp.GetLastStatus() != Gdiplus::Ok || bmp.GetWidth() == 0 || bmp.GetHeight() == 0)
@@ -166,6 +204,7 @@ bool CustomLoad(const std::string& name, std::vector<uint8_t>& rgba, uint32_t& w
     }
     bmp.UnlockBits(&bd);
     return true;
+#endif
 }
 
 void CustomSave(const std::string& name, const std::vector<uint8_t>& rgba, uint32_t w, uint32_t h) {
@@ -176,6 +215,10 @@ void CustomSave(const std::string& name, const std::vector<uint8_t>& rgba, uint3
     std::filesystem::create_directories(path.parent_path(), ec);
     if (std::filesystem::exists(path, ec))
         return;  // never overwrite the player's edits
+#ifndef _WIN32
+    if (SavePng(path, rgba, w, h))
+        Log("custom: %s creado (editable)", name.c_str());
+#else
     EnsureGdiplus();
     Gdiplus::Bitmap bmp((INT)w, (INT)h, PixelFormat32bppARGB);
     Gdiplus::BitmapData bd;
@@ -196,6 +239,7 @@ void CustomSave(const std::string& name, const std::vector<uint8_t>& rgba, uint3
     static const CLSID kPng = {0x557cf406, 0x1a04, 0x11d3, {0x9a, 0x73, 0x00, 0x00, 0xf8, 0x1e, 0xf3, 0x2e}};
     if (bmp.Save(path.c_str(), &kPng, nullptr) == Gdiplus::Ok)
         Log("custom: %s creado (editable)", name.c_str());
+#endif
 }
 
 bool PakFile(const std::string& name, std::vector<uint8_t>& bytes) {

@@ -236,6 +236,12 @@ Fecha: 2026-11-27 · Objetivo: G9SE8P (GameCube, USA)
    Vulkan no arrancaba: Dawn abre `vulkan-1.dll` con flags de búsqueda restringidos y el nombre suelto falla
    (error 87); se le pasa `%SystemRoot%\System32\` como ruta extra. `SH_GFX_INFO=1` vuelca el log info de
    aurora/Dawn también a `renderer_errors.log`. En Linux el menú solo ofrece Auto/Vulkan.
+12. **Port nativo Linux (en curso, 2026-11-29).** `tools/build-linux.sh` (clang, Ninja, Dawn/nod Linux
+   descargados). Capa `runtime/src/platform.h` con `platform_win.cpp` (mismo comportamiento que antes) y
+   `platform_posix.cpp` (mmap, fibras ucontext, reloj monotónico, espera ociosa con condvar, rutas UTF-8,
+   nombres Shift-JIS por iconv). Instalador Linux mínimo (`installer_posix.cpp`, SHA-1 propio). En WSL
+   (Xvfb + Mesa por software) compila, arranca y llega a jugar una fase. Faltan fuente HD e iconos de
+   botones PC en Linux, empaquetado y prueba con GPU real. Plan y estado: `docs/linux_port.md`.
 9. **Giro de los anillos (acelera, frena y cambia de sentido): comportamiento original, no es un fallo.**
    - El Exec de cada anillo (`stage01D` `fn_3_8FF0`, recompilado como `sub_908090E4`) hace en cada frame `angX += 0x40` y `spin += 7.0 · sin(angX)`. Solo el tipo 4 usa `spin += 1.0`.
    - La velocidad oscila entre +7° y −7° por frame, con un periodo de 65536/64 = 1024 frames (~17 s).

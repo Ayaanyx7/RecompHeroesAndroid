@@ -7,6 +7,7 @@
 // shapes that could be confused (l / I / |) look alike in Nunito too. The recognised letter is then
 // drawn with Nunito into the cell of the 4x atlas, centred where the game's letter was, on the same
 // baseline and cap height. Cells that are not recognised keep the smoothed original.
+#ifdef _WIN32
 #define NOMINMAX
 #include <windows.h>
 #include <objidl.h>
@@ -487,3 +488,10 @@ bool HdFontAtlas(const uint8_t* lo, uint32_t w, uint32_t h, uint8_t* hd4x) {
 void HdFontInit() { gxruntime::gxcore::g_hd_font_atlas = HdFontAtlas; }
 
 }  // namespace sh
+#else
+#include "runtime.h"
+// Linux: HD font needs a font rasterizer (stb_truetype, pending): texts keep the game font.
+namespace sh {
+void HdFontInit() {}
+}  // namespace sh
+#endif

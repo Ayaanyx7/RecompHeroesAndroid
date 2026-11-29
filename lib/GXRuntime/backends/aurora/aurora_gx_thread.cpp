@@ -2,9 +2,13 @@
 // Threaded GX: the game thread only appends FIFO bytes to chunks; the thread
 // that owns the window (and WebGPU/SDL) parses them through the retail
 // frontend + gxcore and presents. The game may run at most one frame ahead.
+#ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+#else
+#include <pthread.h>
+#endif
 
 #include "aurora_backend_private.h"
 
@@ -282,16 +286,19 @@ int dol_aurora_run_threaded(int (*game_main)(void*), void* user, unsigned stack_
         void* user;
         int* result;
     } args{game_main, user, &result};
+    static constexpr auto kGameThread = [](Args* a) {
+        *a->result = a->fn(a->user);
+        {
+            std::lock_guard lk(g_mutex);
+            g_game_done = true;
+        }
+        g_ready_cv.notify_one();
+    };
+#ifdef _WIN32
     HANDLE game = CreateThread(
         nullptr, stack_size,
         [](LPVOID p) -> DWORD {
-            auto* a = static_cast<Args*>(p);
-            *a->result = a->fn(a->user);
-            {
-                std::lock_guard lk(g_mutex);
-                g_game_done = true;
-            }
-            g_ready_cv.notify_one();
+            kGameThread(static_cast<Args*>(p));
             return 0;
         },
         &args, STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
@@ -299,6 +306,25 @@ int dol_aurora_run_threaded(int (*game_main)(void*), void* user, unsigned stack_
         g_active = false;
         return game_main(user);
     }
+#else
+    pthread_t game;
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+    if (stack_size != 0)
+        pthread_attr_setstacksize(&attr, stack_size);
+    const int err = pthread_create(
+        &game, &attr,
+        [](void* p) -> void* {
+            kGameThread(static_cast<Args*>(p));
+            return nullptr;
+        },
+        &args);
+    pthread_attr_destroy(&attr);
+    if (err != 0) {
+        g_active = false;
+        return game_main(user);
+    }
+#endif
     auto last_present = std::chrono::steady_clock::now();
     for (;;) {
         std::unique_ptr<GxChunk> c;
@@ -337,8 +363,12 @@ int dol_aurora_run_threaded(int (*game_main)(void*), void* user, unsigned stack_
         if (g_should_quit)
             g_space_cv.notify_all();
     }
+#ifdef _WIN32
     WaitForSingleObject(game, INFINITE);
     CloseHandle(game);
+#else
+    pthread_join(game, nullptr);
+#endif
     g_active = false;
     return result;
 }
