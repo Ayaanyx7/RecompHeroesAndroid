@@ -764,6 +764,7 @@ DrawPlan GxCoreState::build_draw_plan(const ar::ConsumedDraw& draw,
       (draw.xf_reg_mask & (1ull << xf_player_reg)) != 0u && draw.xf_regs[xf_player_reg] != 0u;
   const bool shine_off = !g_texgen_normal_source && player_draw;
   std::uint32_t shine_texgens = 0;  // env-map texgens of a playable character with shine off
+  std::uint32_t env_texgens = 0;    // texgens from normals (env maps), any draw
   key.has_pos_mtx_idx = walk.has_pos_mtx_idx ? 1u : 0u;
   key.has_tex_mtx_idx = walk.has_tex_mtx_idx ? 1u : 0u;
   key.tex_mtx_idx_mask = walk.tex_mtx_idx_mask;
@@ -839,6 +840,8 @@ DrawPlan GxCoreState::build_draw_plan(const ar::ConsumedDraw& draw,
       tg.inputform = static_cast<std::uint8_t>(bits(info, 1, 2));
       tg.texgentype = static_cast<std::uint8_t>(bits(info, 3, 4));
       tg.sourcerow = static_cast<std::uint8_t>(bits(info, 5, 7));
+      if (tg.sourcerow >= 1u && tg.sourcerow <= 4u)
+        env_texgens |= 1u << i;
       if (shine_off && tg.sourcerow >= 1u && tg.sourcerow <= 4u) {
         tg.sourcerow = 0xFFu;  // no normal input needed: its TEV texture reads black (below)
         shine_texgens |= 1u << i;
@@ -950,8 +953,24 @@ DrawPlan GxCoreState::build_draw_plan(const ar::ConsumedDraw& draw,
       // Shine off: the characters add their env map (stage n: env x light -> register, a later
       // stage adds register x konst). Moving its coordinates leaves a view-dependent sample
       // (white flashes at some angles); reading black instead removes the reflection.
-      if (shine_texgens != 0u && ts.tevorders_enable != 0u &&
-          (shine_texgens & (1u << ts.tevorders_texcoord)) != 0u) {
+      // Some stages (Grand Metropolis) also draw the same character models outside the tagged
+      // display functions: an env map seen on a tagged draw marks those draws too.
+      bool env_off = false;
+      if (env_texgens != 0u && ts.tevorders_enable != 0u &&
+          (env_texgens & (1u << ts.tevorders_texcoord)) != 0u) {
+        static std::uint32_t s_player_env[8] = {};  // env map textures of the playable characters
+        static std::uint32_t s_player_env_next = 0;
+        const ar::ConsumedTexture& et = draw.textures[ts.tevorders_texmap & 7u];
+        const std::uint32_t ea = et.valid ? et.address : 0u;
+        bool known = false;
+        for (const std::uint32_t a : s_player_env)
+          known = known || (ea != 0u && a == ea);
+        if (player_draw && ea != 0u && !known)
+          s_player_env[s_player_env_next++ & 7u] = ea;
+        env_off = (shine_texgens & (1u << ts.tevorders_texcoord)) != 0u ||
+                  (!g_texgen_normal_source && !player_draw && known);
+      }
+      if (env_off) {
         for (std::uint8_t* a : {&ts.cc_a, &ts.cc_b, &ts.cc_c, &ts.cc_d})
           if (*a == 8u || *a == 9u)  // TEXC / TEXA -> ZERO
             *a = 15u;
@@ -1362,6 +1381,9 @@ DrawPlan GxCoreState::build_draw_plan(const ar::ConsumedDraw& draw,
   // centred, its edge columns continued to the window edges (see still_full below).
   // FMV frames (512x512 RGBA8) are zoomed to fill the window with their aspect kept
   // (a little is cropped top/bottom) instead of being stretched.
+  // A 4:3 video with side bars: 1 logical pixel wider per side, under the bars. Its edge column
+  // is otherwise only partly covered and shows the white EFB clear (1x: 853x480 target).
+  constexpr float kMovieOverscan = 1.f + 2.f / 640.f;
   const bool still_tex = draw.texture.width == 640u && draw.texture.height == 480u;
   const bool picture_tex = (draw.texture.width == 512u || draw.texture.width == 1024u) &&
                            draw.texture.height == 512u && draw.texture.format == 6u;  // FMV frames
@@ -1401,7 +1423,7 @@ DrawPlan GxCoreState::build_draw_plan(const ar::ConsumedDraw& draw,
         oa = g_perspective_x_scale;
       if ((picture_tex || still_tex) && ndc_min <= -0.98f && ndc_max >= 0.98f) {
         if (picture_tex && g_movie_pillarbox)
-          oa = g_perspective_x_scale, ob = 0.f;  // video in 4:3 with side bars
+          oa = g_perspective_x_scale * kMovieOverscan, ob = 0.f;  // video in 4:3 with side bars
         else
           yz = 1.f / g_perspective_x_scale;
       }
@@ -1489,6 +1511,15 @@ DrawPlan GxCoreState::build_draw_plan(const ar::ConsumedDraw& draw,
         if (picture_tex && !movie_box && ndc_min <= -0.98f && ndc_max >= 0.98f)
           yz = 1.f / xs;
         const float center = 0.5f * (ndc_min + ndc_max);
+        // Title screen: its backdrop (1024x512 CMPR, wider than the 4:3 area) comes first in each
+        // of its frames. The big character art below is only for that screen: the main menu's
+        // background and rotating emblem pass the same size tests (stretched background with a
+        // black gap beside its tiles; emblem scaled differently at each step of its rotation).
+        static std::uint32_t s_title_frame = ~0u;
+        if (draw.texture.width == 1024u && draw.texture.height == 512u && draw.texture.format == 14u &&
+            touch_l && touch_r)
+          s_title_frame = g_hud_frame;
+        const bool title_screen = s_title_frame != ~0u && g_hud_frame - s_title_frame <= 1u;
         // In levels (and their loading screen) side elements are anchored to the window
         // edge without stretching, also panels touching one edge (loading screen side panels
         // with zigzag borders, team emblems on them).
@@ -1590,6 +1621,7 @@ DrawPlan GxCoreState::build_draw_plan(const ar::ConsumedDraw& draw,
           // grows from a thin bar whose halves would otherwise drift apart)
         } else if (movie_box) {
           // video frame in 4:3, centred, side bars (option "Vídeos y menús en 4:3")
+          xs *= kMovieOverscan;
         } else if (still_full) {
           // 640x480 still (boot logos): uniform, centred 4:3, edge columns continued to the
           // window edges (the side bars would otherwise show the white EFB clear).
@@ -1604,7 +1636,7 @@ DrawPlan GxCoreState::build_draw_plan(const ar::ConsumedDraw& draw,
           wide_2d_map(xs, ndc_min, ndc_max, &a, &b);
           xs = a;
           x_shift = b;
-        } else if (touch_l != touch_r && ndcy_max - ndcy_min >= 1.5f &&
+        } else if (title_screen && touch_l != touch_r && ndcy_max - ndcy_min >= 1.5f &&
                    (ndcy_min < -1.02f || ndcy_max > 1.02f) && ndc_max - ndc_min < 1.9f &&
                    draw.texture.width >= 128u && draw.texture.height >= 128u) {
           // Big character art cut by one side and bleeding off the top or bottom (title
@@ -2071,6 +2103,24 @@ DrawPlan GxCoreState::build_draw_plan(const ar::ConsumedDraw& draw,
                          (int)plan.textures[t].valid, plan.textures[t].format,
                          plan.textures[t].width, plan.textures[t].height,
                          plan.textures[t].address, (unsigned)plan.textures[t].available);
+        for (std::uint32_t ch = 0; ch < 4u; ++ch) {
+          const LightChanKey& lc = key.litchan[ch];
+          std::fprintf(f, " chan%u en%u mat%u amb%u diff%u attn%u mask%02X\n", ch, lc.enablelighting,
+                       lc.matsource, lc.ambsource, lc.diffusefunc, lc.attnfunc, lc.light_mask);
+        }
+        std::uint8_t lights = 0;
+        for (std::uint32_t ch = 0; ch < 4u; ++ch)
+          lights |= key.litchan[ch].light_mask;
+        for (std::uint32_t i = 0; i < 8u; ++i)
+          if (lights & (1u << i))
+            std::fprintf(f, " light%u col %d %d %d %d cos %g %g %g dist %g %g %g dir %g %g %g\n", i,
+                         c.lights[i].color[0], c.lights[i].color[1], c.lights[i].color[2], c.lights[i].color[3],
+                         c.lights[i].cosatt[0], c.lights[i].cosatt[1], c.lights[i].cosatt[2], c.lights[i].distatt[0],
+                         c.lights[i].distatt[1], c.lights[i].distatt[2], c.lights[i].dir[0], c.lights[i].dir[1],
+                         c.lights[i].dir[2]);
+        for (std::uint32_t m = 0; m < 4u; ++m)
+          std::fprintf(f, " material%u %d %d %d %d\n", m, c.materials[m][0], c.materials[m][1], c.materials[m][2],
+                       c.materials[m][3]);
         std::fclose(f);
       }
     }

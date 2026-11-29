@@ -177,6 +177,8 @@ void CustomSave(const std::string& name, const std::vector<uint8_t>& rgba, uint3
 void CustomReplace(const std::string& name, const std::vector<uint8_t>& rgba, uint32_t w, uint32_t h);  // overwrite
 // Launcher.pak next to the exe: the launcher's default art (encoded PNG / JPEG bytes by file name).
 bool LauncherPakFile(const std::string& name, std::vector<uint8_t>& bytes);
+// A PNG of SonicHeroes.pak decoded to RGBA (the default art, whatever custom\ holds).
+bool PakLoad(const std::string& name, std::vector<uint8_t>& rgba, uint32_t& w, uint32_t& h);
 // A file of SonicHeroes.pak by name (any type), e.g. "fonts/Nunito.ttf".
 bool PakFile(const std::string& name, std::vector<uint8_t>& bytes);
 // clear_cache_on_exit (ini): deletes the shader caches once the game has closed (main.cpp).

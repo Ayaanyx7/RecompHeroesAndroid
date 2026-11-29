@@ -770,15 +770,16 @@ bool submit_draw_plan(const gxc::DrawPlan& plan) {
     // 2D starts half a pixel in (RenderWare style), which at 1x still covers
     // pixel 0 but leaves the first upscaled row/column empty. Shift by
     // 0.5 - 0.5/scale so the first render pixel center lands on that edge
-    // (zero at native 640x480).
+    // (zero at native 640x480). Each axis on its own: 16:9 at 1x is 853x480,
+    // wider only (the left render column stayed empty: white line).
     float shiftX = 0.f, shiftY = 0.f;
     {
       const auto [lw, lh] = gx::logical_fb_size();
       const auto [tw, th] = gfx::get_render_target_size();
-      if (lw != 0 && lh != 0 && tw > lw && th > lh) {
+      if (lw != 0 && tw > lw)
         shiftX = 0.5f - 0.5f * static_cast<float>(lw) / static_cast<float>(tw);
+      if (lh != 0 && th > lh)
         shiftY = 0.5f - 0.5f * static_cast<float>(lh) / static_cast<float>(th);
-      }
     }
     // Stretch (not shift) only viewports flush with the framebuffer's top/left
     // edge: the right/bottom edges stay put, so nothing opens on the far side.

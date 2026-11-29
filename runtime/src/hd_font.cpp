@@ -42,10 +42,24 @@ constexpr int kCell = 24, kScale = 4, kHd = kCell * kScale, kAtlas = 512;
 constexpr int kFw = 12, kFh = 16;            // recognition feature size
 constexpr int kCapTop = 4, kBaseline = 20;   // game letters: cap top row, first row under the baseline
 constexpr float kAccept = 0.20f;             // max recognition distance
+constexpr int kAw = 6, kAh = 3;              // accent feature size
+
+// Shape cues the 12x16 average blurs: how open the right side is at mid height (C, G, e against
+// O, Q, o) and the mark above the letter (é è ê ë, dots), sampled on its own box and sorted by
+// its shape (the game's thick acute is closer to Arial's circumflex than to its thin acute in
+// the area average alone: "êxito").
+enum AccentKind : uint8_t { kAccDot, kAccAcute, kAccGrave, kAccCirc, kAccCaron, kAccRing, kAccFlat, kAccDiaer };
+struct Cues {
+    float openR;          // mid-height rows with no ink in the right 30% (0..1)
+    bool acc;             // ink, an empty row, then the letter (in the top half)
+    AccentKind kind;      // that top ink's shape
+    float a[kAw * kAh];   // that top ink, area average over its own box
+};
 
 struct Ref {
     wchar_t ch;
     float f[kFw * kFh];
+    Cues cue;
     int top, bottom, width;  // ink rows relative to the cap top, ink width
     bool desc;               // ink under the baseline (g, p, Q, ...)
 };
@@ -83,6 +97,98 @@ bool Feature(const uint8_t* m, int w, int h, float* f, int& x0, int& y0, int& x1
             f[j * kFw + i] = acc / 16.f;
         }
     return true;
+}
+
+void Cue(const uint8_t* m, int w, int x0, int y0, int x1, int y1, Cues& c) {
+    const int bw = x1 - x0 + 1, bh = y1 - y0 + 1;
+    auto rowInk = [&](int y, int xa, int xb) {
+        for (int x = xa; x <= xb; ++x)
+            if (m[y * w + x])
+                return true;
+        return false;
+    };
+    int open = 0, rows = 0;
+    for (int y = y0 + bh * 35 / 100; y <= y0 + bh * 65 / 100; ++y, ++rows)
+        open += !rowInk(y, x0 + bw * 7 / 10, x1);
+    c.openR = rows > 0 ? float(open) / float(rows) : 0.f;
+    c.acc = false;
+    int gap = -1;
+    for (int y = y0 + 1; y <= y0 + bh / 2 && gap < 0; ++y)
+        if (!rowInk(y, x0, x1))
+            gap = y;
+    if (gap < 0)
+        return;
+    int ax0 = x1, ax1 = x0;
+    for (int y = y0; y < gap; ++y)
+        for (int x = x0; x <= x1; ++x)
+            if (m[y * w + x])
+                ax0 = std::min(ax0, x), ax1 = std::max(ax1, x);
+    const int aw = ax1 - ax0 + 1, ah = gap - y0;
+    c.acc = true;
+    // Shape: two marks side by side (an empty column through it), apex on top (^) or below (caron),
+    // a loop (ring), wide and low (tilde), else the slope of its row centres (acute rises to the
+    // right) or a dot.
+    auto runs = [&](int y) {
+        int n = 0;
+        for (int x = ax0; x <= ax1; ++x)
+            n += m[y * w + x] && (x == ax0 || !m[y * w + x - 1]);
+        return n;
+    };
+    auto centre = [&](int y) {
+        int s = 0, n = 0;
+        for (int x = ax0; x <= ax1; ++x)
+            if (m[y * w + x])
+                s += x, ++n;
+        return n > 0 ? float(s) / float(n) : 0.f;
+    };
+    bool emptyCol = false;
+    for (int x = ax0; x <= ax1 && !emptyCol; ++x) {
+        bool ink = false;
+        for (int y = y0; y < gap; ++y)
+            ink |= m[y * w + x] != 0;
+        emptyCol = !ink;
+    }
+    const int rTop = runs(y0), rBot = runs(gap - 1);
+    int rMax = 0;
+    for (int y = y0; y < gap; ++y)
+        rMax = std::max(rMax, runs(y));
+    const float slope = ah > 1 ? (centre(gap - 1) - centre(y0)) / float(ah - 1) : 0.f;
+    c.kind = emptyCol                                     ? kAccDiaer
+             : rTop == 1 && rBot >= 2                     ? kAccCirc
+             : rTop >= 2 && rBot == 1                     ? kAccCaron
+             : ah >= 3 && rTop == 1 && rBot == 1 && rMax >= 2 ? kAccRing
+             : aw * 2 > ah * 3                            ? kAccFlat
+             : slope <= -0.3f                             ? kAccAcute
+             : slope >= 0.3f                              ? kAccGrave
+                                                          : kAccDot;
+    for (int j = 0; j < kAh; ++j)
+        for (int i = 0; i < kAw; ++i) {
+            float acc = 0.f;
+            for (int sy = 0; sy < 4; ++sy)
+                for (int sx = 0; sx < 4; ++sx) {
+                    const int px = ax0 + std::min(aw - 1, int((i + (sx + 0.5f) / 4.f) * aw / kAw));
+                    const int py = y0 + std::min(ah - 1, int((j + (sy + 0.5f) / 4.f) * ah / kAh));
+                    acc += m[py * w + px] ? 1.f : 0.f;
+                }
+            c.a[j * kAw + i] = acc / 16.f;
+        }
+}
+
+float CueDist(const Cues& a, const Cues& b) {
+    // Openness only counts past a dead zone (C against Q / O); small differences are just how
+    // each font draws s, e, E.
+    float d = 0.15f * std::max(0.f, std::abs(a.openR - b.openR) - 0.3f);
+    if (a.acc != b.acc)
+        return d + 0.05f;
+    if (a.acc) {
+        if (a.kind != b.kind)
+            d += 0.15f;
+        float s = 0.f;
+        for (int k = 0; k < kAw * kAh; ++k)
+            s += (a.a[k] - b.a[k]) * (a.a[k] - b.a[k]);
+        d += 0.1f * s / (kAw * kAh);  // light: the game's marks are thicker than Arial's
+    }
+    return d;
 }
 
 // Reference letters: Arial regular and bold at the sizes around the game's.
@@ -133,6 +239,7 @@ void BuildRefs() {
                     continue;
                 r.ch = ch, r.top = y0 - cap, r.bottom = y1 - cap, r.width = x1 - x0 + 1;
                 r.desc = y1 > base + 1;
+                Cue(m.data(), kB, x0, y0, x1, y1, r.cue);
                 g_refs.push_back(r);
             }
         }
@@ -182,6 +289,8 @@ int Classify(const uint8_t* mask, int& x0, int& x1) {
         for (int x = x0; x <= x1; ++x)
             ink += mask[y * kCell + x];
     const int bw = x1 - x0 + 1, bh = y1 - y0 + 1;
+    Cues cue;
+    Cue(mask, kCell, x0, y0, x1, y1, cue);
     int best = -1;
     float bestD = 1e9f;
     if (!(bw > 6 && bh > 6 && ink > bw * bh * 85 / 100)) {
@@ -193,7 +302,8 @@ int Classify(const uint8_t* mask, int& x0, int& x1) {
             for (int k = 0; k < kFw * kFh; ++k)
                 d += (f[k] - r.f[k]) * (f[k] - r.f[k]);
             d = d / (kFw * kFh) + 0.02f * std::abs((y0 - kCapTop) - r.top) +
-                0.03f * std::abs((y1 - kCapTop) - r.bottom) + 0.01f * std::abs(bw - r.width);
+                0.03f * std::abs((y1 - kCapTop) - r.bottom) + 0.01f * std::abs(bw - r.width) +
+                CueDist(cue, r.cue);
             if (d < bestD)
                 bestD = d, best = int(i);
         }
@@ -201,8 +311,8 @@ int Classify(const uint8_t* mask, int& x0, int& x1) {
     const int code = best >= 0 && bestD <= kAccept ? int(g_refs[best].ch) : -1;
     static FILE* s_log = std::getenv("SH_PACK_LOG") ? std::fopen("hd_font_log.txt", "w") : nullptr;
     if (s_log != nullptr) {
-        std::fprintf(s_log, "cell -> U+%04X dist %.4f%s\n", best >= 0 ? unsigned(g_refs[best].ch) : 0u, bestD,
-                     code < 0 ? " (original)" : "");
+        std::fprintf(s_log, "cell -> U+%04X dist %.4f%s y %d-%d x %d-%d\n", best >= 0 ? unsigned(g_refs[best].ch) : 0u, bestD,
+                     code < 0 ? " (original)" : "", y0, y1, x0, x1);
         std::fflush(s_log);
     }
     g_class.emplace(h, code);

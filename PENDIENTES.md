@@ -180,3 +180,32 @@
     "Personajes completos al elegir equipo" (`nitpick_team_select`, por defecto desactivado): la primera
     actualización se ejecuta tres veces (`[wrap] fn_1_5E8C`, hle.cpp). Verificado con ráfaga por frame:
     desactivado igual que el original, activado primer frame completo.
+41. **Fuente HD: letras mal reconocidas** — HECHO (fallo usuario 2026-11-29). Menú de partidas: "Qancelar",
+    "Qarga" (C sale Q); en un diálogo "êxito" (é sale ê). Cada celda del atlas 512x512 se reconoce contra
+    letras Arial (hd_font.cpp Classify): la media 12x16 no ve el hueco de la C ni distingue el acento grueso
+    del juego. Pistas nuevas: lado derecho abierto a media altura (C/G/e frente a O/Q/o, con zona muerta) y
+    la marca de encima muestreada aparte y clasificada por forma (agudo, grave, circunflejo, diéresis, tilde,
+    anillo, punto; penaliza si no coincide). Verificado: "Cancelar"/"Carga" con C; ú/á del diálogo de
+    tarjeta sin formatear reconocidos como agudos (antes empate con û/â). `SH_CARD=<fichero>` usa otra
+    tarjeta (pruebas: una vacía saca los diálogos de formateo).
+42. **Título "PC Settings" baja resolución viejo** — HECHO (fallo usuario 2026-11-29). Salía el recorte de las
+    letras del título de Opciones del disco: C mal hecha, g fina por abajo. Nuevo `pc_settings_title.png`
+    (209x32, reducido del HD) en SonicHeroes.pak. Si `custom/` tiene el recorte viejo sin editar (igual
+    píxel a píxel), se sustituye por el nuevo; uno editado por el jugador se respeta.
+43. **Línea blanca a la izquierda a resolución interna 1x** — HECHO (fallo usuario 2026-11-29). En los logos
+    (Dolby) y en los vídeos. A 1x en 16:9 el destino es 853x480: solo más ancho, y el ajuste de medio píxel
+    del viewport exigía ancho y alto mayores (gxcore_draw.cpp): ahora por eje. Vídeo 4:3 con barras: 1 px
+    lógico más ancho por lado, bajo las barras (su columna del borde quedaba a medias: blanco del EFB).
+    Verificado con ráfaga a 1x: borde de logos negro, sin columna clara junto a las barras del vídeo.
+44. **Menú principal 16:9: emblema descuadrado y franja negra** — HECHO (fallo usuario 2026-11-29). El fondo
+    (512x512, toca el borde izquierdo y sale por abajo) y el emblema giratorio entraban en la rama del arte
+    grande de personajes de la pantalla de título (gxcore.cpp): fondo estirado x1,14 con hueco negro hasta
+    sus baldosas; emblema escalado distinto según el giro (a 120/240 grados su caja pasa de 1,9 de ancho).
+    Esa rama ahora solo vale en la pantalla de título (su fondo 1024x512 CMPR más ancho que la pantalla se
+    dibuja en cada frame de ella). Verificado: fondo continuo, emblema centrado con rojo/azul/amarillo abajo.
+45. **Brillo de los modelos "No": los personajes siguen brillando** — HECHO (fallo usuario 2026-11-29).
+    Grand Metropolis: el mismo modelo (mismas texturas) se dibuja también fuera de las tres funciones envueltas,
+    sin marca de jugador: frames idénticos con brillo sí/no. Arreglo: el mapa de entorno visto en un dibujo
+    marcado marca también los dibujos sin marca que lo usan (gxcore.cpp). Luz de esos dibujos: difusa, sin
+    especular. Verificado con volcado TEV: esos dibujos leen negro en la etapa del mapa de entorno; otros
+    objetos con su propio mapa de entorno siguen igual.

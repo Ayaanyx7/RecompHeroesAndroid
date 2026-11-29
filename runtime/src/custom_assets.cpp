@@ -242,6 +242,11 @@ void CustomSave(const std::string& name, const std::vector<uint8_t>& rgba, uint3
 #endif
 }
 
+bool PakLoad(const std::string& name, std::vector<uint8_t>& rgba, uint32_t& w, uint32_t& h) {
+    const auto it = Pak().find(name);
+    return it != Pak().end() && DecodePng(it->second, rgba, w, h);
+}
+
 bool PakFile(const std::string& name, std::vector<uint8_t>& bytes) {
     const auto it = Pak().find(name);
     if (it == Pak().end())

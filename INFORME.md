@@ -270,6 +270,23 @@ Fecha: 2026-11-27 · Objetivo: G9SE8P (GameCube, USA)
    juego original que se pueden pulir, todos desactivados = como en la consola). Primera:
    `nitpick_team_select` ("Personajes completos al elegir equipo"): `[wrap]` del Exec (`fn_1_5E8C`), la
    primera vez se ejecuta tres veces y el primer frame dibujado ya es el estable, con todas las partes.
+16. **Fuente HD, título PC Settings, línea blanca 1x, menú principal 16:9, brillo en Grand Metropolis
+   (2026-11-29).**
+   - Fuente HD ("Qancelar", "êxito"): el reconocimiento de cada celda (media 12x16 contra Arial) suma dos
+     pistas: lado derecho abierto a media altura (con zona muerta: C no es Q) y la marca de encima de la
+     letra (tras una fila vacía) muestreada aparte y clasificada por forma: agudo, grave, circunflejo,
+     caron, diéresis, tilde, anillo o punto. El agudo grueso del juego empataba con el circunflejo fino de
+     Arial. `SH_CARD=<fichero>`: otra imagen de tarjeta (una vacía saca los diálogos de formateo, con ú, á, ñ).
+   - Título "PC Settings" bajo res: `pc_settings_title.png` del pak (209x32, reducido del HD). El recorte
+     viejo del disco guardado en `custom/` sin editar se sustituye (`PakLoad` + `CustomReplace`).
+   - Línea blanca a 1x (logos, vídeos): 16:9 a 1x es 853x480, solo más ancho; el ajuste de medio píxel del
+     viewport se aplica ya por eje. Vídeo 4:3 con barras: 1 px lógico más ancho por lado bajo las barras.
+   - Menú principal 16:9: la rama del arte grande de personajes (título) cogía el fondo (estirado, hueco
+     negro hasta sus baldosas) y el emblema giratorio (escala distinta según el giro). Solo vale ya en la
+     pantalla de título, reconocida por su fondo 1024x512 CMPR más ancho que la pantalla.
+   - Brillo "No" en Grand Metropolis: el mismo modelo se dibuja también fuera de las tres funciones
+     envueltas (sin marca). Las texturas de mapa de entorno vistas en dibujos marcados marcan también los
+     dibujos sin marca que las usan; los demás objetos (otro mapa de entorno) no cambian.
 9. **Giro de los anillos (acelera, frena y cambia de sentido): comportamiento original, no es un fallo.**
    - El Exec de cada anillo (`stage01D` `fn_3_8FF0`, recompilado como `sub_908090E4`) hace en cada frame `angX += 0x40` y `spin += 7.0 · sin(angX)`. Solo el tipo 4 usa `spin += 1.0`.
    - La velocidad oscila entre +7° y −7° por frame, con un periodo de 65536/64 = 1024 frames (~17 s).

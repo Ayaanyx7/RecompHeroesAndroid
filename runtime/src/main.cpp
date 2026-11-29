@@ -493,7 +493,9 @@ static int RunGameImpl() {
     dol_platform_set_guest_address_resolver(ResolveGuest, nullptr);
     dol_platform_pad_init();
 
-    SetMemoryCardPath(ExeDir() / "saves" / "MemoryCardA.raw");
+    // SH_CARD=<file>: another memory card image (tests: an empty card shows the format dialogs).
+    const char* card = std::getenv("SH_CARD");
+    SetMemoryCardPath(card != nullptr && *card ? std::filesystem::path(card) : ExeDir() / "saves" / "MemoryCardA.raw");
     DevicesInit();
     Log("booting %08X", PPC_CONFIG_ENTRY);
     // Threaded GX (default): the game runs on its own thread and only queues GX FIFO bytes;

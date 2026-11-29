@@ -567,8 +567,20 @@ void OptionsHexInit() {
         CentreArt(rgba, w, h);  // generated / non-square art: centred on the hexagon whatever its margins
         gxc::set_opt_texture(0, w, h, rgba.data());
     }
-    if (!CustomLoad("pc_settings_title.png", rgba, w, h)) {
-        if (!GameTitle(rgba, w, h))
+    // Title: custom\ file, else the pak's (drawn from the HD title), else cut from the disc's Options
+    // title letters (its C and g are rough), else a plain font. Older versions saved that disc cut to
+    // custom\: left unedited, it gives way to the pak's title (and the file is updated).
+    std::vector<uint8_t> cut;
+    uint32_t cw = 0, ch = 0;
+    const bool have_cut = GameTitle(cut, cw, ch);
+    const bool loaded = CustomLoad("pc_settings_title.png", rgba, w, h);
+    if (loaded && have_cut && w == cw && h == ch && rgba == cut && PakLoad("pc_settings_title.png", rgba, w, h)) {
+        CustomReplace("pc_settings_title.png", rgba, w, h);
+        Log("custom: pc_settings_title.png (recorte del disco sin editar) -> titulo nuevo");
+    } else if (!loaded) {
+        if (have_cut)
+            rgba = cut, w = cw, h = ch;
+        else
             MakeTitle(rgba, w, h);  // disc layout not recognised: plain font
         CustomSave("pc_settings_title.png", rgba, w, h);
     }
