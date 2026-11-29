@@ -117,15 +117,22 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
                            "nítido). Nativa 75% / 50%: para gráficas modestas, dibuja con menos píxeles y reescala "
                            "con enfoque. 1x es la de la GameCube (640x480): bordes dentados. Más alta pide más GPU."),
                            Kind::Choice,
+                           // Order: Nativa, Nativa 75 %, Nativa 50 %, then the 640x480 multiples.
                            [f] {
                              if (*f < 0.f)
-                               return *f > -0.6f ? 7 : 8;
-                             return std::clamp(static_cast<int>(*f), 0, 6);
+                               return *f < -0.6f ? 1 : 2;  // -0.75 = 75 %, -0.5 = 50 %
+                             const int m = std::clamp(static_cast<int>(*f), 0, 6);
+                             return m == 0 ? 0 : m + 2;
                            },
-                           [f](int v) { *f = v == 7 ? -0.75f : v == 8 ? -0.5f : static_cast<float>(v); },
-                           {T("Nativa"), "1x  640x480", "2x  1280x960", "3x  1920x1440", "4x  2560x1920",
-                            "5x  3200x2400", "6x  3840x2880", T("Nativa 75%"), T("Nativa 50%")},
-                           0, 0, 1, key("res")});
+                           [f](int v) {
+                             *f = v == 1 ? -0.75f : v == 2 ? -0.5f : v == 0 ? 0.f : static_cast<float>(v - 2);
+                           },
+                           {T("Nativa"), T("Nativa 75%"), T("Nativa 50%"), "1x  640x480", "2x  1280x960",
+                            "3x  1920x1440", "4x  2560x1920", "5x  3200x2400", "6x  3840x2880"},
+                           0, 0, 1, std::function<std::string(int)>([](int v) {
+                             return v == 1 ? std::string("res_75") : v == 2 ? std::string("res_50")
+                                                                            : "res_" + std::to_string(v == 0 ? 0 : v - 2);
+                           })});
   }
   {
     auto [g, s] = toggle(m.fullscreen);
