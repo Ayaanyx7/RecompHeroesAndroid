@@ -242,6 +242,17 @@ Fecha: 2026-11-27 · Objetivo: G9SE8P (GameCube, USA)
    nombres Shift-JIS por iconv). Instalador Linux mínimo (`installer_posix.cpp`, SHA-1 propio). En WSL
    (Xvfb + Mesa por software) compila, arranca y llega a jugar una fase. Faltan fuente HD e iconos de
    botones PC en Linux, empaquetado y prueba con GPU real. Plan y estado: `docs/linux_port.md`.
+13. **Opciones PC ordenadas, sin fotos; brillo solo en los personajes (2026-11-29).** Pantalla: aspecto,
+   pantalla completa, vsync, vídeos/menús 4:3, contador FPS. Gráficos: resolución interna, filtrado,
+   anisotrópico, brillo, renderizador. Interfaz / HUD: modo HUD 4:3/16:9, fuente HD, filtro HUD, iconos.
+   El panel derecho muestra nombre y descripción (fuera las fotos de ejemplo de `custom/`).
+   Brillo de los modelos: el generador admite `[wrap]` (`wrap_<fn>` llama a `<sub>_orig`, código antes y
+   después). Las tres funciones de dibujo de los personajes jugables (tipo velocidad, vuelo y fuerza:
+   fn_8006B908, fn_80076560, fn_800813F4; llaman a CLIGHT::SetLightCurrentPlayer antes de cada modelo)
+   van envueltas: `GxTagPlayer` escribe 1/0 en XF 0x104F (reservado, dentro de la ventana XF que el
+   render guarda por dibujo). Con brillo desactivado, solo en esos dibujos la etapa TEV del mapa de
+   entorno (aditivo: env x luz -> registro, otra etapa suma registro x konst) lee negro. Antes se movían
+   las coordenadas: muestra dependiente de la cámara (destellos blancos) y anillos/entorno sin brillo.
 9. **Giro de los anillos (acelera, frena y cambia de sentido): comportamiento original, no es un fallo.**
    - El Exec de cada anillo (`stage01D` `fn_3_8FF0`, recompilado como `sub_908090E4`) hace en cada frame `angX += 0x40` y `spin += 7.0 · sin(angX)`. Solo el tipo 4 usa `spin += 1.0`.
    - La velocidad oscila entre +7° y −7° por frame, con un periodo de 65536/64 = 1024 frames (~17 s).

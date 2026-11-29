@@ -309,6 +309,26 @@ void hook_GXSetDrawSync(PPCContext& ctx, uint8_t*) {
 // RealMode(fn): runs a BAT/memory-config routine with translation off. Native memory needs none.
 void hle_RealMode(PPCContext&, uint8_t*) {}
 
+// Playable character display (speed / flying / power type, config/recomp.ini [wrap]): everything
+// drawn inside is tagged as the playable characters, so "model shine" off only touches them.
+PPC_EXTERN_FUNC(sub_8006B908_orig);
+PPC_EXTERN_FUNC(sub_80076560_orig);
+PPC_EXTERN_FUNC(sub_800813F4_orig);
+namespace {
+int g_player_draw_depth = 0;
+template <void (*Orig)(PPCContext&, uint8_t*)>
+void PlayerDisp(PPCContext& ctx, uint8_t* base) {
+    if (g_player_draw_depth++ == 0)
+        sh::GxTagPlayer(true);
+    Orig(ctx, base);
+    if (--g_player_draw_depth == 0)
+        sh::GxTagPlayer(false);
+}
+}  // namespace
+void wrap_fn_8006B908(PPCContext& ctx, uint8_t* base) { PlayerDisp<sub_8006B908_orig>(ctx, base); }
+void wrap_fn_80076560(PPCContext& ctx, uint8_t* base) { PlayerDisp<sub_80076560_orig>(ctx, base); }
+void wrap_fn_800813F4(PPCContext& ctx, uint8_t* base) { PlayerDisp<sub_800813F4_orig>(ctx, base); }
+
 namespace sh {
 void RelLinked(uint32_t header, uint32_t bss);
 void RelUnlinked(uint32_t header);

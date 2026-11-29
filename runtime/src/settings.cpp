@@ -97,7 +97,7 @@ const char kDefaultIni[] =
     "hd_font = false\n"
     "; hud_16_9: en 16:9/auto, lleva el HUD a los bordes de la pantalla (false = HUD 4:3 centrado)\n"
     "hud_16_9 = false\n"
-    "; model_shine: brillo de los modelos (reflejos tipo entorno en personajes, anillos...)\n"
+    "; model_shine: brillo de los modelos (reflejos de entorno en los personajes jugables; el resto no cambia)\n"
     "model_shine = true\n"
     "; hud_filter: filtro de iconos, HUD y menus: bilinear (suave), scale2x (escalado 4x pixel-art) u original\n"
     "hud_filter = bilinear\n"

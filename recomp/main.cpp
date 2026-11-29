@@ -47,6 +47,8 @@ bool LoadConfig(const fs::path& path, RecompConfig* config, std::string* error) 
             config->hle.insert(line);
         else if (section == "hook")
             config->hooks.insert(line);
+        else if (section == "wrap")
+            config->wraps.insert(line);
         else if (section == "rels")
             config->rels.push_back(line);
     }

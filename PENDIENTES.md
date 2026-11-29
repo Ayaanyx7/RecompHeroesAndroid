@@ -163,3 +163,13 @@
     con GPU real. Detalle en `docs/linux_port.md`.
 33. **Menú de opciones PC: nada de modal gigante.** Debe ser nativo y funcionar como las opciones de Sonic Heroes:
     los rombos se van, queda el rombo a la izquierda y las opciones a la derecha. Quitar las fotos (previews).
+38. **Opciones PC ordenadas y sin fotos** — HECHO (pedido usuario 2026-11-29). Pantalla: Aspecto, Pantalla completa, Vsync,
+    Vídeos y menús en 4:3, Contador FPS. Gráficos: Resolución interna, Filtrado de texturas, Anisotrópico, Brillo
+    de los modelos, Renderizador. Interfaz / HUD: Modo HUD 4:3/16:9, Fuente HD, Filtro HUD, Iconos de botones.
+    Brillo de los modelos: debe afectar solo a personajes jugables (ahora apaga también anillos y entorno).
+    HECHO: dibujos de personajes marcados (XF 0x104F por `[wrap]` del generador); brillo off = etapa del mapa
+    de entorno lee negro solo en ellos (arregla también los destellos blancos según el ángulo). Verificado.
+39. **Fuente HD: letras cortadas y sombra baja resolución** (fallo usuario 2026-11-29). Se cortan por arriba
+    tildes e íes; por abajo jotas y exclamaciones. Con fuente HD la sombra del texto no es HD (chirría).
+40. **Selección de equipo: Rouge sin pestañas ni alas 1 frame** (fallo usuario 2026-11-29). Al cambiar a Team Dark,
+    durante 1 frame Rouge sale sin pestañas ni alas (partes con transparencia).

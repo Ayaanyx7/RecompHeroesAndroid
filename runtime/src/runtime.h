@@ -77,6 +77,7 @@ void SignalPeToken(uint16_t token);
 void GpuFenceDone(bool is_token, uint16_t token);  // any thread: GX consumed up to the fence
 void PollPeAsync();                                     // game thread: raise due PE interrupts
 void VideoRetraceTick();
+void GxTagPlayer(bool on);  // following draws are playable-character ones (model shine)
 
 // ---- dvd.cpp ----
 // Before SetupBoot: reads the FST and patches in disc file mods from mods_dir (if mods).
@@ -116,7 +117,7 @@ struct Settings {
     bool pillarbox_2d = true;  // 16:9: show 2D-only frames as 4:3
     bool clear_cache_on_exit = false;  // delete the shader caches on exit (and at start): fresh runs
     bool hd_font = false;      // game texts redrawn in HD with Nunito (SonicHeroes.pak)
-    bool model_shine = true;   // environment-map shine on models
+    bool model_shine = true;   // environment-map shine on the playable characters
     bool show_fps = true;      // FPS counter, top-left
     int hud_filter = 1;         // HUD/menu art: 0 original, 1 bilinear, 2 scale2x 4x upscale
     bool texture_smooth = true;  // bilinear/trilinear instead of the game's point sampling

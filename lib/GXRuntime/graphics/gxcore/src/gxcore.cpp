@@ -758,6 +758,12 @@ DrawPlan GxCoreState::build_draw_plan(const ar::ConsumedDraw& draw,
     num_tex_gens = kMaxTexGens;
   }
   key.num_tex_gens = static_cast<std::uint8_t>(num_tex_gens);
+  // XF 0x104F (reserved): the runtime tags the playable characters' draws (sh::GxTagPlayer).
+  const std::uint32_t xf_player_reg = 0x104Fu - 0x1018u;
+  const bool player_draw =
+      (draw.xf_reg_mask & (1ull << xf_player_reg)) != 0u && draw.xf_regs[xf_player_reg] != 0u;
+  const bool shine_off = !g_texgen_normal_source && player_draw;
+  std::uint32_t shine_texgens = 0;  // env-map texgens of a playable character with shine off
   key.has_pos_mtx_idx = walk.has_pos_mtx_idx ? 1u : 0u;
   key.has_tex_mtx_idx = walk.has_tex_mtx_idx ? 1u : 0u;
   key.tex_mtx_idx_mask = walk.tex_mtx_idx_mask;
@@ -833,8 +839,10 @@ DrawPlan GxCoreState::build_draw_plan(const ar::ConsumedDraw& draw,
       tg.inputform = static_cast<std::uint8_t>(bits(info, 1, 2));
       tg.texgentype = static_cast<std::uint8_t>(bits(info, 3, 4));
       tg.sourcerow = static_cast<std::uint8_t>(bits(info, 5, 7));
-      if (!g_texgen_normal_source && tg.sourcerow >= 1u && tg.sourcerow <= 4u)
-        tg.sourcerow = 0xFFu;  // shine off: normal-sourced texgens use the default coord
+      if (shine_off && tg.sourcerow >= 1u && tg.sourcerow <= 4u) {
+        tg.sourcerow = 0xFFu;  // no normal input needed: its TEV texture reads black (below)
+        shine_texgens |= 1u << i;
+      }
       tg.embosssourceshift = static_cast<std::uint8_t>(bits(info, 3, 12));
       tg.embosslightshift = static_cast<std::uint8_t>(bits(info, 3, 15));
     } else {
@@ -939,6 +947,18 @@ DrawPlan GxCoreState::build_draw_plan(const ar::ConsumedDraw& draw,
           static_cast<std::uint8_t>(odd ? bits(ksel, 5, 19) : bits(ksel, 5, 9));
       swap_table(bits(ac, 2, 0), ts.ras_swap); // rswap
       swap_table(bits(ac, 2, 2), ts.tex_swap); // tswap
+      // Shine off: the characters add their env map (stage n: env x light -> register, a later
+      // stage adds register x konst). Moving its coordinates leaves a view-dependent sample
+      // (white flashes at some angles); reading black instead removes the reflection.
+      if (shine_texgens != 0u && ts.tevorders_enable != 0u &&
+          (shine_texgens & (1u << ts.tevorders_texcoord)) != 0u) {
+        for (std::uint8_t* a : {&ts.cc_a, &ts.cc_b, &ts.cc_c, &ts.cc_d})
+          if (*a == 8u || *a == 9u)  // TEXC / TEXA -> ZERO
+            *a = 15u;
+        for (std::uint8_t* a : {&ts.ac_a, &ts.ac_b, &ts.ac_c, &ts.ac_d})
+          if (*a == 4u)  // TEXA -> ZERO
+            *a = 7u;
+      }
     }
     if (bp_valid_[0xF3]) { // AlphaTest (BP 0xF3)
       const std::uint32_t at = bp_regs_[0xF3];
@@ -1983,8 +2003,10 @@ DrawPlan GxCoreState::build_draw_plan(const ar::ConsumedDraw& draw,
         bp_valid_[tr] ? static_cast<float>(bits(bp_regs_[tr], 16, 0) + 1u) : 1.f;
   }
   // Debug: SH_TEV_DUMP logs the first multi-texmap TEV setups.
-  static const bool s_tev_dump = std::getenv("SH_TEV_DUMP") != nullptr;
-  if (s_tev_dump) {
+  static const char* s_tev_dump_env = std::getenv("SH_TEV_DUMP");
+  static const bool s_tev_dump = s_tev_dump_env != nullptr;
+  static const bool s_tev_dump_player = s_tev_dump && std::strcmp(s_tev_dump_env, "player") == 0;
+  if (s_tev_dump && (!s_tev_dump_player || player_draw)) {
     std::uint64_t h = 1469598103934665603ull;
     auto mix = [&](const void* p, std::size_t n) {
       for (std::size_t i = 0; i < n; ++i)
@@ -2014,10 +2036,10 @@ DrawPlan GxCoreState::build_draw_plan(const ar::ConsumedDraw& draw,
     if (!seen && s_dumped < 512) {
       s_seen[s_dumped++] = h;
       if (FILE* f = std::fopen("tevdump.txt", "a")) {
-        std::fprintf(f, "draw stages=%u texgens=%u mask=%X textured=%u fmt%u %ux%u blend=%08X\n",
+        std::fprintf(f, "draw stages=%u texgens=%u mask=%X textured=%u fmt%u %ux%u blend=%08X player%d\n",
                      key.num_tev_stages, key.num_tex_gens, plan.texmap_mask,
                      (unsigned)key.textured, plan.tex_format, plan.tex_width, plan.tex_height,
-                     bp_regs_[0x41]);
+                     bp_regs_[0x41], (int)player_draw);
         for (std::uint32_t n = 0; n < key.num_tev_stages; ++n) {
           const TevStageKey& t = key.tev_stages[n];
           std::fprintf(f,

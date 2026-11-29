@@ -27,7 +27,8 @@ extern std::uint32_t g_movie_draw_count;
 // Running totals of consumed draws / vertices (render thread writes; readers sample).
 extern std::uint64_t g_total_draws;
 extern std::uint64_t g_total_vertices;
-// Texgens sourced from normals/binormals (environment-map shine). false = old flat look.
+// "Model shine": false removes the env-map reflection of the playable characters' draws (tagged
+// by the runtime in XF 0x104F); everything else keeps it.
 extern bool g_texgen_normal_source;
 extern bool g_hud_widescreen;
 // A stage is loaded (its loading screen included), whatever the HUD setting.

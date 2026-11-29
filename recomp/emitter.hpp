@@ -12,6 +12,7 @@ namespace hr {
 struct RecompConfig {
     std::set<std::string> hle;    // body replaced by hle_<name>(ctx, base)
     std::set<std::string> hooks;  // hook_<name>(ctx, base) runs before the original body
+    std::set<std::string> wraps;  // wrap_<name>(ctx, base) replaces the entry; original body is <sub>_orig
     std::vector<std::string> rels;  // relocatable modules (files/<name>.rel) to recompile
 };
 

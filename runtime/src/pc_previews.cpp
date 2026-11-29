@@ -1,8 +1,5 @@
 // PC options menu glue (game side):
 // - detects the game's Options screen (its hexagon icon textures) for the PC hexagon;
-// - example photos for the options: custom\options_screenshots\<key>.jpg|png next to the exe
-//   (screenshots of the player's own game; editable, never part of the distributed package).
-//   Keys: see the photo keys in aurora/lib/pc_menu.cpp (aspect_0, res_2, lang_3, ...).
 // - SH_SETAT test hook: settings changed at given times (automated screenshots, tests).
 #define NOMINMAX
 #include "platform.h"
@@ -20,7 +17,6 @@
 
 extern "C" {
 void aurora_pcmenu_set_options_screen(bool visible);
-void aurora_pcmenu_set_preview(const char* key, uint32_t w, uint32_t h, const uint8_t* rgba);
 double aurora_burst_elapsed();
 }
 namespace gxruntime::gxcore {
@@ -38,24 +34,6 @@ namespace gxc = gxruntime::gxcore;
 // Hexagon icons of the game's Options screen (texel hashes, 140x150 CI4).
 constexpr uint64_t kOptionsHex[2] = {0x42c9bc618d433e21ull, 0x363f39cfb06b0cb9ull};
 
-void LoadAll() {
-    const auto dir = plat::ExeDir() / "custom" / "options_screenshots";
-    std::error_code ec;
-    for (const auto& e : std::filesystem::directory_iterator(dir, ec)) {
-        std::string ext = e.path().extension().string();
-        for (char& c : ext)
-            c = char(std::tolower((unsigned char)c));
-        if (ext != ".jpg" && ext != ".jpeg" && ext != ".png")
-            continue;
-        std::vector<uint8_t> rgba;
-        uint32_t w = 0, h = 0;
-        if (!CustomLoad("options_screenshots/" + e.path().filename().string(), rgba, w, h))
-            continue;
-        for (size_t i = 3; i < rgba.size(); i += 4)
-            rgba[i] = 255;
-        aurora_pcmenu_set_preview(e.path().stem().string().c_str(), w, h, rgba.data());
-    }
-}
 
 // SH_SETAT="t:key=v,key=v;t:key=v": at t seconds (SH_BURST clock) change those settings
 // (aspect 0/1/2, scale, fs, vsync, hud, hudf, tex, aniso, shine, fps, pillar, btn).
@@ -136,7 +114,6 @@ void PcMenuInit() {
     gxc::g_watch_count = 2;
     OptionsHexInit();
     ParseSetAt();
-    std::thread(LoadAll).detach();
 }
 
 void PcMenuFrame() {

@@ -777,7 +777,15 @@ std::string Emitter::EmitFunction(const Function& f) {
     std::string o;
     o.reserve((f.end - f.start) * 24);
     o += Fmt("// %08X-%08X %s\n", f.start, f.end, f.name.c_str());
-    o += Fmt("PPC_FUNC(%s) {\n", FuncName(f.start).c_str());
+    if (!f.name.empty() && config_.wraps.count(f.name)) {
+        // Native wrapper around the recompiled body (code before and after it). Declared here,
+        // not in the shared header, so adding one only rebuilds this unit.
+        o += Fmt("void wrap_%s(PPCContext& ctx, uint8_t* base);\n", f.name.c_str());
+        o += Fmt("PPC_FUNC(%s) {\n\twrap_%s(ctx, base);\n}\n", FuncName(f.start).c_str(), f.name.c_str());
+        o += Fmt("PPC_FUNC(%s_orig) {\n", FuncName(f.start).c_str());
+    } else {
+        o += Fmt("PPC_FUNC(%s) {\n", FuncName(f.start).c_str());
+    }
 
     if (!f.name.empty() && config_.hle.count(f.name)) {
         o += Fmt("\thle_%s(ctx, base);\n}\n\n", f.name.c_str());

@@ -101,10 +101,9 @@ std::string alpha_cond(std::uint8_t comp, const char* ref) {
 }
 
 // True when a Regular texgen reads source row `row` (1 normal, 2 colors,
-// 3 tangent/binormal-T, 4 binormal-B). Gated by the env-map setting.
+// 3 tangent/binormal-T, 4 binormal-B). The "model shine" setting already rewrote
+// the rows of the playable characters' env maps in the key.
 bool texgen_uses_row(const ShaderKey& key, std::uint8_t row) {
-  if (!g_texgen_normal_source)
-    return false;
   for (std::uint32_t i = 0; i < key.num_tex_gens; ++i)
     if (key.tex_gens[i].sourcerow == row &&
         static_cast<TexGenType>(key.tex_gens[i].texgentype) ==

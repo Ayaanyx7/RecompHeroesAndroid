@@ -867,6 +867,17 @@ void SignalPeToken(uint16_t token) {
     RaiseIrq();
 }
 
+// Tags the following draws as playable-character ones: XF 0x104F (reserved, unused by GX, inside the
+// register window the renderer snapshots per draw) = 1 / 0. Only into the live FIFO, never into a
+// display list being built.
+void GxTagPlayer(bool on) {
+    if (!FifoLinked())
+        return;
+    GatherWrite(0x10, 1);       // XF load, 1 word
+    GatherWrite(0x104Fu, 4);
+    GatherWrite(on ? 1u : 0u, 4);
+}
+
 }  // namespace sh
 
 using namespace sh;
