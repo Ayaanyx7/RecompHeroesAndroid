@@ -1,9 +1,15 @@
-// PC options menu: the recomp's own settings (image, graphics, interface, sound, language) as a
-// full-screen, gamepad-driven menu in the style of the game's menus. It opens from the game's
-// Options screen (PC hexagon) and from the in-stage pause menu (Options line).
-// The selected option's name and description are shown on the right.
+// PC options menu: the recomp's own settings (image, graphics, interface, sound, language, nitpicks,
+// mods) as a full-screen, gamepad-driven menu drawn like the game's own menus (design and progress
+// log: REDISENO_MENU_OPCIONES.md). Layers, bottom to top: the game frame read back at opening
+// (reduced to 480 lines, the console's resolution, and blurred), the dark veil with the HEROES
+// RECOMPILED logo, the yellow title band with the title, the section carousel (L1 / R1), the option
+// rows, a scroll bar and the button prompts. Body text uses the game's subtitle font; the title and
+// the section names are words in the game's title font. All that art comes from the game runtime
+// (AuroraMenuAssets: the player's files, SonicHeroes.pak, and the player's own disc).
+// It opens from the game's Options screen (PC hexagon) and from the in-stage pause menu (Options).
 #include "pc_menu.hpp"
 
+#include <aurora/gfx.h>
 #include <aurora/imgui.h>
 #include <dolphin/pad.h>
 #include <imgui.h>
@@ -13,11 +19,15 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <functional>
 #include <map>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
+
+extern "C" double aurora_burst_elapsed();  // aurora.cpp: the SH_BURST capture clock
 
 namespace aurora::pcmenu {
 namespace {
@@ -27,6 +37,8 @@ std::string g_status;
 std::atomic<bool> g_optionsScreen{false};
 bool g_open = false;
 int g_cat = 0, g_row = 0;
+std::atomic<const AuroraMenuAssets*> g_assets{nullptr};
+std::atomic<bool> g_debug{false};  // debugHeroes.exe: info triangle (Help) and descriptions
 
 // Menu texts follow the game language (pc_menu_text.inc); the Spanish text is the key.
 int g_lang = 0;  // 0 en, 1 de, 2 fr, 3 es, 4 it
@@ -73,6 +85,7 @@ struct Opt {
 };
 struct Category {
   const char* name;
+  const char* id;  // title-font word id (AuroraMenuAssets::word)
   std::vector<Opt> opts;
 };
 
@@ -86,7 +99,7 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
   };
   std::vector<Category> cats;
 
-  Category screen{T("Pantalla"), {}};
+  Category screen{T("Pantalla"), "sec_display", {}};
   {
     auto [g, s] = integer(m.aspect);
     screen.opts.push_back({T("Aspecto"),
@@ -120,7 +133,7 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
   }
   cats.push_back(std::move(screen));
 
-  Category gfx{T("Gráficos"), {}};
+  Category gfx{T("Gráficos"), "sec_graphics", {}};
   {
     float* f = m.internal_scale;
     gfx.opts.push_back({T("Resolución interna"),
@@ -198,7 +211,7 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
   }
   cats.push_back(std::move(gfx));
 
-  Category ui{T("Interfaz / HUD"), {}};
+  Category ui{T("Interfaz / HUD"), "sec_ui", {}};
   {
     auto [g, s] = toggle(m.hud_wide);
     ui.opts.push_back({T("Modo HUD"),
@@ -242,7 +255,7 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
   }
   cats.push_back(std::move(ui));
 
-  Category snd{T("Sonido"), {}};
+  Category snd{T("Sonido"), "sec_sound", {}};
   {
     auto [g, s] = integer(m.volume);
     snd.opts.push_back({T("Volumen general"), T("Volumen de todo el juego. Multiplica a los volúmenes de abajo."),
@@ -260,7 +273,7 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
   cats.push_back(std::move(snd));
 
   if (m.language != nullptr) {
-    Category lang{T("Idioma"), {}};
+    Category lang{T("Idioma"), "sec_language", {}};
     auto [g, s] = integer(m.language);
     lang.opts.push_back({T("Idioma del juego"),
                          T("Idioma de los textos del juego y de este menú. Se aplica al reiniciar el juego. Si lo "
@@ -271,7 +284,7 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
 
   // Nitpicks: quirks of the original game, smoothed only on request (all off = the console game).
   if (m.nitpick_team_select != nullptr) {
-    Category nit{T("Nitpicks"), {}};
+    Category nit{T("Nitpicks"), "sec_nitpicks", {}};
     auto [g, s] = toggle(m.nitpick_team_select);
     nit.opts.push_back({T("Personajes completos al elegir equipo"),
                         T("Al cambiar de equipo en la selección, el juego oculta durante 2 fotogramas los párpados, "
@@ -284,7 +297,7 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
   }
 
   if (m.mods != nullptr && m.mod_count != nullptr) {
-    Category mods{"Mods", {}};
+    Category mods{"Mods", "sec_mods", {}};
     auto [g, s] = toggle(m.mods);
     mods.opts.push_back({T("Usar mods"),
                          T("Carga la carpeta mods\\ (packs de texturas, archivos del disco, códigos Gecko). "
@@ -342,8 +355,23 @@ bool pressed(std::initializer_list<ImGuiKey> keys, bool repeat = true) {
       return true;
   return false;
 }
+bool down(std::initializer_list<ImGuiKey> keys) {
+  for (ImGuiKey k : keys)
+    if (ImGui::IsKeyDown(k))
+      return true;
+  return false;
+}
 
 ImVec2 operator+(ImVec2 a, ImVec2 b) { return {a.x + b.x, a.y + b.y}; }
+float clamp01(float v) { return std::clamp(v, 0.f, 1.f); }
+float ease_out(float t) {  // cubic: fast start, soft landing
+  t = clamp01(t);
+  const float u = 1.f - t;
+  return 1.f - u * u * u;
+}
+ImU32 rgba(int r, int g, int b, float a) {
+  return IM_COL32(r, g, b, static_cast<int>(std::clamp(a, 0.f, 1.f) * 255.f + 0.5f));
+}
 
 void text_outlined(ImDrawList* dl, ImFont* f, float size, ImVec2 p, ImU32 col, ImU32 outline, float w,
                    const char* t) {
@@ -373,17 +401,672 @@ bool g_testPress = false;  // SH_PCMENU="t:cat:row:1": also change that row's va
 std::atomic<bool> g_requestOpen{false};  // the game's PC hexagon was chosen (guest thread)
 bool g_confirmArmed = true;
 
+// ---- Animation and navigation state ----
+bool g_closing = false;
+double g_openTime = 0.0, g_closeTime = 0.0;
+int g_catTarget = 0;  // unwrapped section index: the carousel turns past the ends
+float g_catPos = 0.f, g_catFrom = 0.f;
+double g_catTime = -10.0;
+int g_catDir = 0;
+float g_scroll = 0.f, g_scrollTarget = 0.f, g_selY = 0.f;
+bool g_snap = true;  // first frame after opening / a section change: no glide
+bool g_info = false;  // info panel (debugHeroes)
+float g_infoA = 0.f;
+bool g_pad = false;      // the last input came from a gamepad (prompt icons)
+bool g_unblock = false;  // closed: the game gets its pad back once the close keys are up
+int g_kickDir = 0;       // value arrows nudge when a value changes
+double g_kickTime = -10.0;
+
+// ---- Art from the runtime: textures made once, loaded off the render thread ----
+struct Tex {
+  int state = 0;  // 0 not asked, 1 loading, 2 ready, 3 missing
+  ImTextureID id = 0;
+  float w = 0.f, h = 0.f;
+};
+std::map<std::string, Tex> g_tex;
+struct Loaded {
+  std::string key;
+  AuroraMenuImage im;
+  bool ok;
+};
+std::mutex g_loadMutex;
+std::vector<Loaded> g_loaded;
+
+void take_loaded() {
+  std::vector<Loaded> done;
+  {
+    std::lock_guard lk{g_loadMutex};
+    done.swap(g_loaded);
+  }
+  for (const Loaded& l : done) {
+    Tex& t = g_tex[l.key];
+    if (l.ok && l.im.rgba != nullptr && l.im.width > 0 && l.im.height > 0) {
+      t.id = aurora_imgui_add_texture(l.im.width, l.im.height, l.im.rgba);
+      t.w = static_cast<float>(l.im.width);
+      t.h = static_cast<float>(l.im.height);
+      t.state = 2;
+    } else {
+      t.state = 3;
+    }
+  }
+}
+
+// The runtime decodes / generates on its own thread (PNG decoding, word drawing take tens of ms);
+// the image's pixels stay valid in the runtime's cache, so the texture is made here later.
+const Tex& request(const std::string& key, std::function<bool(AuroraMenuImage*)> fn) {
+  Tex& t = g_tex[key];
+  if (t.state == 0) {
+    t.state = 1;
+    std::thread([key, fn = std::move(fn)] {
+      AuroraMenuImage im{};
+      const bool ok = fn(&im);
+      std::lock_guard lk{g_loadMutex};
+      g_loaded.push_back({key, im, ok});
+    }).detach();
+  }
+  return t;
+}
+
+const Tex& image(const char* name) {
+  static const Tex kNone{3};
+  const AuroraMenuAssets* a = g_assets.load();
+  if (a == nullptr || a->image == nullptr)
+    return kNone;
+  return request(std::string("i|") + name,
+                 [a, n = std::string(name)](AuroraMenuImage* o) { return a->image(n.c_str(), o); });
+}
+
+const Tex& word(const char* id, const char* text) {
+  static const Tex kNone{3};
+  const AuroraMenuAssets* a = g_assets.load();
+  if (a == nullptr || a->word == nullptr)
+    return kNone;
+  const int lang = g_lang;
+  return request("w|" + std::to_string(lang) + "|" + id + "|" + text,
+                 [a, lang, i = std::string(id), t = std::string(text)](AuroraMenuImage* o) {
+                   return a->word(lang, i.c_str(), t.c_str(), o);
+                 });
+}
+
+// The game's subtitle font: atlases (4x, 2x) and glyph boxes.
+struct SubFont {
+  int state = 0;
+  ImTextureID tex[2] = {0, 0};
+  AuroraMenuGlyph g[256];
+  float top = 2.f, bottom = 23.5f, cap = 4.f, base = 20.f;
+};
+SubFont g_fonts[2];  // [hd]
+std::atomic<int> g_fontDone[2] = {0, 0};  // loader: 1 ok, 2 failed
+AuroraMenuFont* g_fontData[2] = {nullptr, nullptr};
+
+SubFont* font_for(bool hd) {
+  SubFont& f = g_fonts[hd ? 1 : 0];
+  if (f.state == 0) {
+    const AuroraMenuAssets* a = g_assets.load();
+    if (a == nullptr || a->font == nullptr) {
+      f.state = 3;
+    } else {
+      f.state = 1;
+      std::thread([a, hd] {
+        auto* out = new AuroraMenuFont{};
+        const bool ok = a->font(hd, out);
+        g_fontData[hd ? 1 : 0] = out;
+        g_fontDone[hd ? 1 : 0].store(ok ? 1 : 2, std::memory_order_release);
+      }).detach();
+    }
+  }
+  if (f.state == 1) {
+    const int done = g_fontDone[hd ? 1 : 0].load(std::memory_order_acquire);
+    if (done != 0) {
+      AuroraMenuFont* d = g_fontData[hd ? 1 : 0];
+      if (done == 1) {
+        for (int i = 0; i < 2; ++i)
+          f.tex[i] = aurora_imgui_add_texture(d->atlas[i].width, d->atlas[i].height, d->atlas[i].rgba);
+        std::memcpy(f.g, d->glyphs, sizeof f.g);
+        f.top = d->top, f.bottom = d->bottom, f.cap = d->cap, f.base = d->base;
+      }
+      f.state = done == 1 ? 2 : 3;
+      delete d;
+      g_fontData[hd ? 1 : 0] = nullptr;
+    }
+  }
+  return f.state == 2 ? &f : nullptr;
+}
+
+// ---- Text in the subtitle font (ImGui's menu font if the disc's is not available) ----
+SubFont* g_f = nullptr;  // this frame's font
+ImFont* g_imfont = nullptr;
+
+// UTF-8 to the font's cp1252 codes ('?' for what it cannot show).
+void to_cp1252(const char* s, std::string& out) {
+  static const uint16_t k80[32] = {0x20AC, 0, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6, 0x2030, 0x0160,
+                                   0x2039, 0x0152, 0, 0x017D, 0, 0, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022,
+                                   0x2013, 0x2014, 0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0, 0x017E, 0x0178};
+  out.clear();
+  const auto* p = reinterpret_cast<const unsigned char*>(s);
+  while (p != nullptr && *p != 0) {
+    uint32_t c = *p++;
+    int extra = c >= 0xF0 ? 3 : c >= 0xE0 ? 2 : c >= 0xC0 ? 1 : 0;
+    c &= extra == 3 ? 0x07 : extra == 2 ? 0x0F : extra == 1 ? 0x1F : 0x7F;
+    for (; extra > 0 && (*p & 0xC0) == 0x80; --extra)
+      c = (c << 6) | (*p++ & 0x3F);
+    if (c < 0x80 || (c >= 0xA0 && c <= 0xFF)) {
+      out.push_back(static_cast<char>(c));
+      continue;
+    }
+    char b = '?';
+    for (int i = 0; i < 32; ++i)
+      if (k80[i] == c)
+        b = static_cast<char>(0x80 + i);
+    out.push_back(b);
+  }
+}
+
+// k = screen pixels per font pixel (the font's capitals are about 16 font pixels tall).
+float im_size(float k) { return 22.f * k; }
+float line_h(float k) { return 26.f * k * 0.92f; }
+
+const AuroraMenuGlyph& glyph(unsigned char c) {
+  const AuroraMenuGlyph& g = g_f->g[c];
+  return g.sheet >= 0 ? g : g_f->g[static_cast<unsigned char>('?')];
+}
+
+float text_w(const char* s, float k) {
+  if (g_f == nullptr)
+    return text_size(g_imfont, im_size(k), s).x;
+  std::string b;
+  to_cp1252(s, b);
+  float w = 0.f, best = 0.f;
+  for (unsigned char c : b) {
+    if (c == '\n') {
+      best = std::max(best, w);
+      w = 0.f;
+      continue;
+    }
+    const AuroraMenuGlyph& g = glyph(c);
+    w += static_cast<float>(g.x1 - g.x0) * k;
+  }
+  return std::max(best, w);
+}
+
+// Offset from a text's draw position to the middle of its capitals (to centre it on a line).
+float mid_off(float k) {
+  if (g_f == nullptr)
+    return im_size(k) * 0.55f;
+  return ((g_f->cap + g_f->base) * 0.5f - g_f->top) * k;
+}
+
+// White letters with the dark offset shadow of the game's subtitles. p: top-left of the line.
+void text(ImDrawList* dl, ImVec2 p, float k, ImU32 col, const char* s, bool shadow = true) {
+  const float alpha = static_cast<float>((col >> IM_COL32_A_SHIFT) & 0xFF) / 255.f;
+  if (alpha <= 0.f)
+    return;
+  const ImU32 sh = rgba(0, 0, 8, 0.72f * alpha);
+  const float so = std::max(1.f, 1.2f * k);
+  if (g_f == nullptr) {
+    if (shadow)
+      dl->AddText(g_imfont, im_size(k), ImVec2(p.x + so, p.y + so), sh, s);
+    dl->AddText(g_imfont, im_size(k), p, col, s);
+    return;
+  }
+  std::string b;
+  to_cp1252(s, b);
+  const int lvl = k > 2.4f ? 0 : 1;  // the 4x atlas above 2.4 screen px per font px, else the 2x
+  const ImTextureID tex = g_f->tex[lvl];
+  const float gh = (g_f->bottom - g_f->top) * k;
+  for (int pass = shadow ? 0 : 1; pass < 2; ++pass) {
+    const ImU32 c = pass == 0 ? sh : col;
+    float x = std::round(p.x) + (pass == 0 ? so : 0.f), y = std::round(p.y) + (pass == 0 ? so : 0.f);
+    const float x0 = x;
+    for (unsigned char ch : b) {
+      if (ch == '\n') {
+        x = x0;
+        y += line_h(k);
+        continue;
+      }
+      const AuroraMenuGlyph& g = glyph(ch);
+      const float w = static_cast<float>(g.x1 - g.x0) * k;
+      if (ch != ' ') {
+        const float gx = std::round(x);
+        dl->AddImage(tex, ImVec2(gx, y), ImVec2(gx + w, y + gh), ImVec2(g.x0 / 256.f, (g.y0 + g_f->top) / 768.f),
+                     ImVec2(g.x1 / 256.f, (g.y0 + g_f->bottom) / 768.f), c);
+      }
+      x += w;
+    }
+  }
+}
+
+// Lines of at most maxw pixels (breaks at spaces and '\n'; a single long word stays whole).
+std::vector<std::string> wrap(const char* s, float k, float maxw) {
+  std::vector<std::string> lines;
+  std::string line, word;
+  auto flush_word = [&] {
+    if (word.empty())
+      return;
+    const std::string cand = line.empty() ? word : line + " " + word;
+    if (!line.empty() && text_w(cand.c_str(), k) > maxw) {
+      lines.push_back(line);
+      line = word;
+    } else {
+      line = cand;
+    }
+    word.clear();
+  };
+  for (const char* p = s; *p != 0; ++p) {
+    if (*p == ' ') {
+      flush_word();
+    } else if (*p == '\n') {
+      flush_word();
+      lines.push_back(line);
+      line.clear();
+    } else {
+      word.push_back(*p);
+    }
+  }
+  flush_word();
+  if (!line.empty() || lines.empty())
+    lines.push_back(line);
+  return lines;
+}
+
+// ---- Backdrop: the game frame at opening, 480 lines, blurred ----
+enum class Cap { Idle, Arm, Wait, Blur, Done, Failed };
+Cap g_cap = Cap::Idle;
+int g_capFrames = 0;
+double g_capT = 0.0;  // readback asked / backdrop ready
+unsigned g_capGen = 0;
+ImTextureID g_capTex = 0;
+uint32_t g_capW = 0, g_capH = 0;
+struct CapOut {
+  std::vector<uint8_t> rgba;
+  uint32_t w = 0, h = 0;
+  unsigned gen = 0;
+  bool ready = false;
+};
+std::mutex g_capMutex;
+CapOut g_capOut;
+
+// Area-average down to 480 lines (the console's resolution, whatever the internal scale), then a
+// light gaussian blur (sigma 2 there, about 4.5 pixels at 1080p).
+void blur_480(const std::vector<uint8_t>& src, uint32_t w, uint32_t h, CapOut& out) {
+  const uint32_t oh = std::min<uint32_t>(480u, h);
+  const uint32_t ow = std::max<uint32_t>(1u, static_cast<uint32_t>(std::lround(double(w) * oh / h)));
+  std::vector<float> tmp(size_t(ow) * h * 3), img(size_t(ow) * oh * 3);
+  for (uint32_t y = 0; y < h; ++y)
+    for (uint32_t x = 0; x < ow; ++x) {
+      const uint32_t x0 = x * w / ow, x1 = std::max(x0 + 1, (x + 1) * w / ow);
+      float s[3] = {0, 0, 0};
+      for (uint32_t i = x0; i < x1; ++i)
+        for (int c = 0; c < 3; ++c)
+          s[c] += src[(size_t(y) * w + i) * 4 + c];
+      for (int c = 0; c < 3; ++c)
+        tmp[(size_t(y) * ow + x) * 3 + c] = s[c] / float(x1 - x0);
+    }
+  for (uint32_t y = 0; y < oh; ++y) {
+    const uint32_t y0 = y * h / oh, y1 = std::max(y0 + 1, (y + 1) * h / oh);
+    for (uint32_t x = 0; x < ow; ++x) {
+      float s[3] = {0, 0, 0};
+      for (uint32_t j = y0; j < y1; ++j)
+        for (int c = 0; c < 3; ++c)
+          s[c] += tmp[(size_t(j) * ow + x) * 3 + c];
+      for (int c = 0; c < 3; ++c)
+        img[(size_t(y) * ow + x) * 3 + c] = s[c] / float(y1 - y0);
+    }
+  }
+  constexpr int kR = 6;
+  constexpr float kSigma = 2.f;
+  float kern[2 * kR + 1], sum = 0.f;
+  for (int i = -kR; i <= kR; ++i)
+    sum += kern[i + kR] = std::exp(-float(i * i) / (2.f * kSigma * kSigma));
+  for (float& v : kern)
+    v /= sum;
+  auto pass = [&](bool horiz) {
+    std::vector<float> o(img.size());
+    for (uint32_t y = 0; y < oh; ++y)
+      for (uint32_t x = 0; x < ow; ++x) {
+        float s[3] = {0, 0, 0};
+        for (int i = -kR; i <= kR; ++i) {
+          const int sx = horiz ? std::clamp(int(x) + i, 0, int(ow) - 1) : int(x);
+          const int sy = horiz ? int(y) : std::clamp(int(y) + i, 0, int(oh) - 1);
+          for (int c = 0; c < 3; ++c)
+            s[c] += kern[i + kR] * img[(size_t(sy) * ow + sx) * 3 + c];
+        }
+        for (int c = 0; c < 3; ++c)
+          o[(size_t(y) * ow + x) * 3 + c] = s[c];
+      }
+    img.swap(o);
+  };
+  pass(true);
+  pass(false);
+  out.rgba.resize(size_t(ow) * oh * 4);
+  for (size_t i = 0; i < size_t(ow) * oh; ++i) {
+    for (int c = 0; c < 3; ++c)
+      out.rgba[i * 4 + c] = static_cast<uint8_t>(std::clamp(img[i * 3 + c] + 0.5f, 0.f, 255.f));
+    out.rgba[i * 4 + 3] = 255;
+  }
+  out.w = ow, out.h = oh;
+}
+
+void capture_frame(double now) {
+  switch (g_cap) {
+  case Cap::Arm:
+    // A few frames after opening: the runtime has stopped drawing the game's 2D by then (pause box).
+    if (++g_capFrames >= 4) {
+      aurora_request_framebuffer_readback();
+      g_cap = Cap::Wait;
+      g_capT = now;
+    }
+    break;
+  case Cap::Wait: {
+    const uint8_t* px = nullptr;
+    uint32_t w = 0, h = 0;
+    if (aurora_take_framebuffer_readback(&px, &w, &h) && px != nullptr && w >= 16 && h >= 16) {
+      std::vector<uint8_t> src(px, px + size_t(w) * h * 4);
+      const unsigned gen = g_capGen;
+      g_cap = Cap::Blur;
+      std::thread([src = std::move(src), w, h, gen] {
+        CapOut out;
+        blur_480(src, w, h, out);
+        out.gen = gen;
+        out.ready = true;
+        std::lock_guard lk{g_capMutex};
+        g_capOut = std::move(out);
+      }).detach();
+    } else {
+      aurora_pump_framebuffer_readback();
+      if (now - g_capT > 2.0)
+        g_cap = Cap::Failed;  // no readback (unsupported surface format): the stock backdrop
+    }
+    break;
+  }
+  case Cap::Blur: {
+    std::lock_guard lk{g_capMutex};
+    if (!g_capOut.ready)
+      break;
+    g_capOut.ready = false;
+    if (g_capOut.gen != g_capGen)
+      break;  // from an earlier opening
+    if (g_capTex == 0 || g_capW != g_capOut.w || g_capH != g_capOut.h ||
+        !aurora_imgui_update_texture(g_capTex, g_capOut.w, g_capOut.h, g_capOut.rgba.data())) {
+      g_capTex = aurora_imgui_add_texture(g_capOut.w, g_capOut.h, g_capOut.rgba.data());
+      g_capW = g_capOut.w, g_capH = g_capOut.h;
+    }
+    g_cap = Cap::Done;
+    g_capT = now;
+    break;
+  }
+  default:
+    break;
+  }
+}
+
+// Image drawn over a rectangle, cropped to keep its shape (CSS "cover").
+void cover(ImDrawList* dl, const Tex& t, ImVec2 a, ImVec2 b, ImU32 col) {
+  if (t.state != 2 || t.h <= 0.f || b.y <= a.y)
+    return;
+  const float ri = t.w / t.h, rr = (b.x - a.x) / (b.y - a.y);
+  ImVec2 u0(0, 0), u1(1, 1);
+  if (rr > ri) {
+    const float v = ri / rr;
+    u0.y = 0.5f - v * 0.5f, u1.y = 0.5f + v * 0.5f;
+  } else {
+    const float u = rr / ri;
+    u0.x = 0.5f - u * 0.5f, u1.x = 0.5f + u * 0.5f;
+  }
+  dl->AddImage(t.id, a, b, u0, u1, col);
+}
+
+// ---- Layout: a 1920x1080 base (16:9) or 1440x1080 (4:3), scaled to the window ----
+struct Layout {
+  bool narrow = false;  // 4:3 design (second mockup): simpler, rows across the whole width
+  bool four3 = false;   // the game itself is in 4:3 (side bars): the picture is the centred 4:3 area
+  ImVec2 o;             // screen = o + base * s
+  float s = 1.f, bw = 1920.f;
+  ImVec2 pic0, pic1;    // the game picture on screen
+  float bandW, bandH, bandY, titleX, titleY, titleH;
+  float shL, shR, shY, shK;  // L1 / R1 label centres, font scale
+  float tabCX, tabW0, tabH0, tabY0, tabW1, tabH1, tabY1, tabOff, wordH0, wordH1;
+  float nameX, nameW, arrowL, arrowR, valueCX, sliderX0, sliderX1;
+  float listY0, pitch;
+  int rows;
+  float sbX0, sbX1, sbY0, sbY1;
+  float promptR;  // right edge of the prompts
+  float helpY, backY;
+  float noteW;
+};
+
+Layout make_layout(const AuroraRecompMenu& m, ImVec2 ds) {
+  Layout L;
+  L.four3 = m.aspect != nullptr && *m.aspect == 0;
+  L.narrow = L.four3 || ds.x / ds.y < 1.5f;
+  L.bw = L.narrow ? 1440.f : 1920.f;
+  L.s = std::min(ds.x / L.bw, ds.y / 1080.f);
+  L.o = ImVec2((ds.x - L.bw * L.s) * 0.5f, (ds.y - 1080.f * L.s) * 0.5f);
+  if (L.four3) {
+    const float w = std::min(ds.x, ds.y * 4.f / 3.f);
+    L.pic0 = ImVec2((ds.x - w) * 0.5f, 0.f);
+    L.pic1 = ImVec2((ds.x + w) * 0.5f, ds.y);
+  } else {
+    L.pic0 = ImVec2(0.f, 0.f);
+    L.pic1 = ds;
+  }
+  L.listY0 = 372.f;
+  L.pitch = 110.f;
+  L.rows = 5;
+  L.shY = 289.f;
+  L.shK = 3.6f;
+  L.wordH0 = 50.f;
+  L.wordH1 = 37.f;
+  if (!L.narrow) {
+    // Measured on the 16:9 mockup (x 1.347).
+    L.bandW = 965.f, L.bandH = 113.f, L.bandY = 88.f;
+    L.titleX = 238.f, L.titleY = 105.f, L.titleH = 67.f;
+    L.shL = 323.f, L.shR = 1620.f;
+    L.tabCX = 972.f, L.tabW0 = 560.f, L.tabH0 = 56.f, L.tabY0 = 251.f;
+    L.tabW1 = 417.f, L.tabH1 = 49.f, L.tabY1 = 282.f, L.tabOff = 279.5f;
+    L.nameX = 367.f, L.nameW = 590.f;
+    L.arrowL = 1013.f, L.arrowR = 1451.f, L.valueCX = 1232.f;
+    L.sliderX0 = 993.f, L.sliderX1 = 1494.f;
+    L.sbX0 = 1528.f, L.sbX1 = 1580.f, L.sbY0 = 380.f, L.sbY1 = 914.f;
+    L.promptR = 1872.f, L.helpY = 931.f, L.backY = 1016.f;
+    L.noteW = 1180.f;
+  } else {
+    // 4:3 mockup (x 1.25): the band and title as there; tabs and rows across the width.
+    L.bandW = 890.f, L.bandH = 104.f, L.bandY = 87.f;
+    L.titleX = 119.f, L.titleY = 104.f, L.titleH = 68.f;
+    L.shL = 112.f, L.shR = 1328.f;
+    L.tabCX = 720.f, L.tabW0 = 480.f, L.tabH0 = 56.f, L.tabY0 = 251.f;
+    L.tabW1 = 360.f, L.tabH1 = 49.f, L.tabY1 = 282.f, L.tabOff = 245.f;
+    L.nameX = 110.f, L.nameW = 600.f;
+    L.arrowL = 800.f, L.arrowR = 1240.f, L.valueCX = 1020.f;
+    L.sliderX0 = 785.f, L.sliderX1 = 1265.f;
+    L.sbX0 = 1336.f, L.sbX1 = 1384.f, L.sbY0 = 380.f, L.sbY1 = 914.f;
+    L.promptR = 1392.f, L.helpY = 1007.f, L.backY = 1007.f;
+    L.noteW = 980.f;
+  }
+  return L;
+}
+
+// ---- Button prompts: the last device used, in the button_style setting's look ----
+// style: 0 keyboard, 1 GameCube, 2 Xbox, 3 PlayStation. Positional pad mapping (aurora pad.cpp):
+// south = A, west = B (back, as in the game's menus), east = X, north = Y (help).
+int prompt_style(const AuroraRecompMenu& m) {
+  if (!g_pad)
+    return 0;
+  const int s = m.button_style != nullptr ? *m.button_style : 0;
+  if (s >= 1 && s <= 3)
+    return s;
+  switch (PADGetControllerTypeForIndex(0)) {
+  case PAD_TYPE_XBOX360:
+  case PAD_TYPE_XBOXONE:
+  case PAD_TYPE_STANDARD:
+    return 2;
+  case PAD_TYPE_PS3:
+  case PAD_TYPE_PS4:
+  case PAD_TYPE_PS5:
+    return 3;
+  default:
+    return 1;
+  }
+}
+
+const char* shoulder_label(int style, bool right) {
+  switch (style) {
+  case 3: return right ? "R1" : "L1";
+  case 2: return right ? "RB" : "LB";
+  case 1: return right ? "R" : "L";
+  default: return right ? "E" : "Q";
+  }
+}
+
+// White outline icon of a face button (help = north, else west) centred at c, radius r.
+// Returns its width.
+float face_icon(ImDrawList* dl, ImVec2 c, float r, int style, bool help, ImU32 col, float th, bool measure = false) {
+  if (style == 0) {  // keyboard: a key cap with the key's name
+    const char* key = help ? "I" : "Esc";
+    const float k = r / 13.f;
+    const float w = std::max(r * 1.9f, text_w(key, k) + r * 1.0f);
+    if (!measure) {
+      dl->AddRect(ImVec2(c.x - w * 0.5f, c.y - r * 0.85f), ImVec2(c.x + w * 0.5f, c.y + r * 0.85f), col, r * 0.3f, 0,
+                  th);
+      text(dl, ImVec2(c.x - text_w(key, k) * 0.5f, c.y - mid_off(k)), k, col, key, false);
+    }
+    return w;
+  }
+  if (measure)
+    return r * 2.f;
+  dl->AddCircle(c, r, col, 48, th);
+  if (style == 3) {
+    if (help) {
+      const float a = r * 0.52f;
+      dl->AddTriangle(ImVec2(c.x, c.y - a), ImVec2(c.x + a * 0.95f, c.y + a * 0.62f),
+                      ImVec2(c.x - a * 0.95f, c.y + a * 0.62f), col, th);
+    } else {
+      const float a = r * 0.42f;
+      dl->AddRect(ImVec2(c.x - a, c.y - a), ImVec2(c.x + a, c.y + a), col, 0.f, 0, th);
+    }
+  } else {
+    const char* l = style == 2 ? (help ? "Y" : "X") : (help ? "Y" : "B");
+    const float k = r / 11.f;
+    text(dl, ImVec2(c.x - text_w(l, k) * 0.5f, c.y - mid_off(k)), k, col, l, false);
+  }
+  return r * 2.f;
+}
+
+// The "back" arrow of the mockup: a hook from the upper right, pointing left. Box w x h.
+void back_arrow(ImDrawList* dl, ImVec2 a, float w, float h, ImU32 col, float th) {
+  constexpr float kHalfPi = 1.5707963f;
+  const float yb = a.y + h * 0.78f, yt = a.y + h * 0.18f, r = (yb - yt) * 0.5f;
+  const float xr = a.x + w - r - th;
+  dl->PathLineTo(ImVec2(a.x + w * 0.45f, yt));
+  dl->PathLineTo(ImVec2(xr, yt));
+  dl->PathArcTo(ImVec2(xr, yt + r), r, -kHalfPi, kHalfPi, 16);
+  dl->PathLineTo(ImVec2(a.x + th * 1.5f, yb));
+  dl->PathStroke(col, 0, th);
+  const float hs = h * 0.26f;
+  dl->PathLineTo(ImVec2(a.x + hs * 1.1f, yb - hs));
+  dl->PathLineTo(ImVec2(a.x + th * 0.5f, yb));
+  dl->PathLineTo(ImVec2(a.x + hs * 1.1f, yb + hs));
+  dl->PathStroke(col, 0, th);
+}
+
+// ---- Test hooks: SH_PCMENU_KEYS="t:KEY;t:KEY" presses those keys at t seconds of the SH_BURST clock
+// (aurora_burst_elapsed, so frame captures and key presses line up), one frame each ----
+// Pad: L1 R1 U D L R A X(west, back) Y(north, help) B(east). Keyboard: kQ kE kEsc kI kUp kDown kLeft kRight kEnter.
+struct TestKey {
+  double t;
+  ImGuiKey key;
+  int phase;
+};
+std::vector<TestKey> g_testKeys;
+void test_keys(double now) {
+  static bool parsed = false;
+  if (!parsed) {
+    parsed = true;
+    if (const char* env = std::getenv("SH_PCMENU_KEYS")) {
+      static const std::pair<const char*, ImGuiKey> kNames[] = {
+          {"L1", ImGuiKey_GamepadL1},          {"R1", ImGuiKey_GamepadR1},          {"U", ImGuiKey_GamepadDpadUp},
+          {"D", ImGuiKey_GamepadDpadDown},     {"L", ImGuiKey_GamepadDpadLeft},     {"R", ImGuiKey_GamepadDpadRight},
+          {"A", ImGuiKey_GamepadFaceDown},     {"X", ImGuiKey_GamepadFaceLeft},     {"Y", ImGuiKey_GamepadFaceUp},
+          {"B", ImGuiKey_GamepadFaceRight},    {"kQ", ImGuiKey_Q},                  {"kE", ImGuiKey_E},
+          {"kEsc", ImGuiKey_Escape},           {"kI", ImGuiKey_I},                  {"kUp", ImGuiKey_UpArrow},
+          {"kDown", ImGuiKey_DownArrow},       {"kLeft", ImGuiKey_LeftArrow},       {"kRight", ImGuiKey_RightArrow},
+          {"kEnter", ImGuiKey_Enter},          {"OPEN", ImGuiKey_None}};  // OPEN: as the PC hexagon does
+      std::string s = env;
+      size_t pos = 0;
+      while (pos < s.size()) {
+        size_t end = s.find_first_of(";,", pos);
+        if (end == std::string::npos)
+          end = s.size();
+        const std::string item = s.substr(pos, end - pos);
+        pos = end + 1;
+        const size_t colon = item.find(':');
+        if (colon == std::string::npos)
+          continue;
+        const std::string name = item.substr(colon + 1);
+        for (const auto& [n, k] : kNames)
+          if (name == n)
+            g_testKeys.push_back({std::atof(item.c_str()), k, 0});
+      }
+    }
+  }
+  ImGuiIO& io = ImGui::GetIO();
+  for (TestKey& k : g_testKeys) {
+    if (k.phase == 0 && now >= k.t) {
+      if (k.key == ImGuiKey_None)
+        g_requestOpen = true;
+      else
+        io.AddKeyEvent(k.key, true);
+      k.phase = 1;
+    } else if (k.phase == 1) {
+      if (k.key != ImGuiKey_None)
+        io.AddKeyEvent(k.key, false);
+      k.phase = 2;
+    }
+  }
+}
+
+void open_menu(const AuroraRecompMenu* m) {
+  (void)m;
+  g_open = true;
+  g_closing = false;
+  g_unblock = false;
+  PADBlockInput(true);  // the game sees a neutral pad while the menu is up
+  g_openTime = ImGui::GetTime();
+  g_snap = true;
+  g_info = false;
+  g_infoA = 0.f;
+  g_catPos = g_catFrom = static_cast<float>(g_catTarget);
+  g_catTime = -10.0;
+  g_scrollTarget = 0.f;
+  g_cap = Cap::Arm;
+  g_capFrames = 0;
+  ++g_capGen;
+  g_pad = (ImGui::GetIO().BackendFlags & ImGuiBackendFlags_HasGamepad) != 0;
+}
+
+void finish_close(const AuroraRecompMenu* m) {
+  g_open = false;
+  g_closing = false;
+  g_info = false;
+  g_cap = Cap::Idle;
+  g_unblock = true;  // PADBlockInput(false) once the close button is released
+  if (m != nullptr && m->save != nullptr)
+    m->save();
+}
+
 }  // namespace
 
 bool is_open() { return g_open; }
 
 void set_open(const AuroraRecompMenu* m, bool open) {
-  if (open == g_open)
-    return;
-  g_open = open;
-  PADBlockInput(open);  // the game sees a neutral pad while the menu is up
-  if (!open && m != nullptr && m->save != nullptr)
-    m->save();
+  if (open) {
+    if (!g_open || g_closing)
+      open_menu(m);
+  } else if (g_open && !g_closing) {
+    g_closing = true;  // fades out, then finish_close
+    g_closeTime = ImGui::GetTime();
+  }
 }
 
 void draw(const AuroraRecompMenu* mp) {
@@ -392,80 +1075,92 @@ void draw(const AuroraRecompMenu* mp) {
   const AuroraRecompMenu& m = *mp;
   g_lang = m.language != nullptr ? std::clamp(*m.language, 0, 4) : 0;
   ImGuiIO& io = ImGui::GetIO();
-  ImFont* font = imgui::g_menuFont != nullptr ? imgui::g_menuFont : ImGui::GetFont();
+  g_imfont = imgui::g_menuFont != nullptr ? imgui::g_menuFont : ImGui::GetFont();
   const ImVec2 ds = io.DisplaySize;
   if (ds.x < 64.f || ds.y < 64.f)
     return;
+  const double now = ImGui::GetTime();
+  take_loaded();
+  test_keys(aurora_burst_elapsed());
 
   if (!g_testDone) {
     if (const char* t = std::getenv("SH_PCMENU")) {
       double at = 0;
       int cat = 0, row = 0, press = 0;
       std::sscanf(t, "%lf:%d:%d:%d", &at, &cat, &row, &press);
-      if (ImGui::GetTime() >= at) {
+      if (now >= at) {
         g_testDone = true;
-        set_open(mp, true);
-        g_cat = cat;
+        g_catTarget = cat;
         g_row = row;
         g_testPress = press != 0;
+        open_menu(mp);
       }
     } else {
       g_testDone = true;
     }
   }
 
-  // SH_PCMENU_CLOSE=<t>: closes the menu at t seconds, like B (automated tests of the menu
+  // SH_PCMENU_CLOSE=<t>: closes the menu at t seconds, like Back (automated tests of the menu
   // opened from the game, e.g. the pause menu Options line).
   {
     static const char* s_close = std::getenv("SH_PCMENU_CLOSE");
     static bool s_closed = false;
-    if (s_close != nullptr && !s_closed && g_open && ImGui::GetTime() >= std::atof(s_close)) {
+    if (s_close != nullptr && !s_closed && g_open && now >= std::atof(s_close)) {
       s_closed = true;
       set_open(mp, false);
     }
   }
-  if (g_requestOpen.exchange(false) && !g_open) {
-    set_open(mp, true);
-    g_cat = 0;
+  if (g_requestOpen.exchange(false) && (!g_open || g_closing)) {
+    g_catTarget = 0;
     g_row = 0;
     g_confirmArmed = false;
+    open_menu(mp);
   }
-  // Close. It only opens from the game's own menus (Options screen PC hexagon, pause menu
-  // Options line); F1 / SELECT no longer open it anywhere, but still close it like B does.
-  if (g_open && pressed({ImGuiKey_Escape, ImGuiKey_GamepadFaceRight, ImGuiKey_Backspace, ImGuiKey_F1,
-                         ImGuiKey_GamepadBack},
-                        false))
-    set_open(mp, false);
+  // Closed by Back: that button is still held, and the game must not take it as its own Back
+  // (the pause menu would close too). Its pad comes back once the close keys are up.
+  if (!g_open && g_unblock &&
+      !down({ImGuiKey_Escape, ImGuiKey_GamepadFaceLeft, ImGuiKey_GamepadFaceRight, ImGuiKey_Backspace, ImGuiKey_F1,
+             ImGuiKey_GamepadBack, ImGuiKey_GamepadFaceDown, ImGuiKey_Enter, ImGuiKey_Space})) {
+    g_unblock = false;
+    PADBlockInput(false);
+  }
 
   ImDrawList* dl = ImGui::GetForegroundDrawList();
   const float us = ds.y / 900.f;
-
-  // Toast.
   {
-    std::lock_guard lk{g_mutex};
-    if (!g_status.empty()) {
-      const float sz = 24.f * us;
-      const ImVec2 ts = text_size(font, sz, g_status.c_str());
-      const ImVec2 p(20.f * us, ds.y - ts.y - 30.f * us);
-      capsule(dl, ImVec2(p.x - 14 * us, p.y - 8 * us), ImVec2(p.x + ts.x + 14 * us, p.y + ts.y + 8 * us),
-              IM_COL32(10, 25, 80, 220), IM_COL32(90, 190, 255, 255), 2.f * us);
-      dl->AddText(font, sz, p, IM_COL32(255, 255, 255, 255), g_status.c_str());
-    }
+    const bool hd = m.hd_font != nullptr && *m.hd_font;
+    g_f = font_for(hd);
+    if (g_f == nullptr && g_fonts[hd ? 0 : 1].state == 2)
+      g_f = &g_fonts[hd ? 0 : 1];  // the other one until this one is ready
   }
 
+  auto toast = [&](float alpha) {
+    std::lock_guard lk{g_mutex};
+    if (g_status.empty())
+      return;
+    const float k = 1.25f * ds.y / 1080.f;
+    const float tw = text_w(g_status.c_str(), k), th = 26.f * k;
+    const ImVec2 p(24.f * us, ds.y - th - 34.f * us);
+    capsule(dl, ImVec2(p.x - 14 * us, p.y - 6 * us), ImVec2(p.x + tw + 14 * us, p.y + th + 2 * us),
+            rgba(10, 25, 80, 0.86f * alpha), rgba(90, 190, 255, alpha), 2.f * us);
+    text(dl, ImVec2(p.x, p.y + th * 0.5f - mid_off(k)), k, rgba(255, 255, 255, alpha), g_status.c_str());
+  };
+
   if (!g_open) {
+    toast(1.f);
     if (g_optionsScreen.load()) {
       // Prompt on the game's Options screen, in its capsule style.
+      ImFont* font = g_imfont;
       const int style = m.button_style != nullptr ? *m.button_style : 0;
       const char* btn = style == 3 ? "SHARE" : style == 2 ? "VIEW" : "SELECT";
-      char text[64];
-      std::snprintf(text, sizeof text, "%s", T("Opciones PC"));
+      char label[64];
+      std::snprintf(label, sizeof label, "%s", T("Opciones PC"));
       const float sz = 30.f * us, bsz = 20.f * us;
-      const ImVec2 ts = text_size(font, sz, text), bs = text_size(font, bsz, btn), ks = text_size(font, bsz, "F1");
+      const ImVec2 ts = text_size(font, sz, label), bs = text_size(font, bsz, btn), ks = text_size(font, bsz, "F1");
       const float h = 54.f * us;
       const float wcap = 24 * us + bs.x + 24 * us + ts.x + 26 * us + ks.x + 30 * us;
       const float x0 = ds.x * 0.5f - wcap * 0.5f, y0 = ds.y * 0.86f;
-      const float pulse = 0.5f + 0.5f * std::sin(static_cast<float>(ImGui::GetTime()) * 3.f);
+      const float pulse = 0.5f + 0.5f * std::sin(static_cast<float>(now) * 3.f);
       capsule(dl, ImVec2(x0, y0), ImVec2(x0 + wcap, y0 + h), IM_COL32(38, 40, 46, 235),
               IM_COL32(60, 170, 255, static_cast<int>(180 + 75 * pulse)), 3.f * us);
       float x = x0 + 16 * us;
@@ -473,7 +1168,7 @@ void draw(const AuroraRecompMenu* mp) {
               IM_COL32(120, 125, 135, 255), 1.5f * us);
       dl->AddText(font, bsz, ImVec2(x + 10 * us, y0 + (h - bs.y) * 0.5f), IM_COL32(235, 235, 235, 255), btn);
       x += bs.x + 32 * us;
-      dl->AddText(font, sz, ImVec2(x, y0 + (h - ts.y) * 0.5f), IM_COL32(255, 255, 255, 255), text);
+      dl->AddText(font, sz, ImVec2(x, y0 + (h - ts.y) * 0.5f), IM_COL32(255, 255, 255, 255), label);
       x += ts.x + 18 * us;
       dl->AddRectFilled(ImVec2(x, y0 + 13 * us), ImVec2(x + ks.x + 14 * us, y0 + h - 13 * us),
                         IM_COL32(200, 205, 215, 255), 4 * us);
@@ -482,195 +1177,518 @@ void draw(const AuroraRecompMenu* mp) {
     return;
   }
 
+  const float dt = std::clamp(io.DeltaTime, 0.f, 0.1f);
+  const bool debug = g_debug.load();
+  // Last device used: its buttons are the ones shown.
+  for (int k = ImGuiKey_NamedKey_BEGIN; k < ImGuiKey_NamedKey_END; ++k) {
+    if (k >= ImGuiKey_MouseLeft && k <= ImGuiKey_MouseWheelY)
+      continue;
+    if (k >= ImGuiKey_ReservedForModCtrl)
+      break;
+    if (ImGui::IsKeyPressed(static_cast<ImGuiKey>(k), false))
+      g_pad = k >= ImGuiKey_GamepadStart && k <= ImGuiKey_GamepadRStickDown;
+  }
+
   std::vector<Category> cats = build(m);
-  g_cat = std::clamp(g_cat, 0, static_cast<int>(cats.size()) - 1);
-  Category& cat = cats[g_cat];
-  g_row = std::clamp(g_row, 0, static_cast<int>(cat.opts.size()) - 1);
+  const int ncat = static_cast<int>(cats.size());
+  auto wrap_cat = [&](int i) { return ((i % ncat) + ncat) % ncat; };
+  g_cat = wrap_cat(g_catTarget);
+  g_row = std::clamp(g_row, 0, static_cast<int>(cats[g_cat].opts.size()) - 1);
   bool changed = false;
   if (g_testPress) {
     g_testPress = false;
-    changed |= change(cat.opts[g_row], +1);
+    changed |= change(cats[g_cat].opts[g_row], +1);
+  }
+  auto switch_cat = [&](int dir) {
+    g_catFrom = g_catPos;
+    g_catTarget += dir;
+    g_catTime = now;
+    g_catDir = dir;
+    g_cat = wrap_cat(g_catTarget);
+    g_row = 0;
+    g_scroll = g_scrollTarget = g_selY = 0.f;
+  };
+  auto change_row = [&](Opt& o, int dir) {
+    if (change(o, dir)) {
+      changed = true;
+      g_kickDir = o.kind == Kind::Toggle ? 1 : dir;
+      g_kickTime = now;
+    }
+  };
+  auto start_close = [&] { set_open(mp, false); };
+
+  // Input: pad, keyboard. Back (west face button, as in the game's menus: GameCube B, PS square),
+  // also east, Esc, Backspace, F1, SELECT; Help (north, I key) only in debugHeroes.
+  if (!g_closing) {
+    if (pressed({ImGuiKey_Escape, ImGuiKey_GamepadFaceLeft, ImGuiKey_GamepadFaceRight, ImGuiKey_Backspace, ImGuiKey_F1,
+                 ImGuiKey_GamepadBack},
+                false)) {
+      if (g_info)
+        g_info = false;
+      else
+        start_close();
+    } else if (debug && pressed({ImGuiKey_GamepadFaceUp, ImGuiKey_I}, false)) {
+      g_info = !g_info;
+    } else if (pressed({ImGuiKey_GamepadL1, ImGuiKey_Q, ImGuiKey_PageUp}, false)) {
+      switch_cat(-1);
+    } else if (pressed({ImGuiKey_GamepadR1, ImGuiKey_E, ImGuiKey_PageDown, ImGuiKey_Tab}, false)) {
+      switch_cat(+1);
+    } else {
+      Category& c = cats[g_cat];
+      const int n = static_cast<int>(c.opts.size());
+      if (pressed({ImGuiKey_GamepadDpadUp, ImGuiKey_GamepadLStickUp, ImGuiKey_UpArrow, ImGuiKey_W}))
+        g_row = (g_row + n - 1) % n;
+      if (pressed({ImGuiKey_GamepadDpadDown, ImGuiKey_GamepadLStickDown, ImGuiKey_DownArrow, ImGuiKey_S}))
+        g_row = (g_row + 1) % n;
+      if (io.MouseWheel != 0.f)
+        g_row = std::clamp(g_row - static_cast<int>(io.MouseWheel), 0, n - 1);
+      Opt& o = c.opts[g_row];
+      if (pressed({ImGuiKey_GamepadDpadLeft, ImGuiKey_GamepadLStickLeft, ImGuiKey_LeftArrow, ImGuiKey_A}))
+        change_row(o, -1);
+      if (pressed({ImGuiKey_GamepadDpadRight, ImGuiKey_GamepadLStickRight, ImGuiKey_RightArrow, ImGuiKey_D}))
+        change_row(o, +1);
+      // Opened with A on the game's PC hexagon: that press must not also change a value.
+      if (!ImGui::IsKeyDown(ImGuiKey_GamepadFaceDown) && !ImGui::IsKeyDown(ImGuiKey_Enter) &&
+          !ImGui::IsKeyDown(ImGuiKey_Space))
+        g_confirmArmed = true;
+      if (g_confirmArmed && pressed({ImGuiKey_GamepadFaceDown, ImGuiKey_Enter, ImGuiKey_Space}, false))
+        change_row(o, +1);
+    }
   }
 
-  // Input: pad, keyboard.
-  if (pressed({ImGuiKey_GamepadL1, ImGuiKey_Q, ImGuiKey_PageUp}, false)) {
-    g_cat = (g_cat + static_cast<int>(cats.size()) - 1) % static_cast<int>(cats.size());
-    g_row = 0;
-  } else if (pressed({ImGuiKey_GamepadR1, ImGuiKey_E, ImGuiKey_PageDown, ImGuiKey_Tab}, false)) {
-    g_cat = (g_cat + 1) % static_cast<int>(cats.size());
-    g_row = 0;
-  } else {
-    const int n = static_cast<int>(cat.opts.size());
-    if (pressed({ImGuiKey_GamepadDpadUp, ImGuiKey_GamepadLStickUp, ImGuiKey_UpArrow, ImGuiKey_W}))
-      g_row = (g_row + n - 1) % n;
-    if (pressed({ImGuiKey_GamepadDpadDown, ImGuiKey_GamepadLStickDown, ImGuiKey_DownArrow, ImGuiKey_S}))
-      g_row = (g_row + 1) % n;
-    Opt& o = cat.opts[g_row];
-    if (pressed({ImGuiKey_GamepadDpadLeft, ImGuiKey_GamepadLStickLeft, ImGuiKey_LeftArrow, ImGuiKey_A}))
-      changed |= change(o, -1);
-    if (pressed({ImGuiKey_GamepadDpadRight, ImGuiKey_GamepadLStickRight, ImGuiKey_RightArrow, ImGuiKey_D}))
-      changed |= change(o, +1);
-    // Opened with A on the game's PC hexagon: that press must not also change a value.
-    if (!ImGui::IsKeyDown(ImGuiKey_GamepadFaceDown) && !ImGui::IsKeyDown(ImGuiKey_Enter) &&
-        !ImGui::IsKeyDown(ImGuiKey_Space))
-      g_confirmArmed = true;
-    if (g_confirmArmed && pressed({ImGuiKey_GamepadFaceDown, ImGuiKey_Enter, ImGuiKey_Space}, false))
-      changed |= change(o, +1);
-  }
-  if (g_cat >= static_cast<int>(cats.size()))
-    g_cat = 0;
-  Category& c = cats[g_cat];
-  g_row = std::clamp(g_row, 0, static_cast<int>(c.opts.size()) - 1);
+  capture_frame(now);
 
-  // Layout: a 16:9 panel in design units (1422 x 800).
-  float H = std::min(ds.y * 0.92f, ds.x * 0.96f * 9.f / 16.f);
-  const float W = H * 16.f / 9.f;
-  const ImVec2 o((ds.x - W) * 0.5f, (ds.y - H) * 0.5f);
-  const float s = H / 800.f;
-  auto P = [&](float x, float y) { return ImVec2(o.x + x * s, o.y + y * s); };
-  const float t = static_cast<float>(ImGui::GetTime());
-  const float pulse = 0.5f + 0.5f * std::sin(t * 4.f);
+  // ---- Animation ----
+  const float tOpen = static_cast<float>(now - g_openTime);
+  float gA = 1.f;  // closing fade
+  if (g_closing) {
+    gA = 1.f - static_cast<float>(now - g_closeTime) / 0.15f;
+    if (gA <= 0.f) {
+      finish_close(mp);
+      toast(1.f);
+      return;
+    }
+  }
+  const float bgA = clamp01(tOpen / 0.2f) * gA;
+  const float bandE = ease_out(tOpen / 0.28f);
+  const float titleE = ease_out((tOpen - 0.1f) / 0.3f);
+  const float cA = clamp01((tOpen - 0.15f) / 0.2f) * gA;
+  const float catE = ease_out(static_cast<float>(now - g_catTime) / 0.22f);
+  g_catPos = g_catFrom + (static_cast<float>(g_catTarget) - g_catFrom) * catE;
+  g_infoA = std::clamp(g_infoA + (g_info ? dt : -dt) / 0.12f, 0.f, 1.f);
+  const float pulse = 0.5f + 0.5f * std::sin(static_cast<float>(now) * 4.f);
+
+  const Layout L = make_layout(m, ds);
+  auto P = [&](float x, float y) { return ImVec2(L.o.x + x * L.s, L.o.y + y * L.s); };
+  const float s = L.s;
   const ImVec2 mouse = io.MousePos;
-  const bool click = ImGui::IsMouseClicked(ImGuiMouseButton_Left);
+  const bool click = ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !g_closing;
+  const bool moved = io.MouseDelta.x != 0.f || io.MouseDelta.y != 0.f;
   auto hover = [&](ImVec2 a, ImVec2 b) { return mouse.x >= a.x && mouse.x < b.x && mouse.y >= a.y && mouse.y < b.y; };
 
-  // Backdrop and panel.
-  dl->AddRectFilled(ImVec2(0, 0), ds, IM_COL32(0, 0, 20, 170));
-  const ImVec2 pa = P(0, 0), pb = P(1422, 800);
-  dl->AddRectFilledMultiColor(pa, pb, IM_COL32(12, 40, 150, 245), IM_COL32(12, 40, 150, 245),
-                              IM_COL32(6, 18, 80, 245), IM_COL32(6, 18, 80, 245));
-  dl->PushClipRect(pa, pb, true);
-  for (float x = -800.f; x < 1422.f; x += 46.f)  // diagonal stripes
-    dl->AddLine(P(x, 800), P(x + 800, 0), IM_COL32(255, 255, 255, 10), 14.f * s);
-  dl->PopClipRect();
-  dl->AddRect(pa, pb, IM_COL32(90, 190, 255, 255), 18.f * s, 0, 4.f * s);
-
-  // Header band with the title.
-  dl->AddQuadFilled(P(0, 24), P(720, 24), P(670, 104), P(0, 104), IM_COL32(255, 150, 0, 255));
-  dl->AddQuadFilled(P(0, 24), P(720, 24), P(704, 50), P(0, 50), IM_COL32(255, 205, 40, 255));
-  text_outlined(dl, font, 58.f * s, P(40, 32), IM_COL32(255, 255, 255, 255), IM_COL32(20, 40, 160, 255), 3.f * s,
-                T("OPCIONES PC"));
-
-  // Category tabs.
-  {
-    const float x0 = 130.f, x1 = 1292.f, gap = 14.f;
-    const int n = static_cast<int>(cats.size());
-    const float tw = (x1 - x0 - gap * (n - 1)) / n;
-    for (int i = 0; i < n; ++i) {
-      const ImVec2 a = P(x0 + i * (tw + gap), 124), b = P(x0 + i * (tw + gap) + tw, 172);
-      if (click && hover(a, b)) {
-        g_cat = i;
-        g_row = 0;
-      }
-      const bool sel = i == g_cat;
-      capsule(dl, a, b, sel ? IM_COL32(255, 205, 40, 255) : IM_COL32(15, 45, 140, 255),
-              sel ? IM_COL32(255, 255, 255, 255) : IM_COL32(80, 170, 255, 255), 2.5f * s);
-      const ImVec2 ts = text_size(font, 28.f * s, cats[i].name);
-      dl->AddText(font, 28.f * s, ImVec2((a.x + b.x - ts.x) * 0.5f, (a.y + b.y - ts.y) * 0.5f),
-                  sel ? IM_COL32(15, 30, 110, 255) : IM_COL32(255, 255, 255, 255), cats[i].name);
-    }
-    auto hint = [&](float xa, float xb, const char* label) {
-      const ImVec2 a = P(xa, 130), b = P(xb, 166);
-      capsule(dl, a, b, IM_COL32(30, 32, 38, 255), IM_COL32(140, 145, 155, 255), 1.5f * s);
-      const ImVec2 ts = text_size(font, 20.f * s, label);
-      dl->AddText(font, 20.f * s, ImVec2((a.x + b.x - ts.x) * 0.5f, (a.y + b.y - ts.y) * 0.5f),
-                  IM_COL32(230, 230, 230, 255), label);
-    };
-    hint(40, 118, "L1 / Q");
-    hint(1304, 1382, "R1 / E");
-  }
-
-  // Option rows (scrolling when there are more than fit).
-  Category& cur = cats[std::clamp(g_cat, 0, static_cast<int>(cats.size()) - 1)];
-  g_row = std::clamp(g_row, 0, static_cast<int>(cur.opts.size()) - 1);
-  constexpr int kVisibleRows = 7;
+  Category& cur = cats[g_cat];
   const int nrows = static_cast<int>(cur.opts.size());
-  const int first = std::clamp(g_row - (kVisibleRows - 2), 0, std::max(0, nrows - kVisibleRows));
-  if (first > 0)
-    dl->AddTriangleFilled(P(410, 186), P(430, 186), P(420, 176), IM_COL32(255, 230, 80, 255));
-  if (first + kVisibleRows < nrows)
-    dl->AddTriangleFilled(P(410, 762), P(430, 762), P(420, 772), IM_COL32(255, 230, 80, 255));
-  for (int i = first; i < std::min(nrows, first + kVisibleRows); ++i) {
-    Opt& opt = cur.opts[i];
-    const float y = 200.f + (i - first) * 80.f;
-    const ImVec2 a = P(40, y), b = P(800, y + 66);
-    const bool sel = i == g_row;
-    if (hover(a, b) && (io.MouseDelta.x != 0.f || io.MouseDelta.y != 0.f || click))
-      g_row = i;
-    if (click && hover(a, b)) {
-      const float mid = o.x + 640.f * s;
-      if (opt.kind == Kind::Toggle)
-        changed |= change(opt, 1);
-      else
-        changed |= change(opt, mouse.x < mid ? -1 : 1);
-    }
-    if (sel)
-      capsule(dl, a, b, IM_COL32(40, 140, 255, 255), IM_COL32(255, 220, 60, static_cast<int>(160 + 95 * pulse)),
-              3.5f * s);
-    else
-      capsule(dl, a, b, IM_COL32(8, 25, 90, 225), IM_COL32(60, 120, 220, 255), 2.f * s);
-    float fs = 30.f * s;
-    const float label_w = 440.f * s;  // up to the value arrows
-    ImVec2 ls = text_size(font, fs, opt.label);
-    if (ls.x > label_w) {  // long mod folder names: smaller, then clipped
-      fs = std::max(20.f * s, fs * label_w / ls.x);
-      ls = text_size(font, fs, opt.label);
-    }
-    dl->PushClipRect(a, ImVec2(a.x + 30.f * s + label_w, b.y), true);
-    dl->AddText(font, fs, ImVec2(a.x + 30.f * s, (a.y + b.y - ls.y) * 0.5f), IM_COL32(255, 255, 255, 255), opt.label);
-    dl->PopClipRect();
-    // Value: arrows + text, or a bar for sliders.
-    const float vx0 = o.x + 488.f * s, vx1 = o.x + 778.f * s, cy = (a.y + b.y) * 0.5f;
-    const ImU32 arrow = sel ? IM_COL32(255, 230, 80, 255) : IM_COL32(120, 160, 230, 255);
-    const float ar = 9.f * s;
-    dl->AddTriangleFilled(ImVec2(vx0, cy), ImVec2(vx0 + ar * 1.6f, cy - ar), ImVec2(vx0 + ar * 1.6f, cy + ar), arrow);
-    dl->AddTriangleFilled(ImVec2(vx1, cy), ImVec2(vx1 - ar * 1.6f, cy - ar), ImVec2(vx1 - ar * 1.6f, cy + ar), arrow);
-    const std::string vt = value_text(opt);
-    if (opt.kind == Kind::Slider) {
-      const float bx0 = vx0 + 26.f * s, bx1 = vx1 - 110.f * s;
-      const float f = static_cast<float>(opt.get() - opt.lo) / static_cast<float>(opt.hi - opt.lo);
-      dl->AddRectFilled(ImVec2(bx0, cy - 7 * s), ImVec2(bx1, cy + 7 * s), IM_COL32(5, 15, 60, 255), 7 * s);
-      dl->AddRectFilled(ImVec2(bx0, cy - 7 * s), ImVec2(bx0 + (bx1 - bx0) * f, cy + 7 * s),
-                        IM_COL32(255, 205, 40, 255), 7 * s);
-      const ImVec2 vs = text_size(font, 26.f * s, vt.c_str());
-      dl->AddText(font, 26.f * s, ImVec2(vx1 - 26.f * s - vs.x, cy - vs.y * 0.5f), IM_COL32(255, 255, 255, 255),
-                  vt.c_str());
-    } else {
-      const ImVec2 vs = text_size(font, 27.f * s, vt.c_str());
-      dl->AddText(font, 27.f * s, ImVec2((vx0 + vx1 - vs.x) * 0.5f, cy - vs.y * 0.5f),
-                  sel ? IM_COL32(255, 240, 150, 255) : IM_COL32(220, 230, 255, 255), vt.c_str());
-    }
-  }
-
-  // Name and description of the selected option.
+  g_row = std::clamp(g_row, 0, nrows - 1);
   {
-    Opt& opt = cur.opts[g_row];
-    const ImVec2 fa = P(830, 200), fb = P(1382, 790);
-    dl->AddRectFilled(fa, fb, IM_COL32(0, 0, 0, 150), 10.f * s);
-    dl->AddRect(fa, fb, IM_COL32(255, 205, 40, 255), 10.f * s, 0, 4.f * s);
-    const float wrap = 512.f * s;
-    dl->PushClipRect(fa, fb, true);
-    float y = o.y + 222.f * s;
-    dl->AddText(font, 32.f * s, ImVec2(o.x + 850.f * s, y), IM_COL32(255, 205, 40, 255), opt.label, nullptr, wrap);
-    y += text_size(font, 32.f * s, opt.label, wrap).y + 16.f * s;
-    dl->AddText(font, 26.f * s, ImVec2(o.x + 850.f * s, y), IM_COL32(230, 236, 255, 255), opt.desc, nullptr, wrap);
-    y += text_size(font, 26.f * s, opt.desc, wrap).y + 22.f * s;
-    if (opt.box != nullptr)
-      dl->AddText(font, 24.f * s, ImVec2(o.x + 850.f * s, y), IM_COL32(200, 210, 240, 255), opt.box, nullptr, wrap);
+    // Keep the selected row off the window's edge rows when the list scrolls.
+    const float maxFirst = static_cast<float>(std::max(0, nrows - L.rows));
+    float target = g_scrollTarget;
+    if (static_cast<float>(g_row) < target + 1.f)
+      target = static_cast<float>(g_row) - 1.f;
+    if (static_cast<float>(g_row) > target + static_cast<float>(L.rows) - 2.f)
+      target = static_cast<float>(g_row) - static_cast<float>(L.rows) + 2.f;
+    g_scrollTarget = std::clamp(target, 0.f, maxFirst);
+    const float a = 1.f - std::exp(-dt / 0.06f);
+    g_scroll += (g_scrollTarget - g_scroll) * a;
+    g_selY += (static_cast<float>(g_row) - g_selY) * a;
+    if (g_snap) {
+      g_scroll = g_scrollTarget;
+      g_selY = static_cast<float>(g_row);
+      g_snap = false;
+    }
+  }
+
+  // ---- 1. Backdrop: the blurred game frame (or the stock picture) ----
+  if (g_cap == Cap::Done && g_capTex != 0) {
+    const float capA = clamp01(static_cast<float>(now - g_capT) / 0.15f);
+    dl->AddImage(g_capTex, L.pic0, L.pic1, ImVec2(0, 0), ImVec2(1, 1), rgba(255, 255, 255, bgA * capA));
+  } else if (g_cap == Cap::Failed || tOpen > 1.f) {
+    cover(dl, image("options_background"), L.pic0, L.pic1, rgba(255, 255, 255, bgA));
+  }
+  // ---- 2. Veil with the logo and scan lines ----
+  {
+    const Tex& veil = image(L.narrow ? "background_standard_4_3" : "background_standard");
+    const ImVec2 a = L.narrow ? P(0, 0) : ImVec2(0, 0), b = L.narrow ? P(L.bw, 1080) : ds;
+    if (veil.state == 2)
+      cover(dl, veil, a, b, rgba(255, 255, 255, bgA));
+    else
+      dl->AddRectFilled(a, b, rgba(2, 2, 6, 0.82f * bgA));
+    if (L.narrow) {  // outside the 4:3 area
+      dl->AddRectFilled(ImVec2(0, 0), ImVec2(a.x, ds.y), rgba(0, 0, 0, bgA));
+      dl->AddRectFilled(ImVec2(b.x, 0), ImVec2(ds.x, ds.y), rgba(0, 0, 0, bgA));
+    }
+  }
+  // ---- 3. Yellow band, sliding in from the left ----
+  {
+    const float left = L.narrow ? L.o.x : 0.f;  // 16:9: from the window's left edge
+    const float dx = -P(L.bandW, 0).x * (1.f - bandE);  // starts with its right end at the window edge
+    const ImVec2 a = P(0, L.bandY) + ImVec2(dx, 0), b = P(L.bandW, L.bandY + L.bandH) + ImVec2(dx, 0);
+    const Tex& band = image("title_card");
+    const ImU32 col = rgba(255, 255, 255, gA);
+    if (band.state == 2) {
+      if (a.x > left + dx)  // wider than 16:9: the band's first column carried to the window edge
+        dl->AddImage(band.id, ImVec2(left + dx, a.y), ImVec2(a.x + 1.f, b.y), ImVec2(0, 0),
+                     ImVec2(2.f / band.w, 1), col);
+      dl->AddImage(band.id, a, b, ImVec2(0, 0), ImVec2(1, 1), col);
+    } else {
+      dl->AddQuadFilled(ImVec2(left + dx, a.y), ImVec2(b.x, a.y), ImVec2(b.x - (b.y - a.y) * 0.8f, b.y),
+                        ImVec2(left + dx, b.y), rgba(176, 147, 60, gA));
+    }
+  }
+  // ---- 4. Title, dropping from the top ----
+  {
+    const Tex& t = word("title", T("Opciones PC"));
+    const float drop = -(L.titleY + L.titleH + 40.f) * (1.f - titleE);
+    const float alpha = clamp01(titleE * 1.5f) * gA;
+    if (t.state == 2) {
+      const float h = L.titleH * s, w = h * t.w / t.h;
+      const ImVec2 a = P(L.titleX, L.titleY + drop);
+      const float so = 5.f * s;  // dark brown shadow, down and right
+      dl->AddImage(t.id, ImVec2(a.x + so, a.y + so), ImVec2(a.x + so + w, a.y + so + h), ImVec2(0, 0), ImVec2(1, 1),
+                   rgba(70, 40, 12, 0.85f * alpha));
+      dl->AddImage(t.id, a, ImVec2(a.x + w, a.y + h), ImVec2(0, 0), ImVec2(1, 1), rgba(255, 255, 255, alpha));
+    } else if (t.state == 3) {
+      text_outlined(dl, g_imfont, L.titleH * 0.9f * s, P(L.titleX, L.titleY + drop), rgba(255, 255, 255, alpha),
+                    rgba(20, 40, 160, alpha), 3.f * s, T("Opciones PC"));
+    }
+  }
+
+  // ---- 5. Section carousel ----
+  const int style = prompt_style(m);
+  {
+    struct Slot {
+      float cx, w, h, y0, r, g, b, wordH, tint, a;
+    };
+    auto lerp = [](const Slot& p, const Slot& q, float t) {
+      auto f = [t](float x, float y) { return x + (y - x) * t; };
+      return Slot{f(p.cx, q.cx), f(p.w, q.w), f(p.h, q.h), f(p.y0, q.y0), f(p.r, q.r), f(p.g, q.g),
+                  f(p.b, q.b),   f(p.wordH, q.wordH), f(p.tint, q.tint), f(p.a, q.a)};
+    };
+    auto slot_at = [&](float d) {
+      const float sg = d < 0.f ? -1.f : 1.f;
+      const Slot c{L.tabCX, L.tabW0, L.tabH0, L.tabY0, 186, 56, 56, L.wordH0, 1.f, 1.f};
+      const Slot s1{L.tabCX + sg * L.tabOff, L.tabW1, L.tabH1, L.tabY1, 126, 25, 25, L.wordH1, 0.5f, 1.f};
+      const Slot s2{L.tabCX + sg * L.tabOff * 1.8f, L.tabW1 * 0.85f, L.tabH1 * 0.9f, L.tabY1 + 3.f, 100, 18, 18,
+                    L.wordH1 * 0.9f, 0.4f, 0.f};
+      const float ad = std::fabs(d);
+      return ad <= 1.f ? lerp(c, s1, ad) : lerp(s1, s2, std::min(ad - 1.f, 1.f));
+    };
+    struct Item {
+      int i;
+      float d;
+    };
+    std::vector<Item> items;
+    for (int i = 0; i < ncat; ++i) {
+      float d = std::fmod(static_cast<float>(i) - g_catPos, static_cast<float>(ncat));
+      if (d < -ncat * 0.5f)
+        d += ncat;
+      if (d >= ncat * 0.5f)
+        d -= ncat;
+      if (std::fabs(d) < 2.f)
+        items.push_back({i, d});
+    }
+    std::sort(items.begin(), items.end(), [](const Item& a, const Item& b) { return std::fabs(a.d) > std::fabs(b.d); });
+    for (const Item& it : items) {
+      const Slot sl = slot_at(it.d);
+      const float a = sl.a * cA;
+      if (a <= 0.01f)
+        continue;
+      const ImVec2 ta = P(sl.cx - sl.w * 0.5f, sl.y0), tb = P(sl.cx + sl.w * 0.5f, sl.y0 + sl.h);
+      dl->AddRectFilled(ImVec2(ta.x + 4.f * s, ta.y + 5.f * s), ImVec2(tb.x + 4.f * s, tb.y + 5.f * s),
+                        rgba(0, 0, 0, 0.35f * a));
+      dl->AddRectFilled(ta, tb, rgba(static_cast<int>(sl.r), static_cast<int>(sl.g), static_cast<int>(sl.b), a));
+      if (click && std::fabs(it.d) > 0.5f && hover(ta, tb))
+        switch_cat(it.d < 0.f ? -1 : 1);
+      const Tex& w = word(cats[it.i].id, cats[it.i].name);
+      const int tint = static_cast<int>(255.f * sl.tint);
+      if (w.state == 2) {
+        float h = sl.wordH * s, ww = h * w.w / w.h;
+        if (std::fabs(it.d) < 0.5f && ww > (sl.w - 30.f) * s) {  // long names fit the centre tab
+          ww = (sl.w - 30.f) * s;
+          h = ww * w.h / w.w;
+        }
+        const ImVec2 c((ta.x + tb.x) * 0.5f, (ta.y + tb.y) * 0.5f);
+        // Side tabs keep long names (e.g. "Interface / HUD") inside their own red box, as in the
+        // mockup where the side words are cut off.
+        dl->PushClipRect(ta, tb, true);
+        dl->AddImage(w.id, ImVec2(c.x - ww * 0.5f, c.y - h * 0.5f), ImVec2(c.x + ww * 0.5f, c.y + h * 0.5f),
+                     ImVec2(0, 0), ImVec2(1, 1), rgba(tint, tint, tint, a));
+        dl->PopClipRect();
+      } else if (w.state == 3) {
+        const float k = sl.wordH * s / 30.f;
+        const float tw = text_w(cats[it.i].name, k);
+        text(dl, ImVec2((ta.x + tb.x - tw) * 0.5f, (ta.y + tb.y) * 0.5f - mid_off(k)), k, rgba(tint, tint, tint, a),
+             cats[it.i].name);
+      }
+    }
+    // L1 / R1 (Q / E ...) at the sides.
+    for (int side = 0; side < 2; ++side) {
+      const char* lab = shoulder_label(style, side == 1);
+      const float k = L.shK * s;
+      const float tw = text_w(lab, k);
+      const ImVec2 c = P(side ? L.shR : L.shL, L.shY);
+      const ImVec2 a(c.x - tw * 0.5f, c.y - mid_off(k));
+      text(dl, a, k, rgba(255, 255, 255, cA), lab);
+      if (click && hover(ImVec2(c.x - tw * 0.5f - 20 * s, c.y - 45 * s), ImVec2(c.x + tw * 0.5f + 20 * s, c.y + 45 * s)))
+        switch_cat(side ? 1 : -1);
+    }
+  }
+
+  // ---- 6. Option rows ----
+  const float rowE = ease_out(static_cast<float>(now - g_catTime) / 0.22f);
+  const float rowsA = cA * rowE;
+  const float slide = static_cast<float>(g_catDir) * 90.f * (1.f - rowE);
+  const float listY1 = L.listY0 + L.pitch * L.rows;
+  {
+    const ImVec2 ca = ImVec2(0.f, P(0, L.listY0).y), cb = ImVec2(P(L.sbX0 - 6.f, 0).x, P(0, listY1).y);
+    dl->PushClipRect(ca, cb, true);
+    // Selection: a light blue translucent bar that breathes, as in the game's pause menu.
+    {
+      const float y = L.listY0 + L.pitch * (g_selY - g_scroll);
+      const ImVec2 a = P(L.nameX - 34.f + slide, y + L.pitch * 0.07f), b = P(L.sbX0 - 22.f + slide, y + L.pitch * 0.93f);
+      dl->AddRectFilled(a, b, rgba(70, 135, 255, (0.16f + 0.08f * pulse) * rowsA), 12.f * s);
+      dl->AddRect(a, b, rgba(150, 200, 255, (0.45f + 0.25f * pulse) * rowsA), 12.f * s, 0, 2.f * s);
+    }
+    const float kName = 1.9f * s, kValue = 1.9f * s;
+    for (int i = 0; i < nrows; ++i) {
+      Opt& opt = cur.opts[i];
+      const float top = L.listY0 + L.pitch * (static_cast<float>(i) - g_scroll);
+      const float cy = top + L.pitch * 0.5f;
+      if (cy < L.listY0 - L.pitch || cy > listY1 + L.pitch)
+        continue;
+      // Rows fade at the list's edges as they scroll out.
+      float edge = 1.f;
+      if (cy < L.listY0 + L.pitch * 0.5f)
+        edge = clamp01(1.f - (L.listY0 + L.pitch * 0.5f - cy) / (L.pitch * 0.7f));
+      else if (cy > listY1 - L.pitch * 0.5f)
+        edge = clamp01(1.f - (cy - (listY1 - L.pitch * 0.5f)) / (L.pitch * 0.7f));
+      const float a = rowsA * edge;
+      if (a <= 0.01f)
+        continue;
+      const bool sel = i == g_row;
+      const ImVec2 ra = P(L.nameX - 34.f, top), rb = P(L.sbX0 - 22.f, top + L.pitch);
+      if (!g_closing && hover(ra, rb) && mouse.y >= ca.y && mouse.y < cb.y) {
+        if (moved || click)
+          g_row = i;
+        if (click) {
+          if (opt.kind == Kind::Toggle)
+            change_row(opt, 1);
+          else
+            change_row(opt, mouse.x < P(L.valueCX, 0).x ? -1 : 1);
+        }
+      }
+      // Name: up to two lines; longer (mod folder names) gets smaller.
+      {
+        float k = kName;
+        std::vector<std::string> lines = wrap(opt.label, k, L.nameW * s);
+        while (lines.size() > 2 && k > kName * 0.66f) {
+          k *= 0.92f;
+          lines = wrap(opt.label, k, L.nameW * s);
+        }
+        const float lh = line_h(k);
+        const int nl = std::min<int>(2, static_cast<int>(lines.size()));
+        float y = P(0, cy).y - lh * (nl - 1) * 0.5f - mid_off(k);
+        for (int l = 0; l < nl; ++l, y += lh)
+          text(dl, ImVec2(P(L.nameX + slide, 0).x, y), k, rgba(255, 255, 255, a), lines[l].c_str());
+      }
+      // Value.
+      const float kick = sel && now - g_kickTime < 0.15 ? 1.f - static_cast<float>(now - g_kickTime) / 0.15f : 0.f;
+      if (opt.kind == Kind::Slider) {
+        const float f = static_cast<float>(opt.get() - opt.lo) / static_cast<float>(std::max(1, opt.hi - opt.lo));
+        const float x0 = L.sliderX0 + slide, x1 = L.sliderX1 + slide, xv = x0 + (x1 - x0) * f;
+        const ImU32 white = rgba(255, 255, 255, a), shadow = rgba(0, 0, 10, 0.6f * a);
+        const float so = 3.f * s;
+        // Shadow, thin rest of the line, thick filled part, handle.
+        dl->AddRectFilled(P(x0, cy - 7.f) + ImVec2(so, so), P(xv, cy + 7.f) + ImVec2(so, so), shadow, 3.f * s);
+        dl->AddLine(P(xv, cy) + ImVec2(so, so), P(x1, cy) + ImVec2(so, so), shadow, 3.f * s);
+        dl->AddLine(P(xv, cy), P(x1, cy), rgba(255, 255, 255, 0.85f * a), 3.f * s);
+        dl->AddRectFilled(P(x0, cy - 7.f), P(xv, cy + 7.f), white, 3.f * s);
+        dl->AddRectFilled(P(x1 - 2.f, cy - 9.f), P(x1 + 1.f, cy + 9.f), rgba(255, 255, 255, 0.85f * a));
+        const ImVec2 ha = P(xv - 7.f, cy - 22.f), hb = P(xv + 7.f, cy + 22.f);
+        dl->AddRectFilled(ha + ImVec2(so, so), hb + ImVec2(so, so), shadow, 4.f * s);
+        dl->AddRectFilled(ha, hb, sel ? rgba(255, 236, 140, a) : white, 4.f * s);
+      } else {
+        const float ar = 17.f;  // arrow half height (base)
+        const ImU32 ac = sel ? rgba(255, 255, 255, a) : rgba(255, 255, 255, 0.75f * a);
+        for (int side = 0; side < 2; ++side) {
+          const float dir = side ? 1.f : -1.f;
+          const float push = (g_kickDir == (side ? 1 : -1)) ? kick * 7.f : 0.f;
+          const float x = (side ? L.arrowR : L.arrowL) + slide + dir * push;
+          const ImVec2 tip = P(x + dir * 13.f, cy), u = P(x - dir * 13.f, cy - ar), d = P(x - dir * 13.f, cy + ar);
+          const ImVec2 so(3.f * s, 3.f * s);
+          if (sel) {
+            dl->AddTriangleFilled(tip + so, u + so, d + so, rgba(0, 0, 10, 0.55f * a));
+            dl->AddTriangleFilled(tip, u, d, ac);
+          } else {
+            dl->AddTriangle(tip + so, u + so, d + so, rgba(0, 0, 10, 0.55f * a), 3.f * s);
+            dl->AddTriangle(tip, u, d, ac, 3.f * s);
+          }
+        }
+        const std::string vt = value_text(opt);
+        float k = kValue;
+        const float room = (L.arrowR - L.arrowL - 70.f) * s;
+        const float tw0 = text_w(vt.c_str(), k);
+        if (tw0 > room)
+          k *= room / tw0;
+        const float tw = text_w(vt.c_str(), k);
+        text(dl, ImVec2(P(L.valueCX + slide, 0).x - tw * 0.5f, P(0, cy).y - mid_off(k)), k,
+             sel ? rgba(255, 244, 170, a) : rgba(255, 255, 255, a), vt.c_str());
+      }
+    }
     dl->PopClipRect();
   }
 
-  // Mods changed that only apply on restart: warning in the header band.
-  if (m.mods_restart != nullptr && m.mods_restart()) {
-    const char* warn = T("Reinicia el juego para aplicar los cambios de mods");
-    const float fs = 24.f * s;
-    const ImVec2 ts = text_size(font, fs, warn);
-    const ImVec2 a(o.x + 1382.f * s - ts.x - 40.f * s, o.y + 42.f * s), b(o.x + 1382.f * s, o.y + 92.f * s);
-    capsule(dl, a, b, IM_COL32(170, 20, 20, 240), IM_COL32(255, 220, 60, static_cast<int>(160 + 95 * pulse)),
-            3.f * s);
-    dl->AddText(font, fs, ImVec2(a.x + 20.f * s, (a.y + b.y - ts.y) * 0.5f), IM_COL32(255, 255, 255, 255), warn);
+  // ---- 7. Scroll bar (soft blue) ----
+  {
+    const ImVec2 ta = P(L.sbX0, L.sbY0), tb = P(L.sbX1, L.sbY1);
+    const float r = (tb.x - ta.x) * 0.5f;
+    dl->AddRectFilled(ta, tb, rgba(12, 25, 116, 0.78f * cA), r);
+    const float vis = static_cast<float>(L.rows) / static_cast<float>(std::max(L.rows, nrows));
+    const float maxFirst = static_cast<float>(std::max(0, nrows - L.rows));
+    const float pos = maxFirst > 0.f ? g_scroll / maxFirst : 0.f;
+    const float inset = 4.f * s, th = std::max((tb.y - ta.y - inset * 2.f) * vis, 60.f * s);
+    const float y0 = ta.y + inset + (tb.y - ta.y - inset * 2.f - th) * pos;
+    const ImVec2 ha(ta.x + inset, y0), hb(tb.x - inset, y0 + th);
+    dl->AddRectFilled(ha, hb, rgba(55, 73, 204, cA), r - inset);
+    dl->AddRectFilled(ImVec2(ha.x + 3.f * s, ha.y + 6.f * s), ImVec2((ha.x + hb.x) * 0.5f, hb.y - 6.f * s),
+                      rgba(255, 255, 255, 0.10f * cA), r - inset);
   }
 
+  // ---- 8. Button prompts: Help (debugHeroes only) and Back ----
+  {
+    const ImU32 white = rgba(255, 255, 255, cA), shadow = rgba(0, 0, 10, 0.6f * cA);
+    const float r = 33.f * s, th = 3.5f * s, so = 3.f * s;
+    const float kLab = 2.1f * s;
+    auto icon = [&](ImVec2 c, bool help) {
+      face_icon(dl, c + ImVec2(so, so), r, style, help, shadow, th);
+      face_icon(dl, c, r, style, help, white, th);
+    };
+    if (!L.narrow) {
+      // Help: label, then the north button.
+      if (debug) {
+        const float iw = face_icon(dl, ImVec2(), r, style, true, white, th, true);
+        const ImVec2 c = P(L.promptR, L.helpY) + ImVec2(-iw * 0.5f, 0.f);
+        icon(c, true);
+        const char* lab = T("Ayuda");
+        const float tw = text_w(lab, kLab);
+        text(dl, ImVec2(c.x - iw * 0.5f - 22.f * s - tw, c.y - mid_off(kLab)), kLab, white, lab);
+        if (click && hover(ImVec2(c.x - iw * 0.5f - 30.f * s - tw, c.y - r), ImVec2(c.x + iw * 0.5f, c.y + r)))
+          g_info = !g_info;
+      }
+      // Back: the hook arrow, then the west button.
+      const float iw = face_icon(dl, ImVec2(), r, style, false, white, th, true);
+      const ImVec2 c = P(L.promptR, L.backY) + ImVec2(-iw * 0.5f, 0.f);
+      icon(c, false);
+      const float aw = 84.f * s, ah = 46.f * s;
+      const ImVec2 aa(c.x - iw * 0.5f - 22.f * s - aw, c.y - ah * 0.5f);
+      back_arrow(dl, aa + ImVec2(so, so), aw, ah, shadow, 4.f * s);
+      back_arrow(dl, aa, aw, ah, white, 4.f * s);
+      if (click && hover(ImVec2(aa.x - 8.f * s, c.y - r), ImVec2(c.x + iw * 0.5f, c.y + r)))
+        start_close();
+    } else {
+      // 4:3: prompts in outlined boxes at the bottom right (second mockup).
+      auto box = [&](float xr, bool help) {
+        const float iw = face_icon(dl, ImVec2(), r, style, help, white, th, true);
+        const char* lab = T("Ayuda");
+        const float cw = help ? text_w(lab, kLab) : 84.f * s;
+        const float w = cw + iw + 70.f * s, h = 96.f * s;
+        const ImVec2 b = P(xr, L.backY) + ImVec2(0.f, h * 0.5f), a(b.x - w, b.y - h);
+        dl->AddRect(a + ImVec2(so, so), b + ImVec2(so, so), shadow, 22.f * s, 0, th);
+        dl->AddRect(a, b, white, 22.f * s, 0, th);
+        const ImVec2 c(b.x - 22.f * s - iw * 0.5f, (a.y + b.y) * 0.5f);
+        icon(c, help);
+        if (help) {
+          text(dl, ImVec2(a.x + 24.f * s, c.y - mid_off(kLab)), kLab, white, lab);
+        } else {
+          const ImVec2 aa(a.x + 24.f * s, c.y - 23.f * s);
+          back_arrow(dl, aa + ImVec2(so, so), 84.f * s, 46.f * s, shadow, 4.f * s);
+          back_arrow(dl, aa, 84.f * s, 46.f * s, white, 4.f * s);
+        }
+        if (click && hover(a, b)) {
+          if (help)
+            g_info = !g_info;
+          else
+            start_close();
+        }
+        return w;
+      };
+      const float bw = box(L.promptR, false);
+      if (debug)
+        box(L.promptR - bw / s - 24.f, true);
+    }
+  }
+
+  // ---- Notes: the selected option's note (both games), the mods restart warning ----
+  {
+    const Opt& opt = cur.opts[g_row];
+    if (opt.box != nullptr) {
+      const float k = 1.3f * s;
+      const std::vector<std::string> lines = wrap(opt.box, k, (debug && L.narrow ? L.noteW - 250.f : L.noteW) * s);
+      float y = P(0, 952.f).y;
+      for (const std::string& l : lines) {
+        text(dl, ImVec2(P(L.nameX, 0).x, y), k, rgba(225, 232, 255, 0.92f * cA), l.c_str());
+        y += line_h(k);
+      }
+    }
+    if (m.mods_restart != nullptr && m.mods_restart()) {
+      const char* warn = T("Reinicia el juego para aplicar los cambios de mods");
+      const float k = 1.3f * s;
+      const float tw = text_w(warn, k), h = 46.f * s;
+      const ImVec2 b = P(L.bw - 40.f, 30.f) + ImVec2(0.f, h), a(b.x - tw - 44.f * s, b.y - h);
+      capsule(dl, a, b, rgba(170, 20, 20, 0.94f * cA), rgba(255, 220, 60, (0.63f + 0.37f * pulse) * cA), 3.f * s);
+      text(dl, ImVec2(a.x + 22.f * s, (a.y + b.y) * 0.5f - mid_off(k)), k, rgba(255, 255, 255, cA), warn);
+    }
+  }
+
+  // ---- Info panel (debugHeroes): the option's description and a slot for a future clip ----
+  if (debug && g_infoA > 0.f) {
+    const Opt& opt = cur.opts[g_row];
+    const float ia = ease_out(g_infoA) * cA;
+    const float x0 = L.narrow ? 150.f : 600.f, x1 = L.narrow ? 1390.f : 1500.f, y0 = 372.f, y1 = 922.f;
+    const float lift = 18.f * (1.f - ease_out(g_infoA));
+    const ImVec2 a = P(x0, y0 + lift), b = P(x1, y1 + lift);
+    dl->AddRectFilled(a + ImVec2(6.f * s, 8.f * s), b + ImVec2(6.f * s, 8.f * s), rgba(0, 0, 0, 0.4f * ia), 18.f * s);
+    dl->AddRectFilled(a, b, rgba(6, 12, 52, 0.94f * ia), 18.f * s);
+    dl->AddRect(a, b, rgba(55, 73, 204, ia), 18.f * s, 0, 3.f * s);
+    const float clipW = 310.f, clipH = clipW * 9.f / 16.f;
+    const float tx = x0 + 32.f, tw = (x1 - x0) - 64.f - clipW - 30.f;
+    float y = y0 + lift + 30.f;
+    const float kT = 2.1f * s, kD = 1.45f * s;
+    for (const std::string& l : wrap(opt.label, kT, tw * s)) {
+      text(dl, P(tx, y), kT, rgba(255, 236, 140, ia), l.c_str());
+      y += line_h(kT) / s;
+    }
+    y += 10.f;
+    const std::string val = value_text(opt);
+    text(dl, P(tx, y), kD, rgba(160, 200, 255, ia), val.c_str());
+    y += line_h(kD) / s + 12.f;
+    for (const std::string& l : wrap(opt.desc != nullptr ? opt.desc : "", kD, tw * s)) {
+      if (y > y1 - 40.f)
+        break;
+      text(dl, P(tx, y), kD, rgba(235, 240, 255, ia), l.c_str());
+      y += line_h(kD) / s;
+    }
+    // Slot for the future preview clip.
+    const ImVec2 ca = P(x1 - 32.f - clipW, y0 + lift + 34.f), cb = P(x1 - 32.f, y0 + lift + 34.f + clipH);
+    dl->AddRectFilled(ca, cb, rgba(0, 0, 0, 0.45f * ia), 10.f * s);
+    dl->AddRect(ca, cb, rgba(120, 150, 255, 0.7f * ia), 10.f * s, 0, 2.f * s);
+    const char* ph = T("Vista previa (gif / vídeo)");
+    const float kp = 1.2f * s;
+    const float pw = text_w(ph, kp);
+    text(dl, ImVec2((ca.x + cb.x - pw) * 0.5f, (ca.y + cb.y) * 0.5f - mid_off(kp)), kp, rgba(170, 185, 230, ia), ph);
+  }
+
+  toast(1.f);
   if (changed && m.apply != nullptr)
     m.apply();
 }
@@ -687,4 +1705,10 @@ void aurora_pcmenu_set_status(const char* text) {
   std::lock_guard lk{aurora::pcmenu::g_mutex};
   aurora::pcmenu::g_status = text != nullptr ? text : "";
 }
+// The runtime's art for the menu (runtime/src/menu_assets.cpp).
+void aurora_pcmenu_set_assets(const AuroraMenuAssets* assets) { aurora::pcmenu::g_assets = assets; }
+// debugHeroes.exe: the info triangle (Help) and the option descriptions. SonicHeroes.exe never sets it.
+void aurora_pcmenu_set_debug(bool on) { aurora::pcmenu::g_debug = on; }
+// While the menu is up (not fading out): the game's 2D is not drawn in stages (runtime, gxcore).
+bool aurora_pcmenu_hide_game_ui() { return aurora::pcmenu::g_open && !aurora::pcmenu::g_closing; }
 }

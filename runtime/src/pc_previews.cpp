@@ -17,9 +17,11 @@
 
 extern "C" {
 void aurora_pcmenu_set_options_screen(bool visible);
+bool aurora_pcmenu_hide_game_ui();
 double aurora_burst_elapsed();
 }
 namespace gxruntime::gxcore {
+extern bool g_hide_ui_2d;
 extern std::uint32_t g_hud_frame;
 extern std::uint64_t g_watch_hash[8];
 extern std::uint32_t g_watch_seen[8];
@@ -120,6 +122,7 @@ void PcMenuInit() {
     gxc::g_watch_count = 2;
     OptionsHexInit();
     PauseOptionsInit();
+    MenuAssetsInit();
     ParseSetAt();
 }
 
@@ -130,6 +133,9 @@ void PcMenuFrame() {
             options = true;
     aurora_pcmenu_set_options_screen(false);  // the PC hexagon is the entry there now
     DebugWatchFrame(options && !gxc::g_stage_active);
+    // PC menu up in a stage: the game's 2D (pause box, HUD) is left out of the frames, so the
+    // menu's blurred backdrop is the scene alone. On the Options screen everything is 2D: kept.
+    gxc::g_hide_ui_2d = aurora_pcmenu_hide_game_ui() && gxc::g_stage_active;
 
     if (g_setat_next < g_setat.size() && aurora_burst_elapsed() >= g_setat[g_setat_next].t)
         ApplySetAt(g_setat[g_setat_next++].changes);  // re-enters PcMenuFrame through SettingsUpdateFrame

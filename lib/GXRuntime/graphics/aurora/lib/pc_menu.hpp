@@ -37,6 +37,36 @@ extern "C" struct AuroraRecompMenu {
   int* subtitle_size;         // subtitle size, percent (50..100)
 };
 
+// Art of the PC menu, provided by the game runtime (runtime/src/menu_assets.cpp; layout shared with
+// it). The menu asks once per image and uploads it at once; pixels are RGBA8, straight alpha.
+extern "C" struct AuroraMenuImage {
+  const uint8_t* rgba;
+  uint32_t width, height;
+};
+// One glyph of the game's subtitle font (font/a_euascii_0..2.png): its box on the stacked sheets,
+// in 1x sheet pixels (the three 256x256 sheets one under the other). sheet < 0: no glyph.
+extern "C" struct AuroraMenuGlyph {
+  int16_t sheet;
+  uint16_t x0, x1;  // x1 exclusive; the advance is x1 - x0
+  uint16_t y0;      // top of the glyph's 26-pixel row (its first line holds the sheet's markers)
+};
+extern "C" struct AuroraMenuFont {
+  AuroraMenuImage atlas[2];  // the stacked sheets at 4x and 2x: white, coverage in alpha
+  int scale[2];              // 4, 2
+  AuroraMenuGlyph glyphs[256];  // by cp1252 code
+  float top, bottom;   // rows of a 26-pixel row the game shows (2 .. 23.5)
+  float cap, base;     // cap top and baseline rows (from the 'H')
+};
+extern "C" struct AuroraMenuAssets {
+  // By name: "title_card", "background_standard", "background_standard_4_3", "options_background".
+  bool (*image)(const char* name, AuroraMenuImage* out);
+  // A word in the game's title font (white, blue border): lang 0 en .. 4 it, id ("title",
+  // "sec_display", ...), text UTF-8. Words of one size share one line height (cropped sideways only).
+  bool (*word)(int lang, const char* id, const char* utf8, AuroraMenuImage* out);
+  // The subtitle font; hd: the HD font setting's redraw (Nunito) when available.
+  bool (*font)(bool hd, AuroraMenuFont* out);
+};
+
 struct ImFont;
 
 namespace aurora::imgui {

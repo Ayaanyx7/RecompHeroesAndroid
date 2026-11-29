@@ -7,6 +7,7 @@
 #include <cstring>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -34,6 +35,7 @@ static bool g_useSdlRenderer = false;
 
 static std::vector<SDL_Texture*> g_sdlTextures;
 static std::vector<wgpu::Texture> g_wgpuTextures;
+static std::unordered_map<ImTextureID, wgpu::Texture> g_wgpuTextureById;  // update_texture
 
 struct DrawData::Impl {
   ImDrawData drawData;
@@ -96,6 +98,7 @@ void shutdown() noexcept {
   }
   g_sdlTextures.clear();
   g_wgpuTextures.clear();
+  g_wgpuTextureById.clear();
 }
 
 void process_event(const SDL_Event& event) noexcept {
@@ -267,7 +270,42 @@ ImTextureID add_texture(uint32_t width, uint32_t height, const uint8_t* data) no
     });
   }
   g_wgpuTextures.push_back(texture);
-  return reinterpret_cast<ImTextureID>(textureView.MoveToCHandle());
+  const auto id = reinterpret_cast<ImTextureID>(textureView.MoveToCHandle());
+  g_wgpuTextureById.emplace(id, texture);
+  return id;
+}
+
+// New pixels for a texture made by add_texture, same size (the PC menu's backdrop is read back at
+// every opening: one texture rewritten instead of a new one each time, which were never freed).
+bool update_texture(ImTextureID id, uint32_t width, uint32_t height, const uint8_t* data) noexcept {
+  if (SDL_Renderer* renderer = window::get_sdl_renderer()) {
+    auto* texture = reinterpret_cast<SDL_Texture*>(id);
+    float tw = 0.f, th = 0.f;
+    if (texture == nullptr || !SDL_GetTextureSize(texture, &tw, &th) || static_cast<uint32_t>(tw) != width ||
+        static_cast<uint32_t>(th) != height)
+      return false;
+    return SDL_UpdateTexture(texture, nullptr, data, static_cast<int>(width * 4));
+  }
+  const auto it = g_wgpuTextureById.find(id);
+  if (it == g_wgpuTextureById.end() || it->second.GetWidth() != width || it->second.GetHeight() != height)
+    return false;
+  const wgpu::Extent3D size{
+      .width = width,
+      .height = height,
+      .depthOrArrayLayers = 1,
+  };
+  std::vector<uint8_t> pixels(data, data + static_cast<size_t>(width) * height * 4u);
+  gfx::render_worker::enqueue_work([texture = it->second, pixels = std::move(pixels), size] {
+    const wgpu::TexelCopyTextureInfo dst{
+        .texture = texture,
+    };
+    const wgpu::TexelCopyBufferLayout layout{
+        .bytesPerRow = size.width * 4u,
+        .rowsPerImage = size.height,
+    };
+    webgpu::g_queue.WriteTexture(&dst, pixels.data(), pixels.size(), &layout, &size);
+  });
+  return true;
 }
 } // namespace aurora::imgui
 
@@ -275,5 +313,8 @@ ImTextureID add_texture(uint32_t width, uint32_t height, const uint8_t* data) no
 extern "C" {
 ImTextureID aurora_imgui_add_texture(uint32_t width, uint32_t height, const void* rgba8) {
   return aurora::imgui::add_texture(width, height, static_cast<const uint8_t*>(rgba8));
+}
+bool aurora_imgui_update_texture(ImTextureID id, uint32_t width, uint32_t height, const void* rgba8) {
+  return aurora::imgui::update_texture(id, width, height, static_cast<const uint8_t*>(rgba8));
 }
 }

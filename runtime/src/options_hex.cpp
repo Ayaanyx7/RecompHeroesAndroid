@@ -390,6 +390,10 @@ bool TxdTexture(const std::vector<uint8_t>& t, const char* name, Tex& out) {
     walk(walk, 0, t.size(), 0);
     return found;
 }
+
+// menu_title_font.cpp: a title texture's colours onto one title palette (the letters below come
+// from several words, and the "Datos" word, source of the s, has a darker blue outline).
+bool TitleNormalize(std::vector<uint8_t>& rgba);
 }  // namespace sh::disc
 
 namespace {
@@ -451,7 +455,9 @@ void Over(uint8_t* d, const uint8_t* s) {
     d[3] = uint8_t(oa * 255.f + 0.5f);
 }
 
-bool GameTitle(std::vector<uint8_t>& rgba, uint32_t& w, uint32_t& h) {
+// normalize: every letter on one palette (the s of "Datos" is darker on the disc); false gives the
+// cut of older versions, still recognised in custom\ as an unedited file.
+bool GameTitle(std::vector<uint8_t>& rgba, uint32_t& w, uint32_t& h, bool normalize = true) {
     struct Part {
         int lang;         // index into kLangs
         const char* tex;  // nullptr: word space
@@ -484,7 +490,11 @@ bool GameTitle(std::vector<uint8_t>& rgba, uint32_t& w, uint32_t& h) {
         }
         Tex t;
         Glyph g;
-        if (!TxdTexture(txd[p.lang], p.tex, t) || t.w != p.tw || t.h != p.th || !Cut(t, p.x0, p.x1, g))
+        if (!TxdTexture(txd[p.lang], p.tex, t) || t.w != p.tw || t.h != p.th)
+            return false;
+        if (normalize)
+            TitleNormalize(t.rgba);
+        if (!Cut(t, p.x0, p.x1, g))
             return false;
         xs.push_back(x - g.fill_x);
         x += g.fill_w + 2;
@@ -578,11 +588,14 @@ void OptionsHexInit() {
     // Title: custom\ file, else the pak's (drawn from the HD title), else cut from the disc's Options
     // title letters (its C and g are rough), else a plain font. Older versions saved that disc cut to
     // custom\: left unedited, it gives way to the pak's title (and the file is updated).
-    std::vector<uint8_t> cut;
-    uint32_t cw = 0, ch = 0;
+    std::vector<uint8_t> cut, old_cut;
+    uint32_t cw = 0, ch = 0, ow = 0, oh = 0;
     const bool have_cut = GameTitle(cut, cw, ch);
+    const bool have_old = GameTitle(old_cut, ow, oh, false);  // before the one-palette fix
     const bool loaded = CustomLoad("pc_settings_title.png", rgba, w, h);
-    if (loaded && have_cut && w == cw && h == ch && rgba == cut && PakLoad("pc_settings_title.png", rgba, w, h)) {
+    const bool unedited = loaded && ((have_cut && w == cw && h == ch && rgba == cut) ||
+                                     (have_old && w == ow && h == oh && rgba == old_cut));
+    if (unedited && PakLoad("pc_settings_title.png", rgba, w, h)) {
         CustomReplace("pc_settings_title.png", rgba, w, h);
         Log("custom: pc_settings_title.png (recorte del disco sin editar) -> titulo nuevo");
     } else if (!loaded) {

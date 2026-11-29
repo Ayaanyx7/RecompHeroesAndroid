@@ -40,6 +40,9 @@ extern bool g_hud_widescreen;
 extern bool g_stage_active;
 // Goal / results screen: every HUD draw keeps the plain 4:3 layout (uniform scale, centred).
 extern bool g_hud_force_4x3;
+// PC options menu open in a stage: the game's 2D draws (pause box, HUD) are dropped, so the
+// frame the menu reads back for its blurred backdrop shows only the scene (set by the runtime).
+extern bool g_hide_ui_2d;
 // Smooth (4x edge-directed upscale) the low-resolution textures of 2D/HUD draws.
 extern bool g_ui_smooth;
 extern int g_ui_filter;

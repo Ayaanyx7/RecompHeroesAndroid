@@ -85,6 +85,8 @@ if(SH_PPC_DIR AND EXISTS "${SH_PPC_DIR}/ppc_config.h" AND EXISTS "${CMAKE_CURREN
         runtime/src/pause_options.cpp
         runtime/src/mods.cpp
         runtime/src/custom_assets.cpp
+        runtime/src/menu_assets.cpp
+        runtime/src/menu_title_font.cpp
         runtime/src/profiler.cpp)
     if(WIN32)
         list(APPEND SH_RUNTIME_SOURCES runtime/src/platform_win.cpp runtime/src/installer.cpp runtime/res/app.rc)

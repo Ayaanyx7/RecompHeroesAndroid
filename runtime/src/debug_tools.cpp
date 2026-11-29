@@ -18,6 +18,8 @@
 #include "runtime.h"
 #include "debug_picker.inc"
 
+extern "C" void aurora_pcmenu_set_debug(bool on);
+
 namespace sh {
 namespace {
 constexpr uint32_t kManager = 0x8029C310u;
@@ -47,6 +49,9 @@ bool DebugToolsStart() {
         if (!DebugPicker(&team, &stage))
             return false;
     }
+    // The PC menu's info triangle (Help: the option's description, a slot for a future clip) is a
+    // debugHeroes-only tool for now; pc_menu.cpp is shared with SonicHeroes.exe, hence a run flag.
+    aurora_pcmenu_set_debug(true);
     g_team = team;
     g_stage = EnvInt("SH_DBG_STAGE", stage);
     Log("dbg: team %d stage %d", g_team, g_stage);

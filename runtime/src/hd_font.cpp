@@ -419,6 +419,7 @@ constexpr int kSheet = 256, kRow = 26;
 struct Sheet {
     std::vector<uint8_t> ink;  // alpha > 0, 256x256
     std::vector<uint8_t> red;  // marker dots
+    std::vector<uint8_t> grey; // letter coverage (the antialiased grey), 0 on markers (PC menu)
     int first = 0;             // cp1252 code of its first glyph
     std::vector<uint8_t> hd;   // 4x alpha, built once
 };
@@ -436,6 +437,7 @@ void LoadSheets() {
         Sheet sh;
         sh.ink.assign(kSheet * kSheet, 0);
         sh.red.assign(kSheet * kSheet, 0);
+        sh.grey.assign(kSheet * kSheet, 0);
         BitmapData d;
         Rect r(0, 0, kSheet, kSheet);
         if (bmp.LockBits(&r, ImageLockModeRead, PixelFormat32bppARGB, &d) != Ok)
@@ -446,6 +448,7 @@ void LoadSheets() {
                 const bool red = q[2] > 200 && q[1] < 80 && q[0] < 80 && q[3] > 0;
                 sh.red[y * kSheet + x] = red;
                 sh.ink[y * kSheet + x] = !red && q[3] > 0 && q[0] + q[1] + q[2] > 384;
+                sh.grey[y * kSheet + x] = red ? 0 : uint8_t((q[0] + q[1] + q[2]) / 3 * q[3] / 255);
             }
         bmp.UnlockBits(&d);
         sh.first = code;
@@ -707,6 +710,81 @@ void HdFontInit() {
     HdFontPreload();
 }
 
+// The subtitle font for the PC menu (menu_assets.cpp): the three sheets stacked at 4x. The
+// original letters are smoothed with the UI upscaler; with hd, every glyph the Nunito redraw
+// produced replaces its smoothed box (a glyph it did not recognise keeps the original).
+bool HdFontMenuSheets(bool hd, MenuFontSheets& out) {
+    bool use_hd = false;
+    if (hd) {
+        std::call_once(g_once, Init);
+        use_hd = g_ready;
+    }
+    std::lock_guard lock(g_mutex);
+    EnsureSheets();
+    if (g_sheets.size() != 3)
+        return false;
+    constexpr int kW = kSheet, kH = kSheet * 3, kW4 = kW * kScale;
+    std::vector<uint8_t> lo(size_t(kW) * kH * 4, 255);
+    for (int s = 0; s < 3; ++s)
+        for (int i = 0; i < kSheet * kSheet; ++i)
+            lo[(size_t(s) * kSheet * kSheet + i) * 4 + 3] = g_sheets[s].grey[i];
+    out.rgba4x = gxruntime::gxcore::upscale_ui_4x(lo.data(), kW, kH);
+    if (out.rgba4x.size() != size_t(kW4) * kH * kScale * 4)
+        return false;
+    for (int c = 0; c < 256; ++c)
+        out.sheet[c] = -1, out.x0[c] = out.x1[c] = out.y0[c] = 0;
+    for (int s = 0; s < 3; ++s) {
+        Sheet& sh = g_sheets[s];
+        if (use_hd && sh.hd.empty())
+            BuildSheet(sh);
+        const auto boxes = Boxes(sh);
+        for (size_t i = 0; i < boxes.size(); ++i) {
+            const int code = sh.first + int(i);
+            if (code < 0x20 || code > 0xFF)
+                continue;
+            const auto [bx0, bx1, y0] = boxes[i];
+            out.sheet[code] = int16_t(s);
+            out.x0[code] = uint16_t(bx0), out.x1[code] = uint16_t(bx1), out.y0[code] = uint16_t(s * kSheet + y0);
+            if (!use_hd || sh.hd.empty())
+                continue;
+            bool ink = false;
+            for (int y = (y0 + 1) * kScale; y < (y0 + kRow) * kScale && !ink; ++y)
+                for (int x = bx0 * kScale; x < bx1 * kScale; ++x)
+                    if (sh.hd[size_t(y) * kW4 + x] != 0) {
+                        ink = true;
+                        break;
+                    }
+            if (!ink)
+                continue;
+            for (int y = (y0 + 1) * kScale; y < (y0 + kRow) * kScale; ++y)
+                for (int x = bx0 * kScale; x < bx1 * kScale; ++x) {
+                    uint8_t* o = &out.rgba4x[((size_t(s) * kSheet * kScale + y) * kW4 + x) * 4];
+                    o[0] = o[1] = o[2] = 255;
+                    o[3] = sh.hd[size_t(y) * kW4 + x];
+                }
+        }
+    }
+    // A sheet box is wider than its letter (the markers leave room on both sides): trimmed to the
+    // ink plus one pixel each side, so letters sit about two pixels apart as in the game's lines.
+    for (int c = 0x21; c < 256; ++c) {
+        if (out.sheet[c] < 0)
+            continue;
+        int i0 = 1 << 20, i1 = -1;
+        for (int y = (out.y0[c] + 2) * kScale; y < (out.y0[c] + kRow) * kScale; ++y)
+            for (int x = out.x0[c] * kScale; x < out.x1[c] * kScale; ++x)
+                if (out.rgba4x[(size_t(y) * kW4 + x) * 4 + 3] > 24)
+                    i0 = std::min(i0, x), i1 = std::max(i1, x);
+        if (i1 < 0)
+            continue;
+        const int nx0 = std::max(int(out.x0[c]), i0 / kScale - 1), nx1 = std::min(int(out.x1[c]), i1 / kScale + 2);
+        out.x0[c] = uint16_t(nx0), out.x1[c] = uint16_t(nx1);
+    }
+    if (out.sheet[0x20] >= 0)
+        out.x1[0x20] = uint16_t(out.x0[0x20] + std::min(7, out.x1[0x20] - out.x0[0x20]));
+    out.cap = g_sheetCap, out.base = g_sheetBase;
+    return true;
+}
+
 }  // namespace sh
 #else
 #include "runtime.h"
@@ -714,5 +792,6 @@ void HdFontInit() {
 namespace sh {
 void HdFontPreload() {}
 void HdFontInit() {}
+bool HdFontMenuSheets(bool, MenuFontSheets&) { return false; }  // PC menu: ImGui font
 }  // namespace sh
 #endif

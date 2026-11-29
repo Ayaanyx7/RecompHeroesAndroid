@@ -243,3 +243,8 @@
     propio disco (game_disp?.one, nada empaquetado), caja estirada, barra azul del juego. Opciones abre el
     menú PC con el juego en pausa; F1 / Back ya no lo abren (sí lo cierran). runtime/src/pause_options.cpp,
     wrap fn_80019BFC. Verificado es/en en testdist. Sin probar: caso sin Restart, de/fr/it en juego.
+54. **Rediseño del menú de opciones PC según maqueta** — HECHO en su mayor parte (petición usuario 2026-11-29).
+    Plan y diario en REDISENO_MENU_OPCIONES.md. 16:9 y 4:3, fondo con captura x1 desenfocada, banda y
+    título animados, carrusel de secciones, fuente de subtítulos, títulos con la fuente del disco, botones
+    según mando, triángulo de información solo en debugHeroes. Corregida la s final de "PC Settings".
+    Falta: probar con teclado y mando reales y entrando desde el hexágono; preguntas abiertas en el MD.

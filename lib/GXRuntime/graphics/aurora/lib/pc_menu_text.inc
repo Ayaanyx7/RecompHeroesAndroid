@@ -76,3 +76,5 @@
 {"OPCIONES PC", "PC SETTINGS", "PC-EINSTELLUNGEN", "OPTIONS PC", "OPZIONI PC"},
 {"Ejemplo: %s", "Example: %s", "Beispiel: %s", "Exemple : %s", "Esempio: %s"},
 {"Reinicia el juego para aplicar los cambios de mods", "Restart the game to apply mod changes", "Starte das Spiel neu, um die Mod-Änderungen zu übernehmen", "Redémarre le jeu pour appliquer les changements de mods", "Riavvia il gioco per applicare le modifiche alle mod"},
+{"Ayuda", "Help", "Hilfe", "Aide", "Aiuto"},
+{"Vista previa (gif / vídeo)", "Preview (gif / video)", "Vorschau (GIF / Video)", "Aperçu (gif / vidéo)", "Anteprima (gif / video)"},

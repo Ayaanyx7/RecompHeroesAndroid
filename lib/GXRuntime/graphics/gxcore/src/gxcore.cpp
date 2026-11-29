@@ -23,6 +23,7 @@ bool g_ui_smooth = false;
 int g_ui_filter = 1;  // HUD/menu art: 0 game sampling, 1 bilinear, 2 scale2x 4x upscale
 bool g_stage_active = false;
 bool g_hud_force_4x3 = false;
+bool g_hide_ui_2d = false;
 std::uint32_t g_hud_frame = 0;  // presented frames (HUD text-line grouping)
 std::uint64_t g_watch_hash[kWatchMax] = {};
 std::uint32_t g_watch_seen[kWatchMax] = {};
@@ -2648,6 +2649,13 @@ void GxCoreSink::on_consumed_draw(const ar::ConsumedDraw& draw,
     return;
   }
   self->flush_held_sub();
+  if (g_hide_ui_2d && plan.ui_2d) {
+    // PC options menu up in a stage: its opaque backdrop covers the game, and the frames read
+    // back for that backdrop must not hold the pause box.
+    t_plan_vertex_pool.swap(plan.vertices);
+    t_plan_index_pool.swap(plan.indices);
+    return;
+  }
   if (plan.opt_role != kOptNone)
     opt_emit(plan, self->plan_observer_, self->plan_observer_user_);
   else
