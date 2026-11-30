@@ -133,10 +133,19 @@ void TimerResolution1ms() {}
 unsigned long ThreadId() { return (unsigned long)gettid(); }
 
 // ---- Files and environment.
-std::filesystem::path ExeDir() {
+std::filesystem::path ResourceDir() {
     std::error_code ec;
     const auto exe = std::filesystem::read_symlink("/proc/self/exe", ec);
     return ec ? std::filesystem::current_path() : exe.parent_path();
+}
+std::filesystem::path ExeDir() {
+    // AppImage: the runtime mounts the image read-only and sets APPIMAGE to the .AppImage file.
+    if (const char* a = std::getenv("APPIMAGE"); a && *a) {
+        const auto dir = std::filesystem::path(a).parent_path();
+        if (!dir.empty())
+            return dir;
+    }
+    return ResourceDir();
 }
 std::filesystem::path UserDataDir() {
     // Same place SDL_GetPrefPath(nullptr, "Sonic Heroes") uses (aurora's caches).

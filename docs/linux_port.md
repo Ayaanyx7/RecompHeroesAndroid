@@ -28,7 +28,7 @@ Resultado: `~/shbuild/bin/SonicHeroes` (Dawn enlazado estático). Junto al binar
 - Crash en Linux: SIGSEGV/SIGBUS/SIGILL/SIGFPE -> log con dirección guest + `backtrace()`.
 - PNG de `custom/` y del `.pak`: stb_image (copia de SDL) + `SDL_SavePNG`. Icono PC Settings:
   rasterizador mínimo propio (`raster.h`).
-- Instalador Linux v1 (`installer_posix.cpp`): imagen por `SH_DISC`, junto al binario o diálogo SDL;
+- Instalador Linux (`installer_posix.cpp`, dibujo en `ui_posix.cpp`): calco del launcher de Windows; diálogo SDL (sin diálogo: `SH_DISC` o imagen junto al binario);
   exporta con nod, comprueba SHA-1 (propio) de main.dol y RELs, precompila shaders (`--precompile`).
 - Menú Renderizador en Linux: Auto / Vulkan.
 

@@ -216,6 +216,7 @@ bool dol_aurora_initialize(int argc, char** argv,
     config.appName =
         backend_config->app_name != nullptr ? backend_config->app_name
                                             : defaults.app_name;
+    config.resourcesPath = backend_config->resources_path;
     config.desiredBackend = static_cast<AuroraBackend>(backend_config->backend);
     config.vsync = backend_config->vsync;
     config.windowWidth = backend_config->window_width != 0

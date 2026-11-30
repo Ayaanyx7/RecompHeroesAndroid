@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+﻿// SPDX-License-Identifier: GPL-3.0-or-later
 // Frame interpolation (more than 60 FPS without touching the game's 60 Hz logic).
 //
 // The game logic stays tied to its 60 Hz retrace. Instead of drawing each game frame once, the
@@ -69,10 +69,21 @@ struct Frame {
     bool first_blended = false;        // its first present used blended constants
 };
 
-Frame g_f[3];
-Frame* g_rec = &g_f[0];   // being recorded (game frame N+1)
-Frame* g_cur = &g_f[1];   // latest complete (N): what is drawn
+// Timeline (#70): each game frame is shown from a fixed time after its VI retrace (at), not from when
+// it reached the renderer. That moment varies by a few ms with the game's and the renderer's work;
+// timed by it, a frame interval was cut short or held and then jumped: the picture moved in uneven
+// steps while the camera moved. A frame that arrives before its time waits as pending (g_pend).
+Frame g_f[4];
+Frame* g_rec = &g_f[0];   // being recorded (game frame N+2)
+Frame* g_cur = &g_f[1];   // shown now (N), blended from g_prev
 Frame* g_prev = &g_f[2];  // the one before (N-1): blend source
+Frame* g_pend = nullptr;  // complete (N+1), waiting for its time
+Frame* g_spare = &g_f[3];
+std::int64_t g_retrace_ns = 0;  // VI retrace of the frame being presented (gx thread)
+float g_ready[64] = {};         // ms from retrace to arrival, recent frames
+unsigned g_ready_n = 0;
+double g_lat_ms = 8.0;          // shown this long after its retrace
+std::uint64_t g_late_n = 0;     // frames that arrived after their time (interp.log)
 
 int g_rate = 0;            // target presents per second (0 / <= 60: off)
 bool g_active = false;     // draws are recorded instead of submitted
@@ -85,9 +96,22 @@ bool g_done = true;        // the latest frame has been shown at alpha 1
 bool g_first_pending = false;  // the latest frame has not been presented yet (full submit)
 bool g_retry = false;          // an in-between frame is due but no frame slot was free
 Clock::time_point g_next{};
+// Cadence (#70): at a rate that is a whole multiple of 60 (120, 180, 240...) each game frame gets
+// exactly g_rate / 60 presents at alpha 1/k, 2/k ... 1, the display (FIFO vsync) setting the pace.
+// Timed by the clock instead, the blend point of each present followed when the renderer happened
+// to run and when the frame arrived: uneven steps, about one present in ten nearly a repeat of the
+// one before (the jitter at 180 FPS, seen in a 180 fps capture of the real display).
+int g_step = 0;  // presents of the shown frame so far (integer cadence)
+// Fractional cadence (#70) for rates that are not a whole multiple of 60 (144, 165): each present
+// advances the blend by 60/rate game-frames instead of following the clock, so the position steps
+// stay even. The frame-boundary present clamps to alpha 1 and carries the overshoot to the next
+// frame, keeping a constant step across frame boundaries.
+double g_fstep = 0.0;   // blend position of the shown frame in game-frame units (0..1)
+double g_carry = 0.0;   // overshoot past 1 carried into the next frame
 std::uint64_t g_merge_n = 0;      // 3D draws merged after pairing (interp.log)
 std::uint64_t g_split_n = 0;      // pieces of one object paired apart (cracks, interp.log)
-std::uint64_t g_adopt_n = 0;      // unpaired draws blended with a same-matrix draw's partner
+std::uint64_t g_adopt_n = 0;
+std::uint64_t g_static_n = 0;     // 3D draws with no partner, moved by the camera only      // unpaired draws blended with a same-matrix draw's partner
 std::uint32_t g_cur_bind_gen = 0;  // bind group generation of g_cur's capture
 std::uint64_t g_skip_stale = 0;
 float g_snap_dist = 200.f;  // view-space jump (game units) drawn without blending
@@ -204,6 +228,7 @@ bool affine_close(const Affine& x, const Affine& y) {
 }
 
 Affine g_cam{};
+Affine g_cam_inv{};  // D^-1: a static object's matrix in the previous frame from its latest one
 bool g_cam_ok = false;
 std::uint64_t g_cam_n = 0;  // frames with a camera estimate (interp.log)
 
@@ -250,7 +275,7 @@ void estimate_camera(const std::unordered_map<std::uint64_t, std::vector<int>>& 
     }
     if (best >= 0 && best_votes >= 3) {
         g_cam = cand[best];
-        g_cam_ok = true;
+        g_cam_ok = affine_inverse(g_cam.m, g_cam_inv);
         ++g_cam_n;
     }
 }
@@ -359,6 +384,11 @@ void pair_frames() {
             }
         }
     }
+    if (g_cam_ok)
+        for (std::size_t i = 0; i < g_cur->n; ++i) {
+            const Entry& e = g_cur->e[i];
+            g_static_n += (!e.copy && e.blend && e.prev < 0 && e.mprev < 0) ? 1u : 0u;
+        }
     // Pieces of one object (consecutive draws with the same position matrix) blended from different
     // matrices: a crack (#70). Counted for interp.log.
     for (std::size_t i = 1; i < g_cur->n; ++i) {
@@ -400,15 +430,17 @@ void pair_frames() {
             std::fprintf(s_f, "[interp] %.1f presents/s, ", secs > 0 ? double(g_presents - s_p) / secs : 0.0);
         s_t = tn;
         s_p = g_presents;
-        if (s_f != nullptr) std::fprintf(s_f, "frame %llu: draws %zu, 3D %llu, paired %llu (%.1f%%), jumps %llu, merged %llu/frame, split %llu, adopted %llu, cam %llu%s\n",
+        if (s_f != nullptr) std::fprintf(s_f, "frame %llu: draws %zu, 3D %llu, paired %llu (%.1f%%), jumps %llu, merged %llu/frame, split %llu, adopted %llu, static %llu, cam %llu, late %llu, lat %.1f ms%s\n",
                      static_cast<unsigned long long>(g_frames), g_cur->n,
                      static_cast<unsigned long long>(eligible), static_cast<unsigned long long>(paired),
                      eligible ? 100.0 * static_cast<double>(paired) / static_cast<double>(eligible) : 0.0,
                      static_cast<unsigned long long>(jumps),
-                     static_cast<unsigned long long>(g_merge_n / 120u), static_cast<unsigned long long>(g_split_n), static_cast<unsigned long long>(g_adopt_n), static_cast<unsigned long long>(g_cam_n), g_snap_frame ? " CUT" : "");
+                     static_cast<unsigned long long>(g_merge_n / 120u), static_cast<unsigned long long>(g_split_n), static_cast<unsigned long long>(g_adopt_n), static_cast<unsigned long long>(g_static_n), static_cast<unsigned long long>(g_cam_n), static_cast<unsigned long long>(g_late_n), g_lat_ms, g_snap_frame ? " CUT" : "");
         g_merge_n = 0;
         g_split_n = 0;
         g_adopt_n = 0;
+        g_static_n = 0;
+        g_late_n = 0;
         g_cam_n = 0;
         if (s_f != nullptr) {
             std::fprintf(s_f, "    first %.2f ms (max %.1f) x%llu, again %.2f ms (max %.1f) x%llu, skip slot %llu full %llu, snaps %llu, jumped draws %llu\n",
@@ -464,7 +496,34 @@ void blend(gxc::VertexShaderConstants& out, const gxc::VertexShaderConstants& a,
 // The previous-frame draw an entry blends from: its partner, else a borrowed one (matrices only).
 inline int blend_src(const Entry& e) { return e.prev >= 0 ? e.prev : e.mprev; }
 
+// Blended at all: a partner, a borrowed one, or (3D draws with neither) the camera's motion.
+inline bool blends(const Entry& e) { return blend_src(e) >= 0 || (g_cam_ok && e.blend && !e.copy); }
+
+// No partner at all (a level piece whose key changed, with no paired draw sharing its matrices):
+// it is taken as static and moved by the camera's motion, D^-1 applied to its latest matrices.
+// Drawn at its latest matrices instead, it stood a frame of camera motion apart from the blended
+// level around it: pieces jittering against each other while moving (#70).
+void blend_static(gxc::VertexShaderConstants& out, const gxc::VertexShaderConstants& latest, float t) {
+    const auto& c = latest.posnormalmatrix;
+    const auto& d = g_cam_inv.m;
+    float prev[6][4];
+    for (int r = 0; r < 3; ++r) {
+        for (int k = 0; k < 4; ++k)
+            prev[r][k] = d[r][0] * c[0][k] + d[r][1] * c[1][k] + d[r][2] * c[2][k];
+        prev[r][3] += d[r][3];
+        // Normal matrix (rows 3-5): the rotation part only.
+        for (int k = 0; k < 3; ++k)
+            prev[3 + r][k] = d[r][0] * c[3][k] + d[r][1] * c[4][k] + d[r][2] * c[5][k];
+        prev[3 + r][3] = c[3 + r][3];
+    }
+    lerp_n(&out.posnormalmatrix[0][0], &prev[0][0], &c[0][0], 6 * 4, t);
+}
+
 void blend_entry(gxc::VertexShaderConstants& out, const Entry& e, const gxc::VertexShaderConstants& latest, float t) {
+    if (blend_src(e) < 0) {
+        blend_static(out, latest, t);
+        return;
+    }
     blend(out, g_prev->e[blend_src(e)].plan.constants, latest, t, e.prev < 0);
 }
 
@@ -550,7 +609,7 @@ void draw_first(float alpha) {
         if (e.cap == nullptr)
             e.cap = aurora::gfx::gxcore::capture_new();
         aurora::gfx::gxcore::capture_begin(e.cap);
-        if (blend_on && blend_src(e) >= 0) {
+        if (blend_on && blends(e)) {
             const gxc::VertexShaderConstants latest = e.plan.constants;
             blend_entry(e.plan.constants, e, latest, alpha);
             aurora::gfx::gxcore::submit_draw_plan(e.plan);
@@ -608,7 +667,7 @@ void draw_again(float alpha) {
     const bool blend_on_est = alpha < 0.999f && !g_snap_frame && g_prev->valid;
     std::uint64_t pushes = 0;
     for (std::size_t i = 0; i < g_cur->n; ++i)
-        if (!g_cur->e[i].copy && !g_cur->e[i].absorbed && blend_src(g_cur->e[i]) >= 0 &&
+        if (!g_cur->e[i].copy && !g_cur->e[i].absorbed && blends(g_cur->e[i]) &&
             (blend_on_est || g_cur->first_blended))
             ++pushes;
     constexpr std::uint64_t kMargin = 4ull << 20;  // EFB copies, overlay, end-of-frame padding
@@ -632,11 +691,11 @@ void draw_again(float alpha) {
         }
         if (e.cap == nullptr || e.absorbed)
             continue;
-        if (blend_on && blend_src(e) >= 0) {
+        if (blend_on && blends(e)) {
             vs = e.plan.constants;
             blend_entry(vs, e, e.plan.constants, alpha);
             aurora::gfx::gxcore::capture_replay(e.cap, &vs);
-        } else if (blend_src(e) >= 0 && g_cur->first_blended) {
+        } else if (blends(e) && g_cur->first_blended) {
             // The captured uniforms hold the first present's blend: the latest constants now.
             aurora::gfx::gxcore::capture_replay(e.cap, &e.plan.constants);
         } else {
@@ -652,6 +711,19 @@ double ms_between(Clock::time_point a, Clock::time_point b) {
 }
 
 double sub_ms() { return 1000.0 / static_cast<double>(g_rate); }
+bool cadence_off() {
+    static const bool off = [] { const char* e = std::getenv("SH_INTERP_CADENCE"); return e != nullptr && *e == '0'; }();
+    return off;
+}
+// Presents per game frame in integer cadence mode, 0 when the rate is not a whole multiple of 60.
+int cadence_k() {
+    return !cadence_off() && g_rate % 60 == 0 ? g_rate / 60 : 0;
+}
+// Fractional cadence for non-multiple rates (144, 165): paces by FIFO like integer cadence, but the
+// blend advances by 60/rate per present and a game frame gets a variable number of presents.
+bool cadence_frac() { return !cadence_off() && g_rate > 60 && g_rate % 60 != 0; }
+// Either cadence path active (vs the jittery clock, SH_INTERP_CADENCE=0).
+bool cadence_on() { return cadence_k() != 0 || cadence_frac(); }
 
 }  // namespace
 
@@ -666,7 +738,16 @@ void set_active(bool on) {
         f.n = 0;
         f.valid = false;
     }
+    g_rec = &g_f[0];
+    g_cur = &g_f[1];
+    g_prev = &g_f[2];
+    g_spare = &g_f[3];
+    g_pend = nullptr;
+    g_ready_n = 0;
     g_done = true;
+    g_step = 0;
+    g_fstep = 0.0;
+    g_carry = 0.0;
 }
 
 void record_plan(const gxc::DrawPlan& plan) {
@@ -707,20 +788,20 @@ void record_copy(const gxc::EfbCopyCommand& cmd) {
     e.prev = -1;
 }
 
-// Present of a game frame: the recorded frame becomes the latest; presented on the next tick.
-void frame_complete() {
-    const Clock::time_point now = Clock::now();
+void note_retrace(std::int64_t steady_ns) { g_retrace_ns = steady_ns; }
+
+// The pending frame becomes the one shown (blended from the previous one).
+void promote() {
     Frame* old = g_prev;
     g_prev = g_cur;
-    g_cur = g_rec;
-    g_rec = old;
-    g_rec->n = 0;
-    g_rec->valid = false;
-    g_cur->valid = true;
-    g_cur->at = now;
+    g_cur = g_pend;
+    g_pend = nullptr;
+    g_spare = old;
+    g_spare->n = 0;
+    g_spare->valid = false;
     double gap = 1000.0 / 60.0;
     if (g_prev->valid) {
-        gap = ms_between(g_prev->at, now);
+        gap = ms_between(g_prev->at, g_cur->at);
         if (gap > 8.0 && gap < 40.0)
             g_period_ms += (gap - g_period_ms) * 0.125;  // informative (log); the blend uses kPeriodMs
     }
@@ -732,15 +813,64 @@ void frame_complete() {
     aurora::gfx::g_texHashHold = false;
     g_first_pending = true;
     g_done = false;
+    g_step = 0;
+    g_fstep = g_carry;  // continue the fractional cadence from where the last frame overshot
+    g_carry = 0.0;
+}
+
+// Present of a game frame: the recorded frame waits for its time (its retrace + g_lat_ms: the
+// latest a frame has arrived lately, so nearly all are in time), then is shown on a tick.
+void frame_complete() {
+    const Clock::time_point now = Clock::now();
+    Clock::time_point at = now;
+    const std::int64_t now_ns =
+        std::chrono::duration_cast<std::chrono::nanoseconds>(now.time_since_epoch()).count();
+    const double ready = g_retrace_ns != 0 ? static_cast<double>(now_ns - g_retrace_ns) * 1e-6 : -1.0;
+    if (ready >= 0.0 && ready < 33.0) {
+        g_ready[g_ready_n++ & 63u] = static_cast<float>(ready);
+        const unsigned n = std::min(g_ready_n, 64u);
+        float sorted[64];
+        std::copy(g_ready, g_ready + n, sorted);
+        const unsigned k = n - 1 - n / 16;  // ~95th percentile
+        std::nth_element(sorted, sorted + k, sorted + n);
+        // Rises at once, falls slowly: a steady timeline.
+        const double want = std::min(static_cast<double>(sorted[k]) + 0.5, 15.0);
+        g_lat_ms = want > g_lat_ms ? want : g_lat_ms + (want - g_lat_ms) * 0.02;
+        at = Clock::time_point(std::chrono::duration_cast<Clock::duration>(
+            std::chrono::nanoseconds(g_retrace_ns + static_cast<std::int64_t>(g_lat_ms * 1e6))));
+        if (at < now) {
+            at = now;
+            ++g_late_n;
+        }
+    }
+    if (g_pend != nullptr)  // the previous one still waiting (renderer behind): show it now
+        promote();
+    g_pend = g_rec;
+    g_pend->valid = true;
+    g_pend->at = at;
+    g_rec = g_spare;
+    g_spare = nullptr;
+    g_rec->n = 0;
+    g_rec->valid = false;
     pump();
 }
 
 // Render thread, between FIFO chunks: presents on a steady clock of g_rate ticks per second, each
 // showing the latest game frames blended at that moment (one game frame behind).
 void pump() {
-    if (!g_active || !g_cur->valid)
+    if (!g_active)
         return;
-    const Clock::time_point now = Clock::now();
+    const Clock::time_point now0 = Clock::now();
+    // Due when its first present (shown one tick later) reaches its time.
+    const int k = cadence_k();
+    const bool frac = cadence_frac();
+    const bool cad = k != 0 || frac;
+    if (g_pend != nullptr &&
+        (!g_cur->valid || (cad ? g_done : now0 + std::chrono::microseconds(static_cast<long long>(sub_ms() * 1000.0)) >= g_pend->at)))
+        promote();
+    if (!g_cur->valid)
+        return;
+    const Clock::time_point now = now0;
     if (now < g_next)
         return;
     // The game waits on this thread: its frame first, this in-between frame a moment later (the
@@ -754,13 +884,31 @@ void pump() {
         ++g_skip_slot;
         return;
     }
-    const auto step = std::chrono::microseconds(static_cast<long long>(sub_ms() * 1000.0));
+    // Cadence: ticks a little faster than the display, so FIFO back-pressure (no free frame slot)
+    // sets the pace and no refresh goes without a new present.
+    const auto step = std::chrono::microseconds(static_cast<long long>(sub_ms() * (cad ? 800.0 : 1000.0)));
     g_next += step;
     if (g_next <= now)
         g_next = now + step;  // idle or late: restart the clock (catching up starves the game thread)
     if (g_done)
         return;
-    float alpha = static_cast<float>((ms_between(g_cur->at, now) + sub_ms()) / kPeriodMs);
+    float alpha;
+    if (k != 0) {
+        alpha = static_cast<float>(++g_step) / static_cast<float>(k);
+    } else if (frac) {
+        g_fstep += 60.0 / static_cast<double>(g_rate);
+        if (g_fstep >= 0.999) {
+            g_carry = g_fstep - 1.0;  // show this frame fully, carry the overshoot to the next
+            if (g_carry < 0.0)
+                g_carry = 0.0;
+            alpha = 1.f;
+        } else {
+            alpha = static_cast<float>(g_fstep);
+        }
+    } else {
+        alpha = static_cast<float>((ms_between(g_cur->at, now) + sub_ms()) / kPeriodMs);
+        alpha = std::max(alpha, 0.f);  // its time not reached yet (shown early): where the last one ended
+    }
     if (alpha >= 0.97f || g_snap_frame)
         alpha = 1.f;
     if (g_first_pending) {
@@ -783,7 +931,12 @@ void pump() {
 
 // How long the render thread may sleep waiting for FIFO before the next in-between frame.
 Clock::time_point deadline(Clock::time_point fallback) {
-    if (!g_active || g_done || !g_cur->valid)
+    if (!g_active)
+        return fallback;
+    if (g_pend != nullptr && (g_done || !g_cur->valid))
+        return std::min(fallback, cadence_on() ? g_next
+                                               : g_pend->at - std::chrono::microseconds(static_cast<long long>(sub_ms() * 1000.0)));
+    if (g_done || !g_cur->valid)
         return fallback;
     if (g_retry)  // waiting for a free frame slot: look again shortly
         return std::min(fallback, Clock::now() + std::chrono::microseconds(300));

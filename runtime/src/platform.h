@@ -39,7 +39,12 @@ void TimerResolution1ms();  // finer Sleep granularity where the OS needs asking
 unsigned long ThreadId();
 
 // Files and environment. Paths are std::filesystem; strings are UTF-8.
+// ExeDir: where the game keeps its files (game/, saves/, mods/, custom/, the ini, logs): next to the
+// executable, or next to the .AppImage file when run from an AppImage (its own folder is read-only).
+// ResourceDir: our read-only files shipped with the executable (SonicHeroes.pak, Launcher.pak,
+// initial_pipeline_cache.db): the executable's folder (inside the AppImage when run from one).
 std::filesystem::path ExeDir();
+std::filesystem::path ResourceDir();
 std::filesystem::path UserDataDir();  // per-user cache dir: %APPDATA%\Sonic Heroes, ~/.local/share/Sonic Heroes
 FILE* Fopen(const std::filesystem::path& p, const char* mode);
 bool HasEnv(const char* name);

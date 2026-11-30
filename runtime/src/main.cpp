@@ -588,6 +588,10 @@ static int RunPrecompile() {
     cfg.vsync = false;
     cfg.start_fullscreen = false;
     cfg.msaa = g_settings.msaa;  // same MSAA variants the game will ask for
+#ifndef _WIN32
+    static const std::string res_dir = plat::ResourceDir().string();  // the seed list (AppImage: inside)
+    cfg.resources_path = res_dir.c_str();
+#endif
     char arg0[] = "SonicHeroes";
     char* argv[] = {arg0, nullptr};
     if (!dol_aurora_initialize(1, argv, &cfg)) {
@@ -626,6 +630,12 @@ static int RunPrecompile() {
     Log("precompile: %u pipelines en %.1f s", peak,
         std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
     dol_aurora_shutdown();
+#ifndef _WIN32
+    // Static wgpu objects (a sampler) released by the exit handlers drop the last Dawn GL device
+    // after Mesa has torn down EGL: SIGSEGV (status 139). Everything is saved: skip them.
+    std::fflush(nullptr);
+    std::_Exit(0);
+#endif
     return 0;
 }
 
@@ -651,10 +661,13 @@ static int RunGameImpl() {
 
     std::filesystem::path game = exe_dir / "game";
     bool show_launcher = false;  // --launcher: preview the launcher art
+    bool update_preview = false;  // --update-preview: the update window alone (debugUpdate on Linux)
     for (size_t i = 1; i < args.size(); i++) {
         const std::string& a = args[i];
         if (a == "--launcher" || a == "--LAUNCHER")
             show_launcher = true;
+        else if (a == "--update-preview")
+            update_preview = true;
         else if (a.size() >= 2 && a[0] == '-' && a[1] == '-') {
             // other --flags take a value (debugHeroes: --team N / --stage N)
             if (i + 1 < args.size() && !args[i + 1].empty() && args[i + 1][0] != '-')
@@ -663,6 +676,21 @@ static int RunGameImpl() {
             game = plat::PathFromUtf8(a);
     }
     SettingsLoad(exe_dir / "SonicHeroes.ini");
+#if defined(SH_DEBUG_LAUNCHER)
+    RunInstaller(game);  // debugLauncher.exe: the launcher only
+    return 0;
+#elif defined(SH_DEBUG_UPDATE)
+    UpdatePreview();  // debugUpdate.exe: the update modal only
+    return 0;
+#endif
+    if (update_preview) {
+        UpdatePreview();
+        return 0;
+    }
+#ifndef SH_DEBUG_TOOLS
+    if (UpdateCheck(exe_dir))  // updating: this process closes, the update starts the new one
+        return 0;
+#endif
     if (show_launcher || !std::filesystem::exists(game / "sys" / "main.dol")) {
         if (!RunInstaller(game) && !std::filesystem::exists(game / "sys" / "main.dol"))
             return 0;
@@ -715,6 +743,10 @@ static int RunGameImpl() {
     cfg.start_fullscreen = g_settings.fullscreen;
     cfg.msaa = g_settings.msaa;
     cfg.backend = g_settings.renderer;
+#ifndef _WIN32
+    static const std::string res_dir = plat::ResourceDir().string();  // AppImage: inside the image
+    cfg.resources_path = res_dir.c_str();
+#endif
     cfg.force_untextured = plat::HasEnv("SH_UNTEXTURED");
     cfg.graphics_logging = plat::HasEnv("SH_GFX_LOG");
     char arg0[] = "SonicHeroes";

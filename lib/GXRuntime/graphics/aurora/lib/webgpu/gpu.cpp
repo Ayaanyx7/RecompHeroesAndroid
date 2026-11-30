@@ -207,6 +207,9 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 }
 )"sv;
 
+bool g_userVsync = false;   // the user's vsync setting
+bool g_forceVsync = false;  // aurora_force_vsync (frame interpolation)
+
 wgpu::PresentMode best_present_mode(bool vsync) {
   const auto supports = [](const wgpu::PresentMode candidate) {
     for (size_t i = 0; i < g_surfaceCapabilities.presentModeCount; ++i) {
@@ -1065,7 +1068,8 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
     return false;
   }
   auto surfaceFormat = best_surface_format();
-  auto presentMode = best_present_mode(g_config.vsync);
+  g_userVsync = g_config.vsync;
+  auto presentMode = best_present_mode(g_config.vsync || g_forceVsync);
   Log.info("Using surface format {}, present mode {}", magic_enum::enum_name(surfaceFormat),
            magic_enum::enum_name(presentMode));
   const auto size = window::get_window_size();
@@ -1147,6 +1151,8 @@ static void resize_swapchain_internal(uint32_t width, uint32_t height, uint32_t 
     window::SurfaceLock surfaceLock;
     g_surface.Configure(&surfaceConfiguration);
   }
+  Log.info("Surface configured {}x{}, present mode {}", nativeWidth, nativeHeight,
+           magic_enum::enum_name(surfaceConfiguration.presentMode));
   g_frameBuffer = create_render_texture(width, height, true);
   g_frameBufferResolved = create_render_texture(width, height, false);
   g_depthBuffer = create_depth_texture(width, height);
@@ -1192,6 +1198,17 @@ void resize_swapchain(uint32_t width, uint32_t height, uint32_t nativeWidth, uin
 } // namespace aurora::webgpu
 
 void aurora_enable_vsync(const bool enabled) {
-  aurora::webgpu::g_graphicsConfig.surfaceConfiguration.presentMode = aurora::webgpu::best_present_mode(enabled);
+  aurora::webgpu::g_userVsync = enabled;
+  aurora::webgpu::g_graphicsConfig.surfaceConfiguration.presentMode =
+      aurora::webgpu::best_present_mode(enabled || aurora::webgpu::g_forceVsync);
+  aurora::window::push_custom_event(aurora::window::CustomEvent::RefreshSurface);
+}
+
+void aurora_force_vsync(const bool force) {
+  if (force == aurora::webgpu::g_forceVsync)
+    return;
+  aurora::webgpu::g_forceVsync = force;
+  aurora::webgpu::g_graphicsConfig.surfaceConfiguration.presentMode =
+      aurora::webgpu::best_present_mode(aurora::webgpu::g_userVsync || force);
   aurora::window::push_custom_event(aurora::window::CustomEvent::RefreshSurface);
 }

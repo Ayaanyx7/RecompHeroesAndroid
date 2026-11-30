@@ -7,6 +7,7 @@
 #include <cstdarg>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -124,6 +125,7 @@ struct Settings {
     int volume = 100;          // master volume 0..100     // 16:9: anchor HUD elements to the window edges
     bool pillarbox_2d = true;  // 16:9: show 2D-only frames as 4:3
     bool clear_cache_on_exit = false;  // delete the shader caches on exit (and at start): fresh runs
+    bool update_check = true;  // look for a newer release on GitHub at startup (updater.cpp)
     bool hd_font = false;      // game texts redrawn in HD with Nunito (SonicHeroes.pak)
     int subtitle_bg = 0;       // band behind the subtitles: 0 none (the game), 1 translucent, 2 black
     int subtitle_size = 100;   // subtitle size, percent (50..100, 100 = the game)
@@ -148,6 +150,15 @@ extern Settings g_settings;
 void SettingsLoad(const std::filesystem::path& path);
 void SettingsApplyRenderer();  // after the renderer exists (also re-applies live changes)
 void SettingsSave();
+// SonicHeroes.exe at startup: a newer release on GitHub? Asks; on yes downloads it, starts the
+// update (applied once this process has closed) and returns true: the caller exits (updater.cpp).
+bool UpdateCheck(const std::filesystem::path& exe_dir);
+void UpdatePreview();  // debugUpdate.exe: the modal only, for a made-up newer version
+// Windows update window (update_window.cpp): version shown, its release page (link), apply runs on a
+// worker thread after Yes (0 ok, 1 download, 2 damaged, 3 apply). 0 updated, 1 no, 2 never ask.
+// preview: the language choice is not saved.
+using UpdateApply = std::function<int()>;
+int UpdateWindow(const std::string& version, const std::string& page_url, UpdateApply apply, bool preview);
 // Keeps the game language on the launcher / ini one (options_hex.cpp); called every frame.
 void SyncGameLanguage();
 // Debug test tools (debug_tools.cpp, only with -DSH_DEBUG_TOOLS=ON); called every frame.

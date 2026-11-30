@@ -865,6 +865,7 @@ void aurora_backend_present_impl(void) {
                                   gx_aurora::g_gx_core_enabled && !gx_aurora::g_should_quit);
     gxruntime::gxcore::g_interp_no_merge_3d = gx_aurora::interp::active();  // merged after pairing
     aurora::gfx::g_deepFrameQueue = gx_aurora::interp::active();          // 3 frames in flight
+    aurora_force_vsync(gx_aurora::interp::active());                      // one image per refresh
     if (gx_aurora::interp::active()) {
         gx_aurora::g_shadow_transform_next_draw_index = 0;
     } else

@@ -25,6 +25,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <memory>
 #include <mutex>
@@ -434,8 +435,55 @@ struct Launcher {
     }
 
     const Strings& S() const { return kStrings[lang]; }
+    bool shot = false;  // SH_LAUNCHER_SHOT: offscreen render (time frozen at 0)
     float Time() const {
-        return std::chrono::duration<float>(std::chrono::steady_clock::now() - t0).count();
+        return shot ? 0.f : std::chrono::duration<float>(std::chrono::steady_clock::now() - t0).count();
+    }
+
+    // Tests: SH_LAUNCHER_SHOT=out.png renders one frame offscreen and quits. SH_LAUNCHER_LANG=n,
+    // SH_LAUNCHER_HOVER=n (Target), SH_LAUNCHER_STATE=ok|wrong|error|exporting|verifying|shaders|done
+    // (same hooks in installer_posix.cpp).
+    bool Shot() {
+        const char* out = std::getenv("SH_LAUNCHER_SHOT");
+        if (out == nullptr || !*out)
+            return false;
+        shot = true;
+        scale = 1.f;
+        if (const char* v = std::getenv("SH_LAUNCHER_LANG"))
+            SetLanguage(std::atoi(v));
+        if (const char* v = std::getenv("SH_LAUNCHER_HOVER"))
+            hover = Target(std::atoi(v));
+        const std::string st = std::getenv("SH_LAUNCHER_STATE") ? std::getenv("SH_LAUNCHER_STATE") : "";
+        if (!st.empty() && st != "setup") {
+            image = L"Sonic Heroes (USA).rvz";
+            disc_ok = true;
+            status_kind = 1;
+            disc_status = S().disc_ok;
+        }
+        if (st == "wrong") {
+            image = L"Other Game.iso";
+            disc_ok = false;
+            status_kind = 2;
+            disc_status = Fmt(S().disc_wrong, L"GSAE01 (Sonic Adventure 2 Battle)");
+        } else if (st == "error") {
+            status_kind = 2;
+            disc_status = Fmt(S().verify_fail, L"sys/main.dol");
+        } else if (st == "exporting") {
+            phase = Phase::Exporting, done = 412, total = 1063, current = L"files/stage03D.rel";
+        } else if (st == "verifying") {
+            phase = Phase::Verifying, done = 7, total = 19, current = L"files/stage05D.rel";
+        } else if (st == "shaders") {
+            phase = Phase::Shaders, done = 120, total = 300;
+        } else if (st == "done") {
+            phase = Phase::Done;
+        }
+        Bitmap bmp((INT)kW, (INT)kH, PixelFormat32bppARGB);
+        {
+            Graphics g(&bmp);
+            Paint(g);
+        }
+        SavePng(bmp, fs::path(std::string(out)));
+        return true;
     }
 
     void LoadArt(const fs::path& dir) {
@@ -827,8 +875,9 @@ struct Launcher {
         g.SetInterpolationMode(InterpolationModeHighQualityBicubic);
 
         // Background.
-        RECT rc;
-        GetClientRect(wnd, &rc);
+        RECT rc{0, 0, (LONG)kW, (LONG)kH};
+        if (!shot)
+            GetClientRect(wnd, &rc);
         const RectF view(-ox / scale, -oy / scale, rc.right / scale, rc.bottom / scale);  // visible logical area
         if (bg) {
             const float s = (std::max)(view.Width / bg->GetWidth(), view.Height / bg->GetHeight());  // cover
@@ -1167,6 +1216,8 @@ struct Launcher {
         lang = (std::clamp)(g_settings.language, 0, kLangCount - 1);
         LoadArt(ExeDirectory() / "launcher");
         SetDiscStatus();
+        if (Shot())
+            return false;
 
         WNDCLASSW wc{};
         wc.style = CS_DROPSHADOW;

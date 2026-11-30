@@ -37,6 +37,7 @@ void set_active(bool on);
 void record_plan(const gxruntime::gxcore::DrawPlan& plan);
 void record_copy(const gxruntime::gxcore::EfbCopyCommand& cmd);
 void frame_complete();
+void note_retrace(std::int64_t steady_ns);  // the VI retrace (steady_clock ns) of the frame being presented
 void pump();
 std::chrono::steady_clock::time_point deadline(std::chrono::steady_clock::time_point fallback);
 }

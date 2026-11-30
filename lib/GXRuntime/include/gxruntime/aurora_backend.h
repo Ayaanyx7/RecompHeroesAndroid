@@ -22,6 +22,7 @@ typedef struct AuroraBackendConfig {
     bool start_fullscreen;
     unsigned msaa;
     int backend;  // AuroraBackend (0 = auto); falls back to the default order if it fails
+    const char* resources_path;  // read-only files (initial_pipeline_cache.db); null = working directory
 } AuroraBackendConfig;
 
 bool dol_aurora_initialize(int argc, char** argv,

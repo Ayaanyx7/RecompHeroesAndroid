@@ -1518,10 +1518,11 @@ void draw(const AuroraRecompMenu* mp) {
     // L1 / R1 (Q / E ...) at the sides.
     for (int side = 0; side < 2; ++side) {
       const char* lab = shoulder_label(style, side == 1);
-      const float k = L.shK * s;
+      const float k = L.shK * 0.66f * s;
       const ImVec2 c = P(side ? L.shR : L.shL, L.shY);
       // The controller's own shoulder button art (L1 / LB / L / Q); its text label until loaded.
-      float tw = btn_img(dl, style, side, c, 100.f * s, cA);
+      // 66 px at 1080p (was 100: too big, user 2026-11-30).
+      float tw = btn_img(dl, style, side, c, 66.f * s, cA);
       if (tw <= 0.f) {
         tw = text_w(lab, k);
         text(dl, ImVec2(c.x - tw * 0.5f, c.y - mid_off(k)), k, rgba(255, 255, 255, cA), lab);
@@ -1668,10 +1669,11 @@ void draw(const AuroraRecompMenu* mp) {
   // ---- 8. Button prompts: Help (debugHeroes only) and Back, each in a pill ----
   {
     const ImU32 white = rgba(255, 255, 255, cA), shadow = rgba(0, 0, 10, 0.6f * cA);
-    const float r = 25.f * s, th = 3.f * s, so = 2.f * s;
-    const float kLab = 1.8f * s;
-    const float ph = 76.f * s, pad = 18.f * s, gap = 14.f * s, ih = 58.f * s;
-    const float aw = 50.f * s, ah = 32.f * s, ath = 6.f * s;
+    // ~0.7x of the first design (user 2026-11-30: prompts too big).
+    const float r = 18.f * s, th = 2.5f * s, so = 2.f * s;
+    const float kLab = 1.35f * s;
+    const float ph = 54.f * s, pad = 13.f * s, gap = 10.f * s, ih = 40.f * s;
+    const float aw = 35.f * s, ah = 22.f * s, ath = 4.5f * s;
     // Button art (or the outline icon until it loads); returns its width. measure: no drawing.
     auto icon = [&](ImVec2 c, bool help, bool measure) {
       const float w = btn_img(dl, style, help ? 2 : 3, c, ih, cA, measure);

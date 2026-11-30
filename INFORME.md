@@ -564,3 +564,7 @@ Ayudas de prueba: `SH_FULL_BLAST=1` mantiene llena la barra de Team Blast (float
 ## v0.8.2 (2026-11-30)
 - 60 FPS: 2 frames en cola como en 0.7 (3 solo interpolando); sin vsync, presentación a ritmo fijo tras el retrace (pace_present).
 - >60 FPS: draws sin pareja toman matrices de un draw emparejado con mismas matrices; emparejado con compensación de cámara.
+
+## v0.8.3 (2026-11-30)
+- AppImage Linux: `tools/package-appimage.sh` (patchelf + appimagetool; libpng/freetype/bzip2/brotli dentro con rpath). `plat::ExeDir()` = carpeta del .AppImage (`$APPIMAGE`), `plat::ResourceDir()` = carpeta del binario (paks, semilla de pipelines via `AuroraBackendConfig::resources_path`).
+- Interpolación >60 (#70): FIFO forzado mientras se interpola (`aurora_force_vsync`); cadencia por FIFO: a múltiplos de 60 (120/180/240) k = rate/60 presents por frame con alpha j/k; a 144/165 (no múltiplos) cadencia fraccionaria (cada present avanza la mezcla 60/rate frames de juego, el present de fin de frame fija alpha 1 y arrastra el sobrante al siguiente), evitando el reloj con jitter. `SH_INTERP_CADENCE=0` vuelve al reloj. Línea timeline retrace + latencia p95; `blend_static` (piezas sin pareja movidas con la cámara). Log present mode en `SH_GFX_INFO`.

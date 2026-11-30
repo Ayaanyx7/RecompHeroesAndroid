@@ -283,6 +283,8 @@ void SettingsLoad(const std::filesystem::path& path) {
         s.pad_led = ParseBool(it->second);
     if (auto it = kv.find("clear_cache_on_exit"); it != kv.end())
         s.clear_cache_on_exit = ParseBool(it->second);
+    if (auto it = kv.find("update_check"); it != kv.end())
+        s.update_check = ParseBool(it->second);
     if (auto it = kv.find("volume"); it != kv.end())
         s.volume = std::clamp(std::atoi(it->second.c_str()), 0, 100);
     if (auto it = kv.find("music_volume"); it != kv.end())
@@ -349,6 +351,7 @@ void SettingsSave() {
         {"subtitle_size", std::to_string(s.subtitle_size)},
         {"renderer", s.renderer == 2 ? "d3d12" : s.renderer == 1 ? "d3d11" : s.renderer == 4 ? "vulkan" : "auto"},
         {"clear_cache_on_exit", s.clear_cache_on_exit ? "true" : "false"},
+        {"update_check", s.update_check ? "true" : "false"},
         {"hud_16_9", s.hud_wide ? "true" : "false"},
         {"model_shine", s.model_shine ? "true" : "false"},
         {"hud_filter", s.hud_filter == 0 ? "original" : s.hud_filter == 2 ? "scale2x" : "bilinear"},

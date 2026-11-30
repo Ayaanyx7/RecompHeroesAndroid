@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Linux AppImage: dist-linux/SonicHeroes-x86_64.AppImage from the build in SH_BUILD_DIR (default
+# ~/shbuild). Same files as the tar.gz (binary, own art .pak, pipeline seed list, license), plus the
+# shared libraries a minimal distro may lack. Nothing from the game: the player's own disc is
+# exported on first run to game/ NEXT TO the .AppImage file (the image itself is read-only;
+# plat::ExeDir() follows $APPIMAGE).
+#
+# Needs: patchelf (apt install patchelf) and appimagetool
+# (https://github.com/AppImage/appimagetool, continuous release; APPIMAGETOOL=/path/to/it, default
+# ~/.local/bin/appimagetool-x86_64.AppImage).
+#
+# Libraries: bundled only what is not part of every desktop (libpng, freetype and its bzip2 /
+# brotli). glibc, libstdc++ / libgcc (a bundled copy older than the system's breaks Mesa), the
+# Vulkan loader, GPU drivers, X11 / Wayland and audio come from the system. The binary finds the
+# bundled ones through its rpath ($ORIGIN/../lib), not LD_LIBRARY_PATH, so the programs it starts
+# (the zenity / kdialog disc picker) keep using the system's.
+set -e
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+BUILD="${SH_BUILD_DIR:-$HOME/shbuild}"
+TOOL="${APPIMAGETOOL:-$HOME/.local/bin/appimagetool-x86_64.AppImage}"
+APPDIR="${TMPDIR:-/tmp}/SonicHeroes.AppDir"
+OUT="$ROOT/dist-linux/SonicHeroes-x86_64.AppImage"
+command -v patchelf >/dev/null || { echo "patchelf missing (apt install patchelf)"; exit 1; }
+[ -x "$TOOL" ] || { echo "appimagetool missing: $TOOL"; exit 1; }
+
+rm -rf "$APPDIR"
+mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/lib"
+cp "$BUILD/bin/SonicHeroes" "$APPDIR/usr/bin/"
+strip --strip-debug "$APPDIR/usr/bin/SonicHeroes" 2>/dev/null || true
+# Read-only files beside the binary (plat::ResourceDir()).
+cp "$ROOT/assets/pipelines/initial_pipeline_cache.db" "$APPDIR/usr/bin/"
+python3 -I "$ROOT/tools/make_pak.py" "$APPDIR/usr/bin/SonicHeroes.pak"
+python3 -I "$ROOT/tools/make_pak.py" "$APPDIR/usr/bin/Launcher.pak" "$ROOT/assets/launcher"  # installer + update window art and font
+cp "$ROOT/assets/pak/fonts/OFL-Nunito.txt" "$APPDIR/usr/bin/"
+
+# Bundled libraries (and theirs).
+KEEP='^(libpng16|libfreetype|libbz2|libbrotlidec|libbrotlicommon)\.so'
+ldd "$APPDIR/usr/bin/SonicHeroes" | awk '/=> \//{print $1, $3}' | while read -r name path; do
+    if echo "$name" | grep -Eq "$KEEP"; then
+        cp -L "$path" "$APPDIR/usr/lib/$name"
+    fi
+done
+patchelf --set-rpath '$ORIGIN/../lib' "$APPDIR/usr/bin/SonicHeroes"
+for lib in "$APPDIR"/usr/lib/*.so*; do patchelf --set-rpath '$ORIGIN' "$lib"; done
+
+cat > "$APPDIR/AppRun" <<'EOF'
+#!/bin/sh
+HERE="$(dirname "$(readlink -f "$0")")"
+exec "$HERE/usr/bin/SonicHeroes" "$@"
+EOF
+chmod +x "$APPDIR/AppRun"
+cp "$ROOT/tools/linux/sonicheroes.desktop" "$APPDIR/"
+cp "$ROOT/tools/linux/sonicheroes.png" "$APPDIR/"
+ln -sf sonicheroes.png "$APPDIR/.DirIcon"
+
+rm -f "$OUT"
+# --appimage-extract-and-run: no FUSE needed to run appimagetool itself (WSL, containers).
+ARCH=x86_64 "$TOOL" --appimage-extract-and-run --no-appstream "$APPDIR" "$OUT"
+ls -la "$OUT"

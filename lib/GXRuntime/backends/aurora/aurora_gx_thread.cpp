@@ -223,6 +223,7 @@ void process(GxChunk& c) {
         switch (ev.type) {
         case GxEventType::Present: {
             pace_present(ev.issued_ns);
+            interp::note_retrace(ev.issued_ns);
             const auto t = PerfClock::now();
             aurora_backend_present_impl();
             g_perf_ms[1] += ms_since(t);

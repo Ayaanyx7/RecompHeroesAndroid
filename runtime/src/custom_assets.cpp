@@ -5,6 +5,7 @@
 // to edit. Delete a file to get the default back. The PC Settings title is cut from the player's
 // own disc.
 #include "runtime.h"
+#include "pak.h"
 #include "platform.h"
 
 #ifdef _WIN32
@@ -75,49 +76,16 @@ void EnsureGdiplus() {
 }
 #endif
 
-// SonicHeroes.pak: "SHPK", u32 version (1), u32 count, then per file: u16 name length, name (UTF-8,
-// '/' separators), u32 size, the file's bytes XOR-ed with a xorshift32 keystream seeded from the name.
-// The files are PNG / JPEG (already compressed). Built by tools/make_pak.py (SonicHeroes.pak from
-// assets/pak/, Launcher.pak from assets/launcher/).
-using PakFiles = std::map<std::string, std::vector<uint8_t>>;
+// SonicHeroes.pak (assets/pak/) and Launcher.pak (assets/launcher/): obfuscated, zstd-compressed
+// files (format in pak.cpp, built by tools/make_pak.py).
 PakFiles ReadPak(const char* file) {
         PakFiles files;
-        std::ifstream in(CustomDir().parent_path() / file, std::ios::binary);
+        std::ifstream in(plat::ResourceDir() / file, std::ios::binary);
         if (!in)
             return files;
         std::vector<uint8_t> all((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-        auto u32 = [&](size_t o) { return uint32_t(all[o]) | all[o + 1] << 8 | all[o + 2] << 16 | uint32_t(all[o + 3]) << 24; };
-        if (all.size() < 12 || std::memcmp(all.data(), "SHPK", 4) != 0 || u32(4) != 1) {
-            Log("%s: formato no valido", file);
-            return files;
-        }
-        const uint32_t count = u32(8);
-        size_t o = 12;
-        for (uint32_t i = 0; i < count; i++) {
-            if (o + 2 > all.size())
-                break;
-            const size_t nlen = all[o] | all[o + 1] << 8;
-            o += 2;
-            if (o + nlen + 4 > all.size())
-                break;
-            std::string name((const char*)&all[o], nlen);
-            o += nlen;
-            const size_t size = u32(o);
-            o += 4;
-            if (o + size > all.size())
-                break;
-            uint32_t x = 2166136261u;
-            for (unsigned char c : name)
-                x = (x ^ c) * 16777619u;
-            x |= 1u;
-            std::vector<uint8_t> data(all.begin() + o, all.begin() + o + size);
-            for (uint8_t& b : data) {
-                x ^= x << 13, x ^= x >> 17, x ^= x << 5;
-                b ^= uint8_t(x);
-            }
-            o += size;
-            files.emplace(std::move(name), std::move(data));
-        }
+        if (!ParsePak(all, files))
+            Log("%s: formato no valido o dañado", file);
         Log("%s: %zu archivos", file, files.size());
         return files;
 }

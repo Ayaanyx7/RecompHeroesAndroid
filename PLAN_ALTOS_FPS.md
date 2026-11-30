@@ -284,5 +284,14 @@ Coste de C:
 
 ## Fusión de draws e interpolación (2026-11-30)
 - Con interpolación activa (>60 FPS en niveles) los draws 3D no se fusionan: la fusión agrupa según igualdad de constantes, que cambia de frame a frame en modelos animados, y rompía el emparejado (grietas y parpadeos, #69).
+
+## Cadencia fraccionaria 144/165 (2026-11-30, #70)
+- Problema abierto del diario: la cadencia por FIFO (`cadence_k`) solo existía para múltiplos de 60 (120/180/240). A 144 y 165 Hz seguía el reloj (`g_lat_ms`, `at`), con jitter → pasos de posición desiguales (temblor que el usuario veía).
+- Hecho en `aurora_interp.cpp`: cadencia **fraccionaria** para rate > 60 no múltiplo de 60 (`cadence_frac`). Se pacea igual que la entera (tick 0,8×sub_ms, la contrapresión de FIFO fija el ritmo), pero la mezcla avanza `60/rate` frames de juego por present (`g_fstep`); el present que cruza 1,0 muestra el frame entero (alpha 1) y arrastra el sobrante (`g_carry`) al frame siguiente, de modo que el paso de posición es constante entre fronteras de frame. Cada frame de juego recibe un número variable de presents (2–3 a 144).
+  - `cadence_on()` = entera o fraccionaria; usada en `pump` (promover cuando `g_done`), en el paso del reloj (0,8×) y en `deadline`.
+  - `SH_INTERP_CADENCE=0` vuelve al reloj para toda frecuencia (comparación).
+  - `g_fstep`/`g_carry` se reinician en `set_active`; `promote` continúa desde `g_carry`.
+- Compila Windows (SonicHeroes + debugHeroes) y Linux (WSL). Nada commiteado ni desplegado a dist.
+- NO probado en ejecución: testdist estaba ocupado por otra instancia (PID 19788, no mía) y la regla prohíbe matar PID ajeno o compartir caché; no lancé instancia rival. La lógica de ritmo/retención de frecuencia es la misma ya validada de la cadencia entera (solo cambia el cálculo de alpha, aritmético). Pendiente prueba del usuario: 144 y 165 Hz deben moverse tan suaves como 120/240; medir presents/s (≈ rate) y fps del juego (57–60) con `SH_INTERP_LOG`.
 - Hecho: se fusiona dentro de la interpolación (`merge_run` en aurora_interp.cpp), después de emparejar: draws consecutivos con mismo estado cuyas parejas del frame anterior también coinciden (o todos sin pareja). Las mezclas coinciden, sin grietas. 2344 -> ~511 draws en Ocean Palace. Atajos: el emparejado para en la primera pareja exacta (d = 0); si las dos parejas iban en el mismo grupo el frame anterior no se comparan sus constantes. SH_INTERP_NO_MERGE=1 la desactiva.
 - Queda ~1.2 ms por frame de juego sobre la fusión vieja: registro y emparejado de cada pieza (2310 en vez de 640).

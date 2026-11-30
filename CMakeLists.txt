@@ -79,6 +79,7 @@ if(SH_PPC_DIR AND EXISTS "${SH_PPC_DIR}/ppc_config.h" AND EXISTS "${CMAKE_CURREN
         runtime/src/hd_font.cpp
         runtime/src/button_icons.cpp
         runtime/src/pad_led.cpp
+        runtime/src/updater.cpp
         runtime/src/pc_previews.cpp
         runtime/src/hd_text.cpp
         runtime/src/debug_watch.cpp
@@ -86,13 +87,15 @@ if(SH_PPC_DIR AND EXISTS "${SH_PPC_DIR}/ppc_config.h" AND EXISTS "${CMAKE_CURREN
         runtime/src/pause_options.cpp
         runtime/src/mods.cpp
         runtime/src/custom_assets.cpp
+        runtime/src/pak.cpp
         runtime/src/menu_assets.cpp
         runtime/src/menu_title_font.cpp
         runtime/src/profiler.cpp)
     if(WIN32)
-        list(APPEND SH_RUNTIME_SOURCES runtime/src/platform_win.cpp runtime/src/installer.cpp runtime/res/app.rc)
+        list(APPEND SH_RUNTIME_SOURCES runtime/src/platform_win.cpp runtime/src/installer.cpp runtime/src/update_window.cpp runtime/res/app.rc)
     else()
-        list(APPEND SH_RUNTIME_SOURCES runtime/src/platform_posix.cpp runtime/src/installer_posix.cpp)
+        list(APPEND SH_RUNTIME_SOURCES runtime/src/platform_posix.cpp runtime/src/installer_posix.cpp
+             runtime/src/update_window_posix.cpp runtime/src/ui_posix.cpp)
         find_package(Threads REQUIRED)
     endif()
     function(sh_game_exe name)
@@ -102,11 +105,13 @@ if(SH_PPC_DIR AND EXISTS "${SH_PPC_DIR}/ppc_config.h" AND EXISTS "${CMAKE_CURREN
             add_executable(${name} ${SH_RUNTIME_SOURCES} ${ARGN})
         endif()
         target_include_directories(${name} PRIVATE runtime/include runtime/src)
-        target_link_libraries(${name} PRIVATE sh_ppc sh_disc GXRuntime::runtime GXRuntime::aurora)
+        # Release version (updater.cpp compares it with the latest GitHub release): bump per release.
+        target_compile_definitions(${name} PRIVATE SH_VERSION="0.8.3")
+        target_link_libraries(${name} PRIVATE sh_ppc sh_disc GXRuntime::runtime GXRuntime::aurora zstd::libzstd)
         if(WIN32)
-            target_link_libraries(${name} PRIVATE winmm comctl32 comdlg32 gdiplus bcrypt dwmapi dbghelp)
+            target_link_libraries(${name} PRIVATE winmm comctl32 comdlg32 gdiplus bcrypt dwmapi dbghelp shell32)
         else()
-            target_link_libraries(${name} PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
+            target_link_libraries(${name} PRIVATE Threads::Threads ${CMAKE_DL_LIBS} imgui)  # imgui: launcher / update window draw lists
             # Finds its data (game/, mods/, ...) next to the executable; no install step.
             set_target_properties(${name} PROPERTIES BUILD_RPATH "$ORIGIN" INSTALL_RPATH "$ORIGIN")
         endif()
@@ -131,5 +136,22 @@ if(SH_PPC_DIR AND EXISTS "${SH_PPC_DIR}/ppc_config.h" AND EXISTS "${CMAKE_CURREN
     if(SH_DEBUG_TOOLS)
         sh_game_exe(debugHeroes runtime/src/debug_tools.cpp)
         target_compile_definitions(debugHeroes PRIVATE SH_DEBUG_TOOLS=1)
+    endif()
+    # Previews of the startup windows, never packaged: debugLauncher.exe opens the install launcher
+    # (even with game/ exported) and exits after it; debugUpdate.exe shows the update modal for a
+    # made-up newer version and only reports the choice (no download, no ini change).
+    # Windows only, small: the window code plus stubs (debug_ui.cpp), not the game.
+    if(WIN32)
+        foreach(ui debugLauncher debugUpdate)
+            if(ui STREQUAL "debugUpdate")
+                add_executable(${ui} WIN32 runtime/src/debug_ui.cpp runtime/src/pak.cpp runtime/src/update_window.cpp runtime/res/app.rc)
+                target_compile_definitions(${ui} PRIVATE SH_DEBUG_UPDATE=1 SH_VERSION="0.8.3")
+            else()
+                add_executable(${ui} WIN32 runtime/src/debug_ui.cpp runtime/src/pak.cpp runtime/src/installer.cpp runtime/res/app.rc)
+                target_compile_definitions(${ui} PRIVATE SH_DEBUG_LAUNCHER=1)
+            endif()
+            target_include_directories(${ui} PRIVATE runtime/include runtime/src)
+            target_link_libraries(${ui} PRIVATE sh_disc zstd::libzstd gdiplus dwmapi shell32 comdlg32 bcrypt)
+        endforeach()
     endif()
 endif()

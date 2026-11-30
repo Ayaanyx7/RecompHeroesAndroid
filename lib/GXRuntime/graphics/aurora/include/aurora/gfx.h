@@ -32,6 +32,10 @@ const AuroraStats* aurora_get_stats();
 float aurora_get_fps();
 
 void aurora_enable_vsync(bool enabled);
+/* Classic vsync (FIFO) regardless of the user's choice while force is set: frame interpolation
+   presents one image per display refresh; without it (mailbox) its own clock drifted against the
+   refreshes and an in-between image was now and then dropped or shown twice (jumps at 180 FPS). */
+void aurora_force_vsync(bool force);
 
 /*
  * EFB readback (GXRuntime recomp patch): arm a one-shot copy of the next

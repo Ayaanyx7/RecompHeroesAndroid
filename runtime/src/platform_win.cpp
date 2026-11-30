@@ -90,6 +90,7 @@ std::filesystem::path ExeDir() {
     GetModuleFileNameW(nullptr, buf, (DWORD)std::size(buf));
     return std::filesystem::path(buf).parent_path();
 }
+std::filesystem::path ResourceDir() { return ExeDir(); }
 std::filesystem::path UserDataDir() {
     const wchar_t* appdata = _wgetenv(L"APPDATA");
     if (appdata == nullptr)

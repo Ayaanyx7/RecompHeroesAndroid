@@ -8,11 +8,12 @@ BUILD="${SH_BUILD_DIR:-$HOME/shbuild}"
 OUT="$ROOT/dist-linux/SonicHeroes"
 mkdir -p "$OUT"
 # Refresh only our files; game/, saves/, mods/, custom/ in an existing folder are the player's.
-rm -f "$OUT/SonicHeroes" "$OUT/SonicHeroes.pak" "$OUT/initial_pipeline_cache.db" "$OUT"/*.txt
+rm -f "$OUT/SonicHeroes" "$OUT/SonicHeroes.pak" "$OUT/Launcher.pak" "$OUT/initial_pipeline_cache.db" "$OUT"/*.txt
 cp "$BUILD/bin/SonicHeroes" "$OUT/"
 strip --strip-debug "$OUT/SonicHeroes" 2>/dev/null || true
 cp "$ROOT/assets/pipelines/initial_pipeline_cache.db" "$OUT/"
 python3 -I "$ROOT/tools/make_pak.py" "$OUT/SonicHeroes.pak"
+python3 -I "$ROOT/tools/make_pak.py" "$OUT/Launcher.pak" "$ROOT/assets/launcher"  # installer + update window art and font
 cp "$ROOT/assets/pak/fonts/OFL-Nunito.txt" "$OUT/"
 cat > "$OUT/LEEME.txt" <<'EOF'
 Sonic Heroes (recompilación nativa) - Linux x86-64
@@ -26,6 +27,6 @@ Ajustes: SonicHeroes.ini (se crea al arrancar) o F1 dentro del juego.
 Partidas: saves/. Caché de shaders: ~/.local/share/Sonic Heroes/.
 EOF
 tar -C "$ROOT/dist-linux" -czf "$ROOT/dist-linux/SonicHeroes-Linux.tar.gz" \
-    SonicHeroes/SonicHeroes SonicHeroes/SonicHeroes.pak SonicHeroes/initial_pipeline_cache.db \
+    SonicHeroes/SonicHeroes SonicHeroes/SonicHeroes.pak SonicHeroes/Launcher.pak SonicHeroes/initial_pipeline_cache.db \
     SonicHeroes/OFL-Nunito.txt SonicHeroes/LEEME.txt
 ls -la "$ROOT/dist-linux/SonicHeroes-Linux.tar.gz"
