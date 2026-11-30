@@ -17,6 +17,9 @@
 #if GXRUNTIME_HAS_AURORA_RECOMP
 // gxcore substrate submission lives in the Aurora fork (lib/gfx/gxcore_draw.cpp),
 // linked into this binary via aurora::gx.
+namespace aurora::gfx {
+extern bool g_deepFrameQueue;  // common.cpp: 3 frame slots in use (interpolation), else 2
+}  // namespace aurora::gfx
 namespace aurora::gfx::gxcore {
 bool submit_draw_plan(const gxruntime::gxcore::DrawPlan& plan);
 void copy_efb_to_texture(const gxruntime::gxcore::EfbCopyCommand& cmd);
@@ -861,6 +864,7 @@ void aurora_backend_present_impl(void) {
     gx_aurora::interp::set_active(gx_aurora::interp::wanted() && gx_aurora::gx_thread_active() &&
                                   gx_aurora::g_gx_core_enabled && !gx_aurora::g_should_quit);
     gxruntime::gxcore::g_interp_no_merge_3d = gx_aurora::interp::active();  // merged after pairing
+    aurora::gfx::g_deepFrameQueue = gx_aurora::interp::active();          // 3 frames in flight
     if (gx_aurora::interp::active()) {
         gx_aurora::g_shadow_transform_next_draw_index = 0;
     } else

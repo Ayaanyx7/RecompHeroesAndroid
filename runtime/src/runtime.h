@@ -77,6 +77,7 @@ void DevicesInit();
 void DevicesUpdate(uint64_t now_tb);  // fire due timed events
 bool ExternalInterruptPending();
 uint64_t NextDeviceDeadline();  // timebase ticks, UINT64_MAX if none
+long long LastRetraceSteadyNs();  // devices.cpp: present pacing
 void RequestEarlyRetrace();     // next VI retrace fires now (frames the game did not draw)
 void NoteFrameDrawn();          // GXCopyDisp: this game frame produced a picture
 void SignalPeFinish();

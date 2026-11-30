@@ -12,7 +12,9 @@
 
 #include "aurora_backend_private.h"
 
+#include <algorithm>
 #include <atomic>
+#include <iterator>
 #include <chrono>
 #include <cstdlib>
 #include <condition_variable>
@@ -77,6 +79,8 @@ std::thread::id g_render_thread;
 unsigned long g_render_os_tid = 0;
 unsigned long g_game_os_tid = 0;
 void (*g_present_callback)() = nullptr;
+std::int64_t (*g_retrace_source)() = nullptr;
+std::atomic<bool> g_pace_presents{false};  // pace_present on (settings: vsync off)  // steady_clock ns of the game frame's VI retrace
 // perf.log: render-thread time split: GX parse+draw (feed), present (aurora end frame + swap).
 double g_perf_ms[2] = {};
 // perf.log: fences (GXSetDrawSync / GXDrawDone) completed, total and worst issue->done latency.
@@ -111,6 +115,74 @@ void publish() {
 constexpr std::size_t kFeedPiece = 1024;
 
 void feed_piece(const std::uint8_t* p, std::size_t n);
+
+// 60 FPS without vsync (mailbox, the default): a game frame is presented at a steady point after its
+// VI retrace (the console shows a frame at a retrace), not as soon as it is drawn. Mailbox shows a
+// frame at the first refresh after it is done; the moment it is done varies by a few milliseconds
+// with the game's and the renderer's work, and on a 120-240 Hz display that moved frames across
+// refreshes (held 2, 3 or 4 refreshes: a choppy 60, #70). With vsync on, the swap chain's wait
+// already ties presents to the display: off. The point is when frames have been ready lately (95th
+// percentile of the last 64) plus 1 ms, at most 9 ms after the retrace; a frame ready later is
+// presented at once. Not while interpolating (it has its own clock). The wait ignores the game
+// waiting on this thread (it does GXDrawDone right after each frame and then idles until the next
+// retrace), but when the game misses a retrace (loading, heavy scenes) pacing pauses for a second:
+// holding a busy game slowed it down (a load spike once held every frame ~14 ms for 20 s).
+void pace_present(std::int64_t retrace_ns) {
+    if (!g_pace_presents.load(std::memory_order_relaxed) || retrace_ns == 0 || interp::active() || g_should_quit)
+        return;
+    using namespace std::chrono;
+    const std::int64_t now_ns = duration_cast<nanoseconds>(steady_clock::now().time_since_epoch()).count();
+    const double ready = static_cast<double>(now_ns - retrace_ns) * 1e-6;
+    static std::int64_t s_last_retrace = 0;
+    static int s_pause = 0;  // frames left without pacing
+    const std::int64_t gap = retrace_ns - s_last_retrace;
+    s_last_retrace = retrace_ns;
+    if (gap > 17500000 || gap < 15800000)  // missed (or an early) retrace: the game is busy / loading
+        s_pause = 60;
+    if (ready < 0.0 || ready > 33.0)  // no usable retrace (a stall)
+        return;
+    static float s_ready[64] = {};
+    static unsigned s_n = 0;
+    s_ready[s_n++ & 63u] = static_cast<float>(ready);
+    if (s_pause > 0) {
+        --s_pause;
+        return;
+    }
+    if (s_n < 64u)
+        return;
+    float sorted[64];
+    std::copy(std::begin(s_ready), std::end(s_ready), sorted);
+    std::nth_element(sorted, sorted + 60, sorted + 64);  // 4th latest of 64
+    const double s_lat = std::min(static_cast<double>(sorted[60]) + 1.0, 9.0);
+    if (ready >= s_lat)
+        return;
+    const auto target = steady_clock::time_point(
+        duration_cast<steady_clock::duration>(nanoseconds(retrace_ns + static_cast<std::int64_t>(s_lat * 1e6))));
+    for (;;) {
+        const auto now = steady_clock::now();
+        if (now >= target || g_should_quit)
+            break;
+        const auto left = target - now;
+        if (left > microseconds(1500))
+            std::this_thread::sleep_for(left - microseconds(1200));
+        else
+            std::this_thread::yield();
+    }
+    static const bool s_log = std::getenv("SH_PACE_LOG") != nullptr;
+    static int s_logn = 0;
+    if (s_log && ++s_logn > 1500 && s_logn < 2100) {
+        static FILE* f = std::fopen("pace.log", "w");
+        static std::int64_t s_last_r = 0, s_last_p = 0;
+        const std::int64_t p = duration_cast<nanoseconds>(steady_clock::now().time_since_epoch()).count();
+        if (f != nullptr) {
+            std::fprintf(f, "dR %.2f ready %.2f lat %.2f dP %.2f late %.2f\n", (retrace_ns - s_last_r) * 1e-6, ready, s_lat,
+                         (p - s_last_p) * 1e-6, (p - retrace_ns) * 1e-6 - s_lat);
+            std::fflush(f);
+        }
+        s_last_r = retrace_ns;
+        s_last_p = p;
+    }
+}
 
 void feed(const std::uint8_t* p, std::size_t n) {
     while (n != 0) {
@@ -150,6 +222,7 @@ void process(GxChunk& c) {
         pos = ev.fifo_offset;
         switch (ev.type) {
         case GxEventType::Present: {
+            pace_present(ev.issued_ns);
             const auto t = PerfClock::now();
             aurora_backend_present_impl();
             g_perf_ms[1] += ms_since(t);
@@ -225,7 +298,9 @@ void gx_thread_display_list(const void* data, u32 size) {
 }
 
 void gx_thread_present() {
-    g_cur->events.push_back({g_cur->fifo.size(), GxEventType::Present, 0, 0, 0});
+    GxEvent ev{g_cur->fifo.size(), GxEventType::Present, 0, 0, 0};
+    ev.issued_ns = g_retrace_source != nullptr ? g_retrace_source() : 0;  // Present: its retrace
+    g_cur->events.push_back(ev);
     {
         std::lock_guard lk(g_mutex);
         ++g_frames_in_flight;
@@ -272,6 +347,10 @@ void dol_aurora_gx_fence(void (*callback)(unsigned), unsigned arg) {
 }
 
 void dol_aurora_set_present_callback(void (*callback)(void)) { gx_aurora::g_present_callback = callback; }
+void dol_aurora_set_present_pacing(int on) { gx_aurora::g_pace_presents.store(on != 0, std::memory_order_relaxed); }
+void dol_aurora_set_retrace_source(long long (*source)(void)) {
+    gx_aurora::g_retrace_source = reinterpret_cast<std::int64_t (*)()>(source);
+}
 
 // OS thread id of the render thread (Windows; 0 elsewhere): the hang watchdog walks its stack.
 unsigned long dol_aurora_render_tid() { return gx_aurora::g_render_os_tid; }

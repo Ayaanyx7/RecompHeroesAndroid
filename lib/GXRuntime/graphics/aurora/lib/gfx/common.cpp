@@ -1163,10 +1163,19 @@ static bool wait_for_staging_buffer(size_t slot) {
   }
 }
 
+// Frame interpolation queues in-between frames: 3 frame slots. Without it, 2 in flight as before
+// v0.8 (the third slot let the renderer run a frame further ahead of the display: 60 FPS felt
+// choppier than v0.7, #70).
+bool g_deepFrameQueue = false;
+
 static size_t acquire_frame_slot() {
   ZoneScopedN("Acquire frame slot");
   const auto waitStart = PresentClock::now();
   while (true) {
+    if (!g_deepFrameQueue && g_frameSlots.free_count() < FrameSlotCount - 1) {
+      wait_for_gpu_progress(std::chrono::microseconds{100});
+      continue;
+    }
     if (const auto slot = g_frameSlots.try_acquire()) {
       const auto waitDuration = PresentClock::now() - waitStart;
       const double waitMs = std::chrono::duration<double, std::milli>{waitDuration}.count();

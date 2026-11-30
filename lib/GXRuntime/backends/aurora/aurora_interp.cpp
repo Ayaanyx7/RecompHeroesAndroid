@@ -49,6 +49,9 @@ struct Entry {
     bool copy = false;
     bool blend = false;  // eligible for blending (3D, regular pass)
     int prev = -1;       // paired draw of the previous frame
+    // Unpaired, but a paired draw of this frame has the same matrices (level pieces whose vertex
+    // count changes from frame to frame): that draw's partner, whose matrices it blends (#70).
+    int mprev = -1;
     std::uint64_t key = 0;
     gxc::DrawPlan plan;
     gxc::EfbCopyCommand cmd{};
@@ -83,6 +86,8 @@ bool g_first_pending = false;  // the latest frame has not been presented yet (f
 bool g_retry = false;          // an in-between frame is due but no frame slot was free
 Clock::time_point g_next{};
 std::uint64_t g_merge_n = 0;      // 3D draws merged after pairing (interp.log)
+std::uint64_t g_split_n = 0;      // pieces of one object paired apart (cracks, interp.log)
+std::uint64_t g_adopt_n = 0;      // unpaired draws blended with a same-matrix draw's partner
 std::uint32_t g_cur_bind_gen = 0;  // bind group generation of g_cur's capture
 std::uint64_t g_skip_stale = 0;
 float g_snap_dist = 200.f;  // view-space jump (game units) drawn without blending
@@ -149,6 +154,107 @@ bool jumped(const gxc::DrawPlan& a, const gxc::DrawPlan& b) {
     return std::fabs(a.constants.projection[3][3] - b.constants.projection[3][3]) > 0.5f;
 }
 
+// Camera motion between the two frames: D = C * P^-1, with C and P a static object's position
+// matrices now and before (the same for every static object). Pairing compares the draws after
+// moving the previous frame's positions by D: identical pieces (block tops, pillars) closer together
+// than the camera's sweep in one frame paired with the wrong copy and were blended between two
+// places (#70). SH_INTERP_NOCAM=1 turns it off.
+struct Affine {
+    float m[3][4];
+};
+
+bool affine_inverse(const float (*p)[4], Affine& o) {
+    const float a = p[0][0], b = p[0][1], c = p[0][2];
+    const float d = p[1][0], e = p[1][1], f = p[1][2];
+    const float g = p[2][0], h = p[2][1], k = p[2][2];
+    const float A = e * k - f * h, B = f * g - d * k, C = d * h - e * g;
+    const float det = a * A + b * B + c * C;
+    if (!(std::fabs(det) > 1e-12f))
+        return false;
+    const float id = 1.f / det;
+    const float r[3][3] = {{A * id, (c * h - b * k) * id, (b * f - c * e) * id},
+                           {B * id, (a * k - c * g) * id, (c * d - a * f) * id},
+                           {C * id, (b * g - a * h) * id, (a * e - b * d) * id}};
+    for (int i = 0; i < 3; ++i) {
+        o.m[i][0] = r[i][0];
+        o.m[i][1] = r[i][1];
+        o.m[i][2] = r[i][2];
+        o.m[i][3] = -(r[i][0] * p[0][3] + r[i][1] * p[1][3] + r[i][2] * p[2][3]);
+    }
+    return true;
+}
+
+void affine_mul(const float (*c)[4], const Affine& b, Affine& o) {
+    for (int i = 0; i < 3; ++i) {
+        for (int j = 0; j < 4; ++j)
+            o.m[i][j] = c[i][0] * b.m[0][j] + c[i][1] * b.m[1][j] + c[i][2] * b.m[2][j];
+        o.m[i][3] += c[i][3];
+    }
+}
+
+bool affine_close(const Affine& x, const Affine& y) {
+    for (int i = 0; i < 3; ++i) {
+        for (int j = 0; j < 3; ++j)
+            if (std::fabs(x.m[i][j] - y.m[i][j]) > 2e-3f)
+                return false;
+        if (std::fabs(x.m[i][3] - y.m[i][3]) > 0.5f + 2e-3f * std::fabs(x.m[i][3]))
+            return false;
+    }
+    return true;
+}
+
+Affine g_cam{};
+bool g_cam_ok = false;
+std::uint64_t g_cam_n = 0;  // frames with a camera estimate (interp.log)
+
+// D from the draws whose key is unique in both frames; the value most of them agree on (moving
+// objects disagree). by_key: the previous frame's draws by key.
+void estimate_camera(const std::unordered_map<std::uint64_t, std::vector<int>>& by_key) {
+    g_cam_ok = false;
+    static const bool s_off = std::getenv("SH_INTERP_NOCAM") != nullptr;
+    if (s_off || !g_prev->valid)
+        return;
+    static std::unordered_map<std::uint64_t, int> count;
+    count.clear();
+    for (std::size_t i = 0; i < g_cur->n; ++i) {
+        const Entry& e = g_cur->e[i];
+        if (!e.copy && e.blend)
+            ++count[e.key];
+    }
+    static std::vector<Affine> cand;
+    cand.clear();
+    // Spread the samples over the frame (the level first, objects and characters later).
+    const std::size_t stride = std::max<std::size_t>(1, g_cur->n / 256);
+    for (std::size_t i = 0; i < g_cur->n && cand.size() < 48; i += stride) {
+        const Entry& e = g_cur->e[i];
+        if (e.copy || !e.blend || count[e.key] != 1)
+            continue;
+        auto it = by_key.find(e.key);
+        if (it == by_key.end() || it->second.size() != 1)
+            continue;
+        Affine inv, d;
+        if (!affine_inverse(g_prev->e[it->second[0]].plan.constants.posnormalmatrix, inv))
+            continue;
+        affine_mul(e.plan.constants.posnormalmatrix, inv, d);
+        cand.push_back(d);
+    }
+    int best = -1, best_votes = 0;
+    for (std::size_t i = 0; i < cand.size(); ++i) {
+        int votes = 0;
+        for (std::size_t j = 0; j < cand.size(); ++j)
+            votes += affine_close(cand[i], cand[j]) ? 1 : 0;
+        if (votes > best_votes) {
+            best_votes = votes;
+            best = static_cast<int>(i);
+        }
+    }
+    if (best >= 0 && best_votes >= 3) {
+        g_cam = cand[best];
+        g_cam_ok = true;
+        ++g_cam_n;
+    }
+}
+
 void pair_frames() {
     // key -> indices of the previous frame's draws with that key
     static std::unordered_map<std::uint64_t, std::vector<int>> by_key;
@@ -163,6 +269,7 @@ void pair_frames() {
         if (!e.copy && e.blend)
             by_key[e.key].push_back(static_cast<int>(i));
     }
+    estimate_camera(by_key);
     std::uint64_t eligible = 0, paired = 0, jumps = 0;
     for (std::size_t i = 0; i < g_cur->n; ++i) {
         Entry& e = g_cur->e[i];
@@ -183,12 +290,17 @@ void pair_frames() {
                 continue;
             float tj[3];
             translation(g_prev->e[j].plan, tj);
+            if (g_cam_ok) {  // where it would be now if it stood still
+                const float x = tj[0], y = tj[1], z = tj[2];
+                for (int r = 0; r < 3; ++r)
+                    tj[r] = g_cam.m[r][0] * x + g_cam.m[r][1] * y + g_cam.m[r][2] * z + g_cam.m[r][3];
+            }
             const float d = dist2(t, tj);
             if (best < 0 || d < best_d) {
                 best = j;
                 best_d = d;
             }
-            if (d == 0.f || ++scanned >= 96)  // same place: the one the full scan would pick
+            if (d <= 1e-4f || ++scanned >= 96)  // same place: the one the full scan would pick
                 break;
         }
         if (best < 0)
@@ -200,6 +312,76 @@ void pair_frames() {
         }
         e.prev = best;
         ++paired;
+    }
+    // Unpaired draws (a level piece whose vertex count changed, so its key did) take the matrices
+    // of a paired draw with the same matrices this frame: drawn at the latest matrices while the
+    // rest of the level blended, they stood apart from it by up to a frame of camera motion (#70).
+    {
+        static std::unordered_map<std::uint64_t, int> by_mtx;
+        by_mtx.clear();
+        const auto mtx_hash = [](const gxc::VertexShaderConstants& c) {
+            std::uint64_t h = 0x9AE16A3B2F90404Full;
+            std::uint32_t w[12 + 16];
+            std::memcpy(w, c.posnormalmatrix, 12 * sizeof(float));
+            std::memcpy(w + 12, c.projection, 16 * sizeof(float));
+            for (std::uint32_t v : w)
+                h = mix(h, v);
+            return h;
+        };
+        const auto same_mtx = [](const gxc::VertexShaderConstants& a, const gxc::VertexShaderConstants& b) {
+            return std::memcmp(a.posnormalmatrix, b.posnormalmatrix, sizeof a.posnormalmatrix) == 0 &&
+                   std::memcmp(a.projection, b.projection, sizeof a.projection) == 0;
+        };
+        bool any_unpaired = false;
+        for (std::size_t i = 0; i < g_cur->n; ++i) {
+            Entry& e = g_cur->e[i];
+            e.mprev = -1;
+            if (e.copy || !e.blend)
+                continue;
+            if (e.prev >= 0)
+                by_mtx.emplace(mtx_hash(e.plan.constants), static_cast<int>(i));
+            else
+                any_unpaired = true;
+        }
+        if (any_unpaired && !by_mtx.empty()) {
+            for (std::size_t i = 0; i < g_cur->n; ++i) {
+                Entry& e = g_cur->e[i];
+                if (e.copy || !e.blend || e.prev >= 0)
+                    continue;
+                auto it = by_mtx.find(mtx_hash(e.plan.constants));
+                if (it == by_mtx.end())
+                    continue;
+                const Entry& m = g_cur->e[it->second];
+                if (same_mtx(m.plan.constants, e.plan.constants)) {
+                    e.mprev = m.prev;
+                    ++g_adopt_n;
+                }
+            }
+        }
+    }
+    // Pieces of one object (consecutive draws with the same position matrix) blended from different
+    // matrices: a crack (#70). Counted for interp.log.
+    for (std::size_t i = 1; i < g_cur->n; ++i) {
+        const Entry& a = g_cur->e[i - 1];
+        const Entry& b = g_cur->e[i];
+        if (a.copy || b.copy || !a.blend || !b.blend ||
+            std::memcmp(a.plan.constants.posnormalmatrix, b.plan.constants.posnormalmatrix, 12 * sizeof(float)) != 0)
+            continue;
+        const int sa = a.prev >= 0 ? a.prev : a.mprev;
+        const int sb = b.prev >= 0 ? b.prev : b.mprev;
+        if (sa < 0 && sb < 0)
+            continue;
+        const auto apart = [](const float (*x)[4], const float (*y)[4]) {  // visibly different
+            for (int r = 0; r < 3; ++r)
+                for (int c = 0; c < 4; ++c)
+                    if (std::fabs(x[r][c] - y[r][c]) > (c == 3 ? 0.05f : 1e-3f))
+                        return true;
+            return false;
+        };
+        if (sa < 0 || sb < 0 ||
+            apart(g_prev->e[sa].plan.constants.posnormalmatrix, g_prev->e[sb].plan.constants.posnormalmatrix)) {
+            ++g_split_n;
+        }
     }
     // Most draws jumping together: a camera cut, draw the frame as it is.
     g_snap_frame = paired + jumps > 8 && jumps * 2 > paired + jumps;
@@ -218,13 +400,16 @@ void pair_frames() {
             std::fprintf(s_f, "[interp] %.1f presents/s, ", secs > 0 ? double(g_presents - s_p) / secs : 0.0);
         s_t = tn;
         s_p = g_presents;
-        if (s_f != nullptr) std::fprintf(s_f, "frame %llu: draws %zu, 3D %llu, paired %llu (%.1f%%), jumps %llu, merged %llu/frame%s\n",
+        if (s_f != nullptr) std::fprintf(s_f, "frame %llu: draws %zu, 3D %llu, paired %llu (%.1f%%), jumps %llu, merged %llu/frame, split %llu, adopted %llu, cam %llu%s\n",
                      static_cast<unsigned long long>(g_frames), g_cur->n,
                      static_cast<unsigned long long>(eligible), static_cast<unsigned long long>(paired),
                      eligible ? 100.0 * static_cast<double>(paired) / static_cast<double>(eligible) : 0.0,
                      static_cast<unsigned long long>(jumps),
-                     static_cast<unsigned long long>(g_merge_n / 120u), g_snap_frame ? " CUT" : "");
+                     static_cast<unsigned long long>(g_merge_n / 120u), static_cast<unsigned long long>(g_split_n), static_cast<unsigned long long>(g_adopt_n), static_cast<unsigned long long>(g_cam_n), g_snap_frame ? " CUT" : "");
         g_merge_n = 0;
+        g_split_n = 0;
+        g_adopt_n = 0;
+        g_cam_n = 0;
         if (s_f != nullptr) {
             std::fprintf(s_f, "    first %.2f ms (max %.1f) x%llu, again %.2f ms (max %.1f) x%llu, skip slot %llu full %llu, snaps %llu, jumped draws %llu\n",
                          g_first_n ? g_first_ms / double(g_first_n) : 0.0, g_first_max, static_cast<unsigned long long>(g_first_n),
@@ -249,9 +434,10 @@ inline void lerp_wrap(float* out, const float* a, const float* b, std::size_t n,
         out[i] = std::fabs(b[i] - a[i]) > 0.5f ? b[i] : a[i] + (b[i] - a[i]) * t;
 }
 
-// out starts as a copy of b (the latest); blocks equal in both frames stay as they are.
+// out starts as a copy of b (the latest); blocks equal in both frames stay as they are. matrices_only:
+// a borrowed partner (Entry::mprev), only its position/normal and projection matrices apply.
 void blend(gxc::VertexShaderConstants& out, const gxc::VertexShaderConstants& a,
-           const gxc::VertexShaderConstants& b, float t) {
+           const gxc::VertexShaderConstants& b, float t, bool matrices_only = false) {
     const auto part = [t](float* o, const float* pa, const float* pb, std::size_t n, bool wrap) {
         if (std::memcmp(pa, pb, n * sizeof(float)) == 0)
             return;
@@ -262,6 +448,8 @@ void blend(gxc::VertexShaderConstants& out, const gxc::VertexShaderConstants& a,
     };
     part(&out.posnormalmatrix[0][0], &a.posnormalmatrix[0][0], &b.posnormalmatrix[0][0], 6 * 4, false);
     part(&out.projection[0][0], &a.projection[0][0], &b.projection[0][0], 4 * 4, false);
+    if (matrices_only)
+        return;
     part(&out.texmatrices[0][0], &a.texmatrices[0][0], &b.texmatrices[0][0], 24 * 4, true);
     part(&out.transformmatrices[0][0], &a.transformmatrices[0][0], &b.transformmatrices[0][0], 30 * 4, false);
     part(&out.transformmatrices[30][0], &a.transformmatrices[30][0], &b.transformmatrices[30][0], 34 * 4, true);
@@ -273,6 +461,13 @@ void blend(gxc::VertexShaderConstants& out, const gxc::VertexShaderConstants& a,
     }
 }
 
+// The previous-frame draw an entry blends from: its partner, else a borrowed one (matrices only).
+inline int blend_src(const Entry& e) { return e.prev >= 0 ? e.prev : e.mprev; }
+
+void blend_entry(gxc::VertexShaderConstants& out, const Entry& e, const gxc::VertexShaderConstants& latest, float t) {
+    blend(out, g_prev->e[blend_src(e)].plan.constants, latest, t, e.prev < 0);
+}
+
 // 3D draws are not merged by gxcore while interpolating (a grouping that changes from frame to
 // frame left draws unpaired: cracks and flicker, #69). They are merged here, after pairing: a run
 // of consecutive draws with the same state and constants whose previous-frame partners also share
@@ -282,8 +477,8 @@ std::vector<float> g_mv;
 std::vector<std::uint16_t> g_mi;
 
 bool same_blend(const Entry& a, const Entry& b) {
-    if (a.prev < 0 || b.prev < 0)
-        return a.prev < 0 && b.prev < 0;
+    if (a.prev < 0 || b.prev < 0)  // unpaired: the same borrowed matrices (or none)
+        return a.prev < 0 && b.prev < 0 && a.mprev == b.mprev;
     const Entry& ea = g_prev->e[a.prev];
     const Entry& eb = g_prev->e[b.prev];
     if (ea.head >= 0 && ea.head == eb.head)  // drawn as one last frame: same constants
@@ -355,9 +550,9 @@ void draw_first(float alpha) {
         if (e.cap == nullptr)
             e.cap = aurora::gfx::gxcore::capture_new();
         aurora::gfx::gxcore::capture_begin(e.cap);
-        if (blend_on && e.prev >= 0) {
+        if (blend_on && blend_src(e) >= 0) {
             const gxc::VertexShaderConstants latest = e.plan.constants;
-            blend(e.plan.constants, g_prev->e[e.prev].plan.constants, latest, alpha);
+            blend_entry(e.plan.constants, e, latest, alpha);
             aurora::gfx::gxcore::submit_draw_plan(e.plan);
             e.plan.constants = latest;
         } else {
@@ -413,7 +608,7 @@ void draw_again(float alpha) {
     const bool blend_on_est = alpha < 0.999f && !g_snap_frame && g_prev->valid;
     std::uint64_t pushes = 0;
     for (std::size_t i = 0; i < g_cur->n; ++i)
-        if (!g_cur->e[i].copy && !g_cur->e[i].absorbed && g_cur->e[i].prev >= 0 &&
+        if (!g_cur->e[i].copy && !g_cur->e[i].absorbed && blend_src(g_cur->e[i]) >= 0 &&
             (blend_on_est || g_cur->first_blended))
             ++pushes;
     constexpr std::uint64_t kMargin = 4ull << 20;  // EFB copies, overlay, end-of-frame padding
@@ -437,11 +632,11 @@ void draw_again(float alpha) {
         }
         if (e.cap == nullptr || e.absorbed)
             continue;
-        if (blend_on && e.prev >= 0) {
+        if (blend_on && blend_src(e) >= 0) {
             vs = e.plan.constants;
-            blend(vs, g_prev->e[e.prev].plan.constants, e.plan.constants, alpha);
+            blend_entry(vs, e, e.plan.constants, alpha);
             aurora::gfx::gxcore::capture_replay(e.cap, &vs);
-        } else if (e.prev >= 0 && g_cur->first_blended) {
+        } else if (blend_src(e) >= 0 && g_cur->first_blended) {
             // The captured uniforms hold the first present's blend: the latest constants now.
             aurora::gfx::gxcore::capture_replay(e.cap, &e.plan.constants);
         } else {
@@ -483,6 +678,7 @@ void record_plan(const gxc::DrawPlan& plan) {
     e.blend = !plan.ui_2d && plan.opt_role == 0 && plan.sub_pass == 0;
     e.key = e.blend ? draw_key(plan) : 0;  // before its vertices move
     e.prev = -1;
+    e.mprev = -1;
     e.head = -1;
     // Take the plan's vertex/index vectors (the sink recycles them right after this call) and hand
     // it ours back, so nothing is copied and both keep their capacity.

@@ -560,3 +560,7 @@ Ayudas de prueba: `SH_FULL_BLAST=1` mantiene llena la barra de Team Blast (float
 - Fuente HD: `HdFontAtlas` (runtime/src/hd_font.cpp) ya no descarta el atlas de texto entero por una celda con color o con tinta bajo las 21 filas. Esas celdas se suavizan y el resto de letras sale en Nunito.
 - Ventana durante cargas: el hilo de render (aurora_gx_thread.cpp) también atiende eventos entre chunks sin present tras 200 ms. Antes, una carga larga podía hacer que Windows cerrara el juego como "no responde".
 - Watchdog (main.cpp): si el bucle de render no avanza en 4 s, escribe `cuelgue: …` en el log, con la fase del render y la función del juego (lr). También avisa al reanudarse.
+
+## v0.8.2 (2026-11-30)
+- 60 FPS: 2 frames en cola como en 0.7 (3 solo interpolando); sin vsync, presentación a ritmo fijo tras el retrace (pace_present).
+- >60 FPS: draws sin pareja toman matrices de un draw emparejado con mismas matrices; emparejado con compensación de cámara.

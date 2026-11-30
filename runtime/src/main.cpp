@@ -744,6 +744,7 @@ static int RunGameImpl() {
     // this thread (window/WebGPU owner) parses, renders and presents in parallel.
     // SH_GX_SINGLE_THREAD=1 keeps the old single-thread path.
     if (!plat::HasEnv("SH_GX_SINGLE_THREAD")) {
+        dol_aurora_set_retrace_source([] { return LastRetraceSteadyNs(); });
         dol_aurora_set_present_callback([] {
             PerfPresent();
             const auto t = std::chrono::steady_clock::now();

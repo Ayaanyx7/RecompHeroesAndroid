@@ -41,6 +41,11 @@ void dol_aurora_gx_sync(void);
 void dol_aurora_gx_fence(void (*callback)(unsigned), unsigned arg);
 // Called on the render thread after each presented frame.
 void dol_aurora_set_present_callback(void (*callback)(void));
+/* steady_clock time (ns) of the VI retrace the current game frame started at: presents are paced
+   from it at 60 FPS (aurora_gx_thread.cpp pace_present). Called on the game thread. */
+void dol_aurora_set_retrace_source(long long (*source)(void));
+/* Present pacing at 60 FPS (non-zero: on). The runtime turns it on with vsync off. */
+void dol_aurora_set_present_pacing(int on);
 
 #ifdef __cplusplus
 }

@@ -245,7 +245,14 @@ void PerfPresent() {
         static const bool avg_log = std::getenv("SH_PERF_AVG") != nullptr;
         if (avg_log) {
             static double a_start = 0, a_parse = 0, a_present = 0, a_menu = 0, a_max = 0;
-            static unsigned a_n = 0, a_draws = 0;
+            static unsigned a_n = 0, a_draws = 0, a_long = 0, a_short = 0;
+            {  // pacing at 60 on a 180 Hz display: presents not 3 refreshes apart (judder)
+                static long long s_slot = -1;
+                const long long slot = static_cast<long long>(t * 180.0);
+                a_long += (s_slot >= 0 && slot - s_slot != 3) ? 1u : 0u;
+                s_slot = slot;
+            }
+            a_short += (ms < 14.0 || ms > 19.4) ? 1u : 0u;  // interval off 16.7 by >2.7 ms
             a_parse += rms[0];
             a_present += rms[1];
             a_menu += menu;
@@ -255,11 +262,11 @@ void PerfPresent() {
             if (a_start == 0)
                 a_start = t;
             if (t - a_start >= 1.0) {
-                Line("%8.2f media  render %u presents, parse %.2f present %.2f menu %.2f ms (peor %.2f), draws %u | %s",
-                     t, a_n, a_parse / a_n, a_present / a_n, a_menu / a_n, a_max, a_draws / a_n, g_rel);
+                Line("%8.2f media  render %u presents (judder180 %u, off %u), parse %.2f present %.2f menu %.2f ms (peor %.2f), draws %u | %s",
+                     t, a_n, a_long, a_short, a_parse / a_n, a_present / a_n, a_menu / a_n, a_max, a_draws / a_n, g_rel);
                 a_start = t;
                 a_parse = a_present = a_menu = a_max = 0;
-                a_n = a_draws = 0;
+                a_n = a_draws = a_long = a_short = 0;
             }
         }
     }

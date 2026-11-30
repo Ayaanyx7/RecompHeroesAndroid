@@ -774,6 +774,16 @@ void DevicesInit() {
     DspInit();
 }
 
+// steady_clock ns of the last VI retrace (the one the game's current frame started at), for the
+// renderer's present pacing (dol_aurora_set_retrace_source). Game thread.
+long long LastRetraceSteadyNs() {
+    const uint64_t now = TimebaseNow();
+    const uint64_t ago = now > g_retrace_start ? now - g_retrace_start : 0;
+    const long long ago_ns = (long long)(ago / kTimebaseHz * 1000000000ull + (ago % kTimebaseHz) * 1000000000ull / kTimebaseHz);
+    return (long long)std::chrono::duration_cast<std::chrono::nanoseconds>(
+               std::chrono::steady_clock::now().time_since_epoch()).count() - ago_ns;
+}
+
 void RequestEarlyRetrace() {
     const uint64_t now = TimebaseNow();
     if (g_next_retrace > now)

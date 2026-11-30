@@ -26,6 +26,7 @@ void dol_aurora_set_frame_rate(int hz);
 void aurora_set_side_bars(float fraction);
 void aurora_set_fullscreen(bool enabled);
 void aurora_enable_vsync(bool enabled);
+void dol_aurora_set_present_pacing(int on);
 struct AuroraRecompMenu {
     int* aspect;
     float* internal_scale;
@@ -423,6 +424,11 @@ void SettingsApplyRenderer() {
     if (applied_vsync != -1 && applied_vsync != (int)g_settings.vsync)
         aurora_enable_vsync(g_settings.vsync);
     applied_vsync = (int)g_settings.vsync;
+    // Without vsync (mailbox) presents are paced on the game's retrace (#70). SH_PRESENT_PACING=0/1.
+    {
+        const char* e = std::getenv("SH_PRESENT_PACING");
+        dol_aurora_set_present_pacing(e != nullptr && *e ? std::atoi(e) : !g_settings.vsync);
+    }
     gxruntime::gxcore::g_texgen_normal_source = g_settings.model_shine;
     ApplyHudMode();
     ApplyRingLod();
