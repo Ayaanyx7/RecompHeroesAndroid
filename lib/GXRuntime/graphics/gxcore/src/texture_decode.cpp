@@ -416,43 +416,92 @@ std::vector<std::uint8_t> scale2x(const std::vector<std::uint8_t>& src, std::uin
 
 void bleed_transparent(std::vector<std::uint8_t>& img, std::uint32_t w, std::uint32_t h,
                        int passes) {
-  if (img.size() < std::size_t(w) * h * 4u)
+  // Each pass, every clear texel touching a filled one takes the average RGB of its filled
+  // neighbours (as of the previous pass) and becomes filled. Only the frontier is visited: copying
+  // and scanning the whole image every pass cost 1-3 ms per 512x512 menu texture.
+  if (img.size() < std::size_t(w) * h * 4u || w == 0u || h == 0u)
     return;
-  std::vector<std::uint8_t> filled(std::size_t(w) * h);
+  const std::size_t n = std::size_t(w) * h;
+  std::vector<std::uint8_t> filled(n);
   bool any_clear = false;
-  for (std::size_t i = 0; i < filled.size(); ++i) {
+  for (std::size_t i = 0; i < n; ++i) {
     filled[i] = img[i * 4u + 3] != 0u;
     any_clear |= !filled[i];
   }
   if (!any_clear)
     return;
-  for (int pass = 0; pass < passes; ++pass) {
-    std::vector<std::uint8_t> next = img;
-    std::vector<std::uint8_t> next_filled = filled;
-    for (std::uint32_t y = 0; y < h; ++y)
-      for (std::uint32_t x = 0; x < w; ++x) {
-        std::uint8_t* o = next.data() + (std::size_t(y) * w + x) * 4u;
-        if (filled[std::size_t(y) * w + x])
+  // 0 = not queued, 1 = queued for the current pass
+  std::vector<std::uint8_t> queued(n, 0u);
+  std::vector<std::uint32_t> frontier, next_frontier;
+  auto queue_neighbours = [&](std::uint32_t x, std::uint32_t y, std::vector<std::uint32_t>& out) {
+    for (int dy = -1; dy <= 1; ++dy)
+      for (int dx = -1; dx <= 1; ++dx) {
+        const std::int64_t sx = std::int64_t(x) + dx, sy = std::int64_t(y) + dy;
+        if (sx < 0 || sy < 0 || sx >= w || sy >= h)
           continue;
-        int sum[3] = {0, 0, 0}, n = 0;
-        for (int dy = -1; dy <= 1; ++dy)
-          for (int dx = -1; dx <= 1; ++dx) {
-            const std::int64_t sx = std::int64_t(x) + dx, sy = std::int64_t(y) + dy;
-            if (sx < 0 || sy < 0 || sx >= w || sy >= h)
-              continue;
-            const std::uint8_t* s = img.data() + (std::size_t(sy) * w + std::size_t(sx)) * 4u;
-            if (!filled[std::size_t(sy) * w + std::size_t(sx)])
-              continue;
-            sum[0] += s[0], sum[1] += s[1], sum[2] += s[2], ++n;
-          }
-        if (n) {
-          o[0] = std::uint8_t(sum[0] / n), o[1] = std::uint8_t(sum[1] / n),
-          o[2] = std::uint8_t(sum[2] / n);
-          next_filled[std::size_t(y) * w + x] = 1u;
+        const std::size_t j = std::size_t(sy) * w + std::size_t(sx);
+        if (!filled[j] && !queued[j]) {
+          queued[j] = 1u;
+          out.push_back(std::uint32_t(j));
         }
       }
-    img.swap(next);
-    filled.swap(next_filled);
+  };
+  // First frontier: clear texels with a filled neighbour (3x3 dilation of the mask, row by row).
+  {
+    std::vector<std::uint8_t> hdil(n);  // horizontal dilation
+    for (std::uint32_t y = 0; y < h; ++y) {
+      const std::uint8_t* f = filled.data() + std::size_t(y) * w;
+      std::uint8_t* o = hdil.data() + std::size_t(y) * w;
+      for (std::uint32_t x = 0; x < w; ++x)
+        o[x] = std::uint8_t(f[x] | (x > 0 ? f[x - 1] : 0u) | (x + 1 < w ? f[x + 1] : 0u));
+    }
+    for (std::uint32_t y = 0; y < h; ++y) {
+      const std::uint8_t* c = hdil.data() + std::size_t(y) * w;
+      const std::uint8_t* up = y > 0 ? c - w : c;
+      const std::uint8_t* dn = y + 1 < h ? c + w : c;
+      const std::uint8_t* f = filled.data() + std::size_t(y) * w;
+      for (std::uint32_t x = 0; x < w; ++x)
+        if ((c[x] | up[x] | dn[x]) & ~f[x] & 1u) {
+          const std::size_t j = std::size_t(y) * w + x;
+          queued[j] = 1u;
+          frontier.push_back(std::uint32_t(j));
+        }
+    }
+  }
+  struct Fill {
+    std::uint32_t i;
+    std::uint8_t rgb[3];
+  };
+  std::vector<Fill> fills;
+  for (int pass = 0; pass < passes && !frontier.empty(); ++pass) {
+    fills.clear();
+    for (const std::uint32_t i : frontier) {
+      queued[i] = 0u;
+      const std::uint32_t x = i % w, y = i / w;
+      int sum[3] = {0, 0, 0}, cnt = 0;
+      for (int dy = -1; dy <= 1; ++dy)
+        for (int dx = -1; dx <= 1; ++dx) {
+          const std::int64_t sx = std::int64_t(x) + dx, sy = std::int64_t(y) + dy;
+          if (sx < 0 || sy < 0 || sx >= w || sy >= h)
+            continue;
+          const std::size_t j = std::size_t(sy) * w + std::size_t(sx);
+          if (!filled[j])
+            continue;
+          const std::uint8_t* s = img.data() + j * 4u;
+          sum[0] += s[0], sum[1] += s[1], sum[2] += s[2], ++cnt;
+        }
+      if (cnt)
+        fills.push_back({i, {std::uint8_t(sum[0] / cnt), std::uint8_t(sum[1] / cnt), std::uint8_t(sum[2] / cnt)}});
+    }
+    for (const Fill& f : fills) {
+      std::uint8_t* o = img.data() + std::size_t(f.i) * 4u;
+      o[0] = f.rgb[0], o[1] = f.rgb[1], o[2] = f.rgb[2];
+      filled[f.i] = 1u;
+    }
+    next_frontier.clear();
+    for (const Fill& f : fills)
+      queue_neighbours(f.i % w, f.i / w, next_frontier);
+    frontier.swap(next_frontier);
   }
 }
 

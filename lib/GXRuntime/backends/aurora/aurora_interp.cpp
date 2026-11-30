@@ -1,0 +1,614 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Frame interpolation (more than 60 FPS without touching the game's 60 Hz logic).
+//
+// The game logic stays tied to its 60 Hz retrace. Instead of drawing each game frame once, the
+// render thread records the frame's draws (gxcore DrawPlans) and EFB copies, pairs every draw with
+// the same draw of the previous game frame, and presents extra frames in between: each paired
+// draw's matrices (camera and object: modelview, normal, projection, texture and skinning
+// matrices, light positions) are blended from the previous frame to the latest. The picture is
+// one game frame behind (it shows the path from frame N-1 to N while N+1 is being made).
+//
+// Pairing: a key from the draw's textures, vertex/index counts and a sample of its object-space
+// vertices (identical between frames for rigid models); draws sharing a key (rings, clones) pair
+// with the previous draw nearest in view space. Unpaired draws, 2D/HUD draws and the special
+// passes (subtitles, PC hexagon) are drawn as in the latest frame. Jumps (camera cuts, teleports)
+// are drawn without blending.
+#include "aurora_backend_private.h"
+
+#include <aurora/aurora.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <unordered_map>
+#include <vector>
+
+namespace aurora::gfx {
+extern bool g_texHashHold;  // common.cpp: texel hashes of the previous present stay valid
+// GeometryMark, geometry_mark, keep_geometry: gfx/common.hpp (via gx.hpp).
+namespace gxcore {
+struct Capture;
+Capture* capture_new();
+void capture_free(Capture* c);
+void capture_begin(Capture* c);
+void capture_end();
+void capture_replay(const Capture* c, const gxruntime::gxcore::VertexShaderConstants* vs);
+}  // namespace gxcore
+}  // namespace aurora::gfx
+
+namespace gx_aurora::interp {
+namespace {
+
+namespace gxc = gxruntime::gxcore;
+using Clock = std::chrono::steady_clock;
+
+struct Entry {
+    bool copy = false;
+    bool blend = false;  // eligible for blending (3D, regular pass)
+    int prev = -1;       // paired draw of the previous frame
+    std::uint64_t key = 0;
+    gxc::DrawPlan plan;
+    gxc::EfbCopyCommand cmd{};
+    aurora::gfx::gxcore::Capture* cap = nullptr;  // its draw commands, for the in-between presents
+    bool absorbed = false;  // drawn as part of an earlier draw (merged in draw_first)
+    int head = -1;          // first draw of its merged run (draw_first), -1 = not drawn yet
+};
+
+struct Frame {
+    std::vector<Entry> e;  // capacity reused frame to frame (plans keep their vectors)
+    std::size_t n = 0;
+    Clock::time_point at{};
+    bool valid = false;
+    aurora::gfx::GeometryMark mark{};  // GPU bytes of its first present, kept by the later ones
+    bool first_blended = false;        // its first present used blended constants
+};
+
+Frame g_f[3];
+Frame* g_rec = &g_f[0];   // being recorded (game frame N+1)
+Frame* g_cur = &g_f[1];   // latest complete (N): what is drawn
+Frame* g_prev = &g_f[2];  // the one before (N-1): blend source
+
+int g_rate = 0;            // target presents per second (0 / <= 60: off)
+bool g_active = false;     // draws are recorded instead of submitted
+bool g_snap_frame = false; // camera cut / long gap: the latest frame without blending
+double g_period_ms = 1000.0 / 60.0;  // measured game frame period (EMA, log only)
+// The game logic runs on the emulated 60 Hz retrace: the blend steps by that, not by the (jittery)
+// arrival times of the frames.
+constexpr double kPeriodMs = 1000.0 / 60.0;
+bool g_done = true;        // the latest frame has been shown at alpha 1
+bool g_first_pending = false;  // the latest frame has not been presented yet (full submit)
+bool g_retry = false;          // an in-between frame is due but no frame slot was free
+Clock::time_point g_next{};
+std::uint64_t g_merge_n = 0;      // 3D draws merged after pairing (interp.log)
+std::uint32_t g_cur_bind_gen = 0;  // bind group generation of g_cur's capture
+std::uint64_t g_skip_stale = 0;
+float g_snap_dist = 200.f;  // view-space jump (game units) drawn without blending
+std::uint64_t g_frames = 0, g_paired = 0, g_eligible = 0, g_presents = 0, g_skipped_full = 0;
+// interp.log: render-thread time in first presents / in-between presents, and in-between skips.
+double g_first_ms = 0, g_again_ms = 0, g_first_max = 0, g_again_max = 0;
+std::uint64_t g_first_n = 0, g_again_n = 0, g_skip_slot = 0, g_snap_n = 0, g_jump_n = 0;
+
+std::uint64_t mix(std::uint64_t h, std::uint64_t v) {
+    h ^= v + 0x9E3779B97F4A7C15ull + (h << 6) + (h >> 2);
+    return h;
+}
+
+std::uint64_t draw_key(const gxc::DrawPlan& p) {
+    std::uint64_t h = 0x51ED270B7A5C0F11ull;
+    h = mix(h, p.vertex_count);
+    h = mix(h, p.indices.size());
+    h = mix(h, p.has_texture ? p.tex_address : 0u);
+    h = mix(h, p.tex_format);
+    h = mix(h, p.texmap_mask);
+    for (unsigned t = 0; t < 8; ++t)
+        if (p.texmap_mask & (1u << t))
+            h = mix(h, p.textures[t].address);
+    // No vertex bytes: CPU-skinned / morphing models change them every frame. Draws sharing a key
+    // pair by distance (pair_frames).
+    return h;
+}
+
+void translation(const gxc::DrawPlan& p, float t[3]) {
+    t[0] = p.constants.posnormalmatrix[0][3];
+    t[1] = p.constants.posnormalmatrix[1][3];
+    t[2] = p.constants.posnormalmatrix[2][3];
+}
+
+float dist2(const float a[3], const float b[3]) {
+    const float x = a[0] - b[0], y = a[1] - b[1], z = a[2] - b[2];
+    return x * x + y * y + z * z;
+}
+
+// A jump between the two frames' matrices: draw it without blending.
+bool jumped(const gxc::DrawPlan& a, const gxc::DrawPlan& b) {
+    float ta[3], tb[3];
+    translation(a, ta);
+    translation(b, tb);
+    // A jump moves the object far for its distance from the camera. Turning the camera sweeps far
+    // objects by hundreds of units in view space per frame (distance x angle): an absolute limit
+    // took every camera turn (stick, loops, scripted camera paths) for a cut and dropped to 60.
+    // Now it must also be over half the distance (about 29 degrees of turn in one game frame).
+    const float d2 = dist2(ta, tb);
+    const float far2 = std::max(ta[0] * ta[0] + ta[1] * ta[1] + ta[2] * ta[2], tb[0] * tb[0] + tb[1] * tb[1] + tb[2] * tb[2]);
+    if (d2 > g_snap_dist * g_snap_dist && d2 > 0.25f * far2)
+        return true;
+    // Rotation by more than ~90 degrees in one frame (or a mirror): a cut.
+    for (int r = 0; r < 3; ++r) {
+        const float* ra = a.constants.posnormalmatrix[r];
+        const float* rb = b.constants.posnormalmatrix[r];
+        const float d = ra[0] * rb[0] + ra[1] * rb[1] + ra[2] * rb[2];
+        const float la = ra[0] * ra[0] + ra[1] * ra[1] + ra[2] * ra[2];
+        const float lb = rb[0] * rb[0] + rb[1] * rb[1] + rb[2] * rb[2];
+        if (la > 1e-12f && lb > 1e-12f && d <= 0.f)
+            return true;
+    }
+    // Orthographic <-> perspective (row 3 is (0,0,-1,0) or (0,0,0,1)).
+    return std::fabs(a.constants.projection[3][3] - b.constants.projection[3][3]) > 0.5f;
+}
+
+void pair_frames() {
+    // key -> indices of the previous frame's draws with that key
+    static std::unordered_map<std::uint64_t, std::vector<int>> by_key;
+    static std::vector<std::uint8_t> used;
+    for (auto& [k, v] : by_key)
+        v.clear();
+    if (by_key.size() > 16384)
+        by_key.clear();
+    used.assign(g_prev->n, 0);
+    for (std::size_t i = 0; i < g_prev->n; ++i) {
+        const Entry& e = g_prev->e[i];
+        if (!e.copy && e.blend)
+            by_key[e.key].push_back(static_cast<int>(i));
+    }
+    std::uint64_t eligible = 0, paired = 0, jumps = 0;
+    for (std::size_t i = 0; i < g_cur->n; ++i) {
+        Entry& e = g_cur->e[i];
+        e.prev = -1;
+        if (e.copy || !e.blend || !g_prev->valid)
+            continue;
+        ++eligible;
+        auto it = by_key.find(e.key);
+        if (it == by_key.end() || it->second.empty())
+            continue;
+        float t[3];
+        translation(e.plan, t);
+        int best = -1;
+        float best_d = 0.f;
+        int scanned = 0;
+        for (int j : it->second) {
+            if (used[j])
+                continue;
+            float tj[3];
+            translation(g_prev->e[j].plan, tj);
+            const float d = dist2(t, tj);
+            if (best < 0 || d < best_d) {
+                best = j;
+                best_d = d;
+            }
+            if (d == 0.f || ++scanned >= 96)  // same place: the one the full scan would pick
+                break;
+        }
+        if (best < 0)
+            continue;
+        used[best] = 1;
+        if (jumped(g_prev->e[best].plan, e.plan)) {
+            ++jumps;
+            continue;
+        }
+        e.prev = best;
+        ++paired;
+    }
+    // Most draws jumping together: a camera cut, draw the frame as it is.
+    g_snap_frame = paired + jumps > 8 && jumps * 2 > paired + jumps;
+    g_jump_n += jumps;
+    ++g_frames;
+    g_eligible += eligible;
+    g_paired += paired;
+    static const bool s_log = std::getenv("SH_INTERP_LOG") != nullptr;
+    if (s_log && (g_frames % 120) == 0) {
+        static FILE* s_f = std::fopen("interp.log", "w");
+        static auto s_t = Clock::now();
+        static std::uint64_t s_p = 0;
+        const auto tn = Clock::now();
+        const double secs = std::chrono::duration<double>(tn - s_t).count();
+        if (s_f != nullptr)
+            std::fprintf(s_f, "[interp] %.1f presents/s, ", secs > 0 ? double(g_presents - s_p) / secs : 0.0);
+        s_t = tn;
+        s_p = g_presents;
+        if (s_f != nullptr) std::fprintf(s_f, "frame %llu: draws %zu, 3D %llu, paired %llu (%.1f%%), jumps %llu, merged %llu/frame%s\n",
+                     static_cast<unsigned long long>(g_frames), g_cur->n,
+                     static_cast<unsigned long long>(eligible), static_cast<unsigned long long>(paired),
+                     eligible ? 100.0 * static_cast<double>(paired) / static_cast<double>(eligible) : 0.0,
+                     static_cast<unsigned long long>(jumps),
+                     static_cast<unsigned long long>(g_merge_n / 120u), g_snap_frame ? " CUT" : "");
+        g_merge_n = 0;
+        if (s_f != nullptr) {
+            std::fprintf(s_f, "    first %.2f ms (max %.1f) x%llu, again %.2f ms (max %.1f) x%llu, skip slot %llu full %llu, snaps %llu, jumped draws %llu\n",
+                         g_first_n ? g_first_ms / double(g_first_n) : 0.0, g_first_max, static_cast<unsigned long long>(g_first_n),
+                         g_again_n ? g_again_ms / double(g_again_n) : 0.0, g_again_max, static_cast<unsigned long long>(g_again_n),
+                         static_cast<unsigned long long>(g_skip_slot), static_cast<unsigned long long>(g_skipped_full),
+                         static_cast<unsigned long long>(g_snap_n), static_cast<unsigned long long>(g_jump_n));
+            g_first_ms = g_again_ms = g_first_max = g_again_max = 0;
+            g_first_n = g_again_n = g_skip_slot = g_skipped_full = g_snap_n = g_jump_n = 0;
+            std::fflush(s_f);
+        }
+    }
+}
+
+inline void lerp_n(float* out, const float* a, const float* b, std::size_t n, float t) {
+    for (std::size_t i = 0; i < n; ++i)
+        out[i] = a[i] + (b[i] - a[i]) * t;
+}
+
+// Texture matrices: a scroll that wrapped (offset jumped back by a whole repeat) keeps the new value.
+inline void lerp_wrap(float* out, const float* a, const float* b, std::size_t n, float t) {
+    for (std::size_t i = 0; i < n; ++i)
+        out[i] = std::fabs(b[i] - a[i]) > 0.5f ? b[i] : a[i] + (b[i] - a[i]) * t;
+}
+
+// out starts as a copy of b (the latest); blocks equal in both frames stay as they are.
+void blend(gxc::VertexShaderConstants& out, const gxc::VertexShaderConstants& a,
+           const gxc::VertexShaderConstants& b, float t) {
+    const auto part = [t](float* o, const float* pa, const float* pb, std::size_t n, bool wrap) {
+        if (std::memcmp(pa, pb, n * sizeof(float)) == 0)
+            return;
+        if (wrap)
+            lerp_wrap(o, pa, pb, n, t);
+        else
+            lerp_n(o, pa, pb, n, t);
+    };
+    part(&out.posnormalmatrix[0][0], &a.posnormalmatrix[0][0], &b.posnormalmatrix[0][0], 6 * 4, false);
+    part(&out.projection[0][0], &a.projection[0][0], &b.projection[0][0], 4 * 4, false);
+    part(&out.texmatrices[0][0], &a.texmatrices[0][0], &b.texmatrices[0][0], 24 * 4, true);
+    part(&out.transformmatrices[0][0], &a.transformmatrices[0][0], &b.transformmatrices[0][0], 30 * 4, false);
+    part(&out.transformmatrices[30][0], &a.transformmatrices[30][0], &b.transformmatrices[30][0], 34 * 4, true);
+    for (int l = 0; l < 8; ++l) {
+        if (std::memcmp(a.lights[l].pos, b.lights[l].pos, sizeof(float) * 8) != 0) {
+            lerp_n(out.lights[l].pos, a.lights[l].pos, b.lights[l].pos, 4, t);
+            lerp_n(out.lights[l].dir, a.lights[l].dir, b.lights[l].dir, 4, t);
+        }
+    }
+}
+
+// 3D draws are not merged by gxcore while interpolating (a grouping that changes from frame to
+// frame left draws unpaired: cracks and flicker, #69). They are merged here, after pairing: a run
+// of consecutive draws with the same state and constants whose previous-frame partners also share
+// their constants (or that are all unpaired) blends to the same constants, so it is drawn as one.
+// SH_INTERP_NO_MERGE=1 turns it off.
+std::vector<float> g_mv;
+std::vector<std::uint16_t> g_mi;
+
+bool same_blend(const Entry& a, const Entry& b) {
+    if (a.prev < 0 || b.prev < 0)
+        return a.prev < 0 && b.prev < 0;
+    const Entry& ea = g_prev->e[a.prev];
+    const Entry& eb = g_prev->e[b.prev];
+    if (ea.head >= 0 && ea.head == eb.head)  // drawn as one last frame: same constants
+        return true;
+    return std::memcmp(&ea.plan.constants, &eb.plan.constants, sizeof ea.plan.constants) == 0;
+}
+
+// Entries after head that merge into it: the run's vertices/indices go to g_mv/g_mi. Returns the
+// index after the run.
+std::size_t merge_run(std::size_t head) {
+    Entry& h = g_cur->e[head];
+    std::size_t k = head + 1;
+    std::uint32_t verts = h.plan.vertex_count;
+    bool started = false;
+    while (k < g_cur->n) {
+        Entry& e = g_cur->e[k];
+        if (e.copy || !e.blend || !same_blend(h, e) || verts + e.plan.vertex_count > 0xFFFEu ||
+            !gxc::plans_mergeable(h.plan, e.plan))
+            break;
+        if (!started) {
+            started = true;
+            g_mv.assign(h.plan.vertices.begin(), h.plan.vertices.end());
+            g_mi.assign(h.plan.indices.begin(), h.plan.indices.end());
+        }
+        g_mv.insert(g_mv.end(), e.plan.vertices.begin(), e.plan.vertices.end());
+        const std::size_t i0 = g_mi.size();
+        g_mi.resize(i0 + e.plan.indices.size());
+        for (std::size_t j = 0; j < e.plan.indices.size(); ++j)
+            g_mi[i0 + j] = static_cast<std::uint16_t>(e.plan.indices[j] + verts);
+        verts += e.plan.vertex_count;
+        e.absorbed = true;
+        e.head = static_cast<int>(head);
+        ++g_merge_n;
+        ++k;
+    }
+    return k;
+}
+
+// First present of a game frame: every draw submitted (its commands captured), moving draws with
+// their blended constants.
+void draw_first(float alpha) {
+    if (!g_cur->valid || g_should_quit)
+        return;
+    if (!aurora_begin_frame()) {
+        g_cur->mark = {};
+        return;
+    }
+    const bool blend_on = alpha < 0.999f && !g_snap_frame && g_prev->valid;
+    g_cur->first_blended = blend_on;
+    static const bool s_no_merge = std::getenv("SH_INTERP_NO_MERGE") != nullptr;
+    for (std::size_t i = 0; i < g_cur->n; ++i)
+        g_cur->e[i].absorbed = false;
+    for (std::size_t i = 0; i < g_cur->n;) {
+        Entry& e = g_cur->e[i];
+        if (e.copy) {
+            aurora::gfx::gxcore::copy_efb_to_texture(e.cmd);
+            ++i;
+            continue;
+        }
+        const std::size_t next = (!s_no_merge && e.blend) ? merge_run(i) : i + 1;
+        const bool merged = next > i + 1;
+        e.head = static_cast<int>(i);
+        const std::uint32_t own_count = e.plan.vertex_count;
+        if (merged) {  // the run's geometry in the head's plan for this submit
+            e.plan.vertices.swap(g_mv);
+            e.plan.indices.swap(g_mi);
+            e.plan.vertex_count = static_cast<std::uint32_t>(e.plan.vertices.size() / gxc::kVertexFloats);
+        }
+        if (e.cap == nullptr)
+            e.cap = aurora::gfx::gxcore::capture_new();
+        aurora::gfx::gxcore::capture_begin(e.cap);
+        if (blend_on && e.prev >= 0) {
+            const gxc::VertexShaderConstants latest = e.plan.constants;
+            blend(e.plan.constants, g_prev->e[e.prev].plan.constants, latest, alpha);
+            aurora::gfx::gxcore::submit_draw_plan(e.plan);
+            e.plan.constants = latest;
+        } else {
+            aurora::gfx::gxcore::submit_draw_plan(e.plan);
+        }
+        aurora::gfx::gxcore::capture_end();
+        if (merged) {  // its own geometry back (g_mv/g_mi keep the run's capacity)
+            e.plan.vertices.swap(g_mv);
+            e.plan.indices.swap(g_mi);
+            e.plan.vertex_count = own_count;
+        }
+        i = next;
+    }
+    g_cur->mark = aurora::gfx::geometry_mark();
+    g_cur_bind_gen = aurora::gfx::bind_group_generation();
+    aurora_end_frame();
+    ++g_presents;
+    static const bool s_dbg = std::getenv("SH_INTERP_DBG") != nullptr;
+    if (s_dbg && g_frames >= 600 && g_frames < 606) {
+        unsigned moving = 0;
+        for (std::size_t i = 0; i < g_cur->n; ++i) {
+            const Entry& e = g_cur->e[i];
+            if (!e.copy && e.prev >= 0 &&
+                std::memcmp(&e.plan.constants.posnormalmatrix, &g_prev->e[e.prev].plan.constants.posnormalmatrix,
+                            sizeof(e.plan.constants.posnormalmatrix)) != 0)
+                ++moving;
+        }
+        static FILE* f = std::fopen("interp_dbg.log", "w");
+        if (f != nullptr) {
+            std::fprintf(f, "frame %llu first alpha %.3f blend_on %d moving %u period %.2f snap %d\n",
+                         static_cast<unsigned long long>(g_frames), alpha, blend_on ? 1 : 0, moving, g_period_ms,
+                         g_snap_frame ? 1 : 0);
+            std::fflush(f);
+        }
+    }
+    // The next presents of this game frame bind the same textures: no new texel hashing.
+    aurora::gfx::g_texHashHold = true;
+}
+
+// Later presents of the same game frame: the captured commands again, geometry kept on the GPU,
+// only the moving draws' vertex constants uploaded.
+void draw_again(float alpha) {
+    if (!g_cur->valid || g_should_quit || g_cur->mark.verts == 0)
+        return;
+    // The bind group cache was cleared since the capture (resolution / aspect change resizes the
+    // frame buffer): its ids are gone. Wait for the next game frame (it hung the renderer, #66).
+    if (aurora::gfx::bind_group_generation() != g_cur_bind_gen) {
+        ++g_skip_stale;
+        return;
+    }
+    // The kept bytes plus this present's new vertex constants must fit the per-frame buffers (team
+    // select: big kept uniforms, every draw moving); else skip this in-between frame.
+    const bool blend_on_est = alpha < 0.999f && !g_snap_frame && g_prev->valid;
+    std::uint64_t pushes = 0;
+    for (std::size_t i = 0; i < g_cur->n; ++i)
+        if (!g_cur->e[i].copy && !g_cur->e[i].absorbed && g_cur->e[i].prev >= 0 &&
+            (blend_on_est || g_cur->first_blended))
+            ++pushes;
+    constexpr std::uint64_t kMargin = 4ull << 20;  // EFB copies, overlay, end-of-frame padding
+    if (g_cur->mark.uniforms + pushes * 2560ull + kMargin > aurora::gfx::UniformBufferSize ||
+        g_cur->mark.verts + kMargin > aurora::gfx::VertexBufferSize ||
+        g_cur->mark.indices + kMargin > aurora::gfx::IndexBufferSize ||
+        g_cur->mark.storage + kMargin > aurora::gfx::StorageBufferSize) {
+        ++g_skipped_full;
+        return;
+    }
+    if (!aurora_begin_frame())
+        return;
+    aurora::gfx::keep_geometry(g_cur->mark);
+    const bool blend_on = alpha < 0.999f && !g_snap_frame && g_prev->valid;
+    static gxc::VertexShaderConstants vs;
+    for (std::size_t i = 0; i < g_cur->n; ++i) {
+        Entry& e = g_cur->e[i];
+        if (e.copy) {
+            aurora::gfx::gxcore::copy_efb_to_texture(e.cmd);
+            continue;
+        }
+        if (e.cap == nullptr || e.absorbed)
+            continue;
+        if (blend_on && e.prev >= 0) {
+            vs = e.plan.constants;
+            blend(vs, g_prev->e[e.prev].plan.constants, e.plan.constants, alpha);
+            aurora::gfx::gxcore::capture_replay(e.cap, &vs);
+        } else if (e.prev >= 0 && g_cur->first_blended) {
+            // The captured uniforms hold the first present's blend: the latest constants now.
+            aurora::gfx::gxcore::capture_replay(e.cap, &e.plan.constants);
+        } else {
+            aurora::gfx::gxcore::capture_replay(e.cap, nullptr);
+        }
+    }
+    aurora_end_frame();
+    ++g_presents;
+}
+
+double ms_between(Clock::time_point a, Clock::time_point b) {
+    return std::chrono::duration<double, std::milli>(b - a).count();
+}
+
+double sub_ms() { return 1000.0 / static_cast<double>(g_rate); }
+
+}  // namespace
+
+bool wanted() { return g_rate > 60; }
+bool active() { return g_active; }
+
+void set_active(bool on) {
+    if (on == g_active)
+        return;
+    g_active = on;
+    for (Frame& f : g_f) {
+        f.n = 0;
+        f.valid = false;
+    }
+    g_done = true;
+}
+
+void record_plan(const gxc::DrawPlan& plan) {
+    Frame& f = *g_rec;
+    if (f.n == f.e.size())
+        f.e.emplace_back();
+    Entry& e = f.e[f.n++];
+    e.copy = false;
+    e.blend = !plan.ui_2d && plan.opt_role == 0 && plan.sub_pass == 0;
+    e.key = e.blend ? draw_key(plan) : 0;  // before its vertices move
+    e.prev = -1;
+    e.head = -1;
+    // Take the plan's vertex/index vectors (the sink recycles them right after this call) and hand
+    // it ours back, so nothing is copied and both keep their capacity.
+    if (plan.opt_role != 0) {
+        e.plan = plan;  // options-screen art: the sink may still use it after this call
+    } else {
+    auto& src = const_cast<gxc::DrawPlan&>(plan);
+    std::vector<float> v = std::move(e.plan.vertices);
+    std::vector<std::uint16_t> ix = std::move(e.plan.indices);
+    e.plan = std::move(src);
+    src.vertices = std::move(v);
+    src.indices = std::move(ix);
+    src.vertices.clear();
+    src.indices.clear();
+    }
+}
+
+void record_copy(const gxc::EfbCopyCommand& cmd) {
+    Frame& f = *g_rec;
+    if (f.n == f.e.size())
+        f.e.emplace_back();
+    Entry& e = f.e[f.n++];
+    e.copy = true;
+    e.blend = false;
+    e.cmd = cmd;
+    e.prev = -1;
+}
+
+// Present of a game frame: the recorded frame becomes the latest; presented on the next tick.
+void frame_complete() {
+    const Clock::time_point now = Clock::now();
+    Frame* old = g_prev;
+    g_prev = g_cur;
+    g_cur = g_rec;
+    g_rec = old;
+    g_rec->n = 0;
+    g_rec->valid = false;
+    g_cur->valid = true;
+    g_cur->at = now;
+    double gap = 1000.0 / 60.0;
+    if (g_prev->valid) {
+        gap = ms_between(g_prev->at, now);
+        if (gap > 8.0 && gap < 40.0)
+            g_period_ms += (gap - g_period_ms) * 0.125;  // informative (log); the blend uses kPeriodMs
+    }
+    pair_frames();
+    if (!g_prev->valid || gap > 50.0) {
+        // First frame or a long gap (loading, stall): nothing to blend from.
+        g_snap_frame = true;
+    }
+    aurora::gfx::g_texHashHold = false;
+    g_first_pending = true;
+    g_done = false;
+    pump();
+}
+
+// Render thread, between FIFO chunks: presents on a steady clock of g_rate ticks per second, each
+// showing the latest game frames blended at that moment (one game frame behind).
+void pump() {
+    if (!g_active || !g_cur->valid)
+        return;
+    const Clock::time_point now = Clock::now();
+    if (now < g_next)
+        return;
+    // The game waits on this thread: its frame first, this in-between frame a moment later (the
+    // tick is kept, so it is drawn as soon as the game's work is through).
+    if (!g_first_pending && !g_done && gx_game_blocked())
+        return;
+    // The render worker / GPU still busy with the last present: keep the tick and try again in a
+    // moment (skipping it lost about one in-between frame in four).
+    g_retry = !g_first_pending && !g_done && !aurora::gfx::frame_slot_free();
+    if (g_retry) {
+        ++g_skip_slot;
+        return;
+    }
+    const auto step = std::chrono::microseconds(static_cast<long long>(sub_ms() * 1000.0));
+    g_next += step;
+    if (g_next <= now)
+        g_next = now + step;  // idle or late: restart the clock (catching up starves the game thread)
+    if (g_done)
+        return;
+    float alpha = static_cast<float>((ms_between(g_cur->at, now) + sub_ms()) / kPeriodMs);
+    if (alpha >= 0.97f || g_snap_frame)
+        alpha = 1.f;
+    if (g_first_pending) {
+        g_first_pending = false;
+        g_snap_n += g_snap_frame ? 1 : 0;
+        draw_first(alpha);
+        const double ms = ms_between(now, Clock::now());
+        g_first_ms += ms;
+        g_first_max = std::max(g_first_max, ms);
+        ++g_first_n;
+    } else {
+        draw_again(alpha);
+        const double ms = ms_between(now, Clock::now());
+        g_again_ms += ms;
+        g_again_max = std::max(g_again_max, ms);
+        ++g_again_n;
+    }
+    g_done = alpha >= 1.f;
+}
+
+// How long the render thread may sleep waiting for FIFO before the next in-between frame.
+Clock::time_point deadline(Clock::time_point fallback) {
+    if (!g_active || g_done || !g_cur->valid)
+        return fallback;
+    if (g_retry)  // waiting for a free frame slot: look again shortly
+        return std::min(fallback, Clock::now() + std::chrono::microseconds(300));
+    return std::min(fallback, g_next);  // includes a pending first present
+}
+
+}  // namespace gx_aurora::interp
+
+extern "C" {
+
+// Presents per second (120, 144, 165, 240 ...); 60 or less: one present per game frame (off).
+void dol_aurora_set_frame_rate(int hz) {
+    gx_aurora::interp::g_rate = hz > 60 && hz <= 1000 ? hz : 0;
+    if (const char* s = std::getenv("SH_INTERP_SNAP"))
+        gx_aurora::interp::g_snap_dist = static_cast<float>(std::atof(s));
+}
+
+void dol_aurora_interp_stats(unsigned long long* frames, unsigned long long* eligible, unsigned long long* paired) {
+    *frames = gx_aurora::interp::g_frames;
+    *eligible = gx_aurora::interp::g_eligible;
+    *paired = gx_aurora::interp::g_paired;
+}
+
+}  // extern "C"

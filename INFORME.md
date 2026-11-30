@@ -555,3 +555,8 @@ Ayudas de prueba: `SH_FULL_BLAST=1` mantiene llena la barra de Team Blast (float
   y "Opciones" salen en baja resolución. `SH_PAUSE_DUMP=1` vuelca el arte; `SH_PCMENU_CLOSE=<s>` cierra el menú PC.
 - Otros > "Anillos lejanos con modelo completo" (`nitpick_ring_lod`, OFF por defecto): `ApplyRingLod()` (machine.cpp)
   pone `ringLargeRange` (.rodata del stage REL, 22500.0 = 150²) a FLT_MAX, así los anillos nunca usan OBJ_RINGL.DFF.
+
+## Fuente HD en diálogos y cuelgues en cargas (2026-11-30)
+- Fuente HD: `HdFontAtlas` (runtime/src/hd_font.cpp) ya no descarta el atlas de texto entero por una celda con color o con tinta bajo las 21 filas. Esas celdas se suavizan y el resto de letras sale en Nunito.
+- Ventana durante cargas: el hilo de render (aurora_gx_thread.cpp) también atiende eventos entre chunks sin present tras 200 ms. Antes, una carga larga podía hacer que Windows cerrara el juego como "no responde".
+- Watchdog (main.cpp): si el bucle de render no avanza en 4 s, escribe `cuelgue: …` en el log, con la fase del render y la función del juego (lr). También avisa al reanudarse.

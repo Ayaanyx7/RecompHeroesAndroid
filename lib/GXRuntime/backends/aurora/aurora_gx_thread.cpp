@@ -67,11 +67,15 @@ std::deque<std::unique_ptr<GxChunk>> g_ready;
 std::vector<std::unique_ptr<GxChunk>> g_free;
 std::unique_ptr<GxChunk> g_cur;  // game-thread owned
 int g_frames_in_flight = 0;
+std::atomic<int> g_game_waiting{0};  // the game thread is inside a present/sync wait
+std::atomic<int> g_fences_pending{0};  // fences queued, callback not run yet (the game waits on them)
 std::uint64_t g_sync_issued = 0;
 std::uint64_t g_sync_done = 0;
 bool g_game_done = false;
 std::atomic<bool> g_active{false};
 std::thread::id g_render_thread;
+unsigned long g_render_os_tid = 0;
+unsigned long g_game_os_tid = 0;
 void (*g_present_callback)() = nullptr;
 // perf.log: render-thread time split: GX parse+draw (feed), present (aurora end frame + swap).
 double g_perf_ms[2] = {};
@@ -79,6 +83,10 @@ double g_perf_ms[2] = {};
 std::atomic<std::uint32_t> g_fence_count{0};
 std::atomic<std::uint64_t> g_fence_total_us{0};
 std::atomic<std::uint64_t> g_fence_max_us{0};
+// Hang watchdog (runtime): render loop heartbeat and what it is doing (0 waiting, 1 interpolation,
+// 2 GX chunk, 3 window events).
+std::atomic<std::uint64_t> g_render_beat{0};
+std::atomic<int> g_render_phase{0};
 
 std::unique_ptr<GxChunk> take_free_locked() {
     if (!g_free.empty()) {
@@ -159,6 +167,7 @@ void process(GxChunk& c) {
                                               static_cast<u32>(ev.data_size));
             break;
         case GxEventType::Fence: {
+            g_fences_pending.fetch_sub(1, std::memory_order_relaxed);
             if (ev.fence_cb)
                 ev.fence_cb(static_cast<std::uint32_t>(ev.sync_id));
             const auto now = PerfClock::now().time_since_epoch();
@@ -190,6 +199,13 @@ void process(GxChunk& c) {
 
 bool gx_thread_active() { return g_active.load(std::memory_order_relaxed); }
 
+// Frame interpolation draws its in-between frames only while this is false: the game's own
+// frames come first (an in-between frame while the game waits slowed the game below 60): present
+// and sync waits, and queued fences (GXDrawDone: the game's threads sleep until the callback).
+bool gx_game_blocked() {
+    return g_game_waiting.load(std::memory_order_relaxed) > 0 || g_fences_pending.load(std::memory_order_relaxed) > 0;
+}
+
 void gx_thread_write(u64 value, u8 size) {
     std::vector<std::uint8_t>& f = g_cur->fifo;
     std::uint8_t be[8];
@@ -217,7 +233,9 @@ void gx_thread_present() {
     publish();
     // Allow one frame in flight: the game builds frame N+1 while N renders.
     std::unique_lock lk(g_mutex);
+    g_game_waiting.fetch_add(1, std::memory_order_relaxed);
     g_space_cv.wait(lk, [] { return g_frames_in_flight <= 1 || g_should_quit; });
+    g_game_waiting.fetch_sub(1, std::memory_order_relaxed);
 }
 
 void gx_thread_sync() {
@@ -229,12 +247,15 @@ void gx_thread_sync() {
     g_cur->events.push_back({g_cur->fifo.size(), GxEventType::Sync, 0, 0, id});
     publish();
     std::unique_lock lk(g_mutex);
+    g_game_waiting.fetch_add(1, std::memory_order_relaxed);
     g_space_cv.wait(lk, [id] { return g_sync_done >= id || g_should_quit; });
+    g_game_waiting.fetch_sub(1, std::memory_order_relaxed);
 }
 
 void gx_thread_fence(void (*cb)(std::uint32_t), std::uint32_t arg) {
     const std::int64_t ns =
         std::chrono::duration_cast<std::chrono::nanoseconds>(PerfClock::now().time_since_epoch()).count();
+    g_fences_pending.fetch_add(1, std::memory_order_relaxed);
     g_cur->events.push_back({g_cur->fifo.size(), GxEventType::Fence, 0, 0, arg, cb, ns});
     publish();
 }
@@ -251,6 +272,15 @@ void dol_aurora_gx_fence(void (*callback)(unsigned), unsigned arg) {
 }
 
 void dol_aurora_set_present_callback(void (*callback)(void)) { gx_aurora::g_present_callback = callback; }
+
+// OS thread id of the render thread (Windows; 0 elsewhere): the hang watchdog walks its stack.
+unsigned long dol_aurora_render_tid() { return gx_aurora::g_render_os_tid; }
+unsigned long dol_aurora_game_tid() { return gx_aurora::g_game_os_tid; }
+
+void dol_aurora_render_status(unsigned long long* beat, int* phase) {
+    *beat = gx_aurora::g_render_beat.load(std::memory_order_relaxed);
+    *phase = gx_aurora::g_render_phase.load(std::memory_order_relaxed);
+}
 
 void dol_aurora_fence_perf_take(unsigned* count, double* total_ms, double* max_ms) {
     *count = gx_aurora::g_fence_count.exchange(0, std::memory_order_relaxed);
@@ -275,6 +305,9 @@ void dol_aurora_gx_sync(void) {
 int dol_aurora_run_threaded(int (*game_main)(void*), void* user, unsigned stack_size) {
     using namespace gx_aurora;
     g_render_thread = std::this_thread::get_id();
+#ifdef _WIN32
+    g_render_os_tid = GetCurrentThreadId();
+#endif
     {
         std::lock_guard lk(g_mutex);
         g_cur = take_free_locked();
@@ -287,6 +320,9 @@ int dol_aurora_run_threaded(int (*game_main)(void*), void* user, unsigned stack_
         int* result;
     } args{game_main, user, &result};
     static constexpr auto kGameThread = [](Args* a) {
+#ifdef _WIN32
+        g_game_os_tid = GetCurrentThreadId();
+#endif
         *a->result = a->fn(a->user);
         {
             std::lock_guard lk(g_mutex);
@@ -326,12 +362,26 @@ int dol_aurora_run_threaded(int (*game_main)(void*), void* user, unsigned stack_
     }
 #endif
     auto last_present = std::chrono::steady_clock::now();
+    auto last_poll = last_present;
+    // No game frames for a while (loading): keep the window responsive. A load can stream GX
+    // chunks without presenting (textures, pipelines), so this is checked after chunks too: before,
+    // a long cold-cache stage load left the window unpolled and Windows closed it as hung.
+    const auto keep_responsive = [&] {
+        const auto now = std::chrono::steady_clock::now();
+        if (now - last_present > std::chrono::milliseconds(200) && now - last_poll > std::chrono::milliseconds(200)) {
+            g_render_phase.store(3, std::memory_order_relaxed);
+            poll_events();
+            last_poll = std::chrono::steady_clock::now();
+        }
+    };
     for (;;) {
         std::unique_ptr<GxChunk> c;
+        g_render_beat.fetch_add(1, std::memory_order_relaxed);
+        g_render_phase.store(0, std::memory_order_relaxed);
         {
             std::unique_lock lk(g_mutex);
-            g_ready_cv.wait_for(lk, std::chrono::milliseconds(50),
-                                [] { return !g_ready.empty() || g_game_done; });
+            const auto wake = interp::deadline(std::chrono::steady_clock::now() + std::chrono::milliseconds(50));
+            g_ready_cv.wait_until(lk, wake, [] { return !g_ready.empty() || g_game_done; });
             if (!g_ready.empty()) {
                 c = std::move(g_ready.front());
                 g_ready.pop_front();
@@ -339,10 +389,11 @@ int dol_aurora_run_threaded(int (*game_main)(void*), void* user, unsigned stack_
                 break;
             }
         }
+        g_render_phase.store(1, std::memory_order_relaxed);
+        if (!c)
+            interp::pump();  // frame interpolation: an in-between frame now, if due (game work first)
         if (!c) {
-            // No frames (loading): keep the window responsive.
-            if (std::chrono::steady_clock::now() - last_present > std::chrono::milliseconds(200))
-                poll_events();
+            keep_responsive();
             if (g_should_quit)
                 g_space_cv.notify_all();
             continue;
@@ -350,9 +401,14 @@ int dol_aurora_run_threaded(int (*game_main)(void*), void* user, unsigned stack_
         bool had_present = false;
         for (const GxEvent& ev : c->events)
             had_present |= ev.type == GxEventType::Present;
+        g_render_phase.store(2, std::memory_order_relaxed);
         process(*c);
+        g_render_phase.store(1, std::memory_order_relaxed);
+        interp::pump();
         if (had_present)
-            last_present = std::chrono::steady_clock::now();
+            last_present = last_poll = std::chrono::steady_clock::now();  // the present polled
+        else
+            keep_responsive();
         c->fifo.clear();
         c->data.clear();
         c->events.clear();

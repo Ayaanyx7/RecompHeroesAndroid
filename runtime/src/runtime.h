@@ -65,7 +65,12 @@ void BindContextToCurrentFiber(uint32_t guest_context);
 void SetMemoryCardPath(const std::filesystem::path& path);  // before DevicesInit
 void MemoryCardFlush();
 void ApplyHudMode();
-void ApplyRingLod();  // machine.cpp: ring low-poly distance of the linked stage REL (nitpick_ring_lod)
+bool StageLoaded();    // machine.cpp: a level (stageNND REL) is linked
+void ApplyFrameRate();  // settings.cpp: frame_rate (interpolation) inside levels only, 60 elsewhere
+void ApplyRingLod();
+// pad_led.cpp: controller light bar colour (pad_led), every frame.
+void PadLedFrame();
+void PadLedNoteStory(uint32_t task);  // story select task (ADV_STORY) ran this frame  // machine.cpp: ring low-poly distance of the linked stage REL (nitpick_ring_lod)
 bool MovieLoaded();
 void ButtonIconsUpdate();  // button_icons.cpp: apply style (and auto-detect)  // HUD-at-edges only while a level (stage REL) is loaded  // write pending card changes now (exit)
 void DevicesInit();
@@ -126,6 +131,8 @@ struct Settings {
     bool nitpick_team_select = false;  // team select characters complete from their first frame
     bool nitpick_ring_lod = false;     // rings keep the full model far away (no OBJ_RINGL low poly)
     bool show_fps = true;      // FPS counter, top-left
+    int frame_rate = 60;       // presents per second: 60 original, more = frame interpolation
+    bool pad_led = true;       // controller light bar: team leader's colour in stages, team in story select
     int hud_filter = 1;         // HUD/menu art: 0 original, 1 bilinear, 2 scale2x 4x upscale
     bool texture_smooth = true;  // bilinear/trilinear instead of the game's point sampling
     unsigned anisotropy = 8;
@@ -144,6 +151,8 @@ void SettingsSave();
 void SyncGameLanguage();
 // Debug test tools (debug_tools.cpp, only with -DSH_DEBUG_TOOLS=ON); called every frame.
 void DebugToolsFrame(PPCContext& ctx);
+// debugHeroes F10 (or SH_DBG_HIDE_UI=1): the game's 2D (HUD, stage title card) and the FPS counter hidden.
+extern bool g_dbg_hide_ui;
 // debugHeroes.exe start: --team N --stage N on the command line, else the picker window.
 // Returns false when the player closed it (do not start the game).
 bool DebugToolsStart();           // write current settings back to SonicHeroes.ini

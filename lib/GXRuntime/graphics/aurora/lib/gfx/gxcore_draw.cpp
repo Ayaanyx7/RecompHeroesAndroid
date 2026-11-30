@@ -27,6 +27,7 @@
 
 namespace aurora::gfx {
 extern uint64_t g_frameCounter;
+extern uint64_t g_texHashFrame;
 }
 namespace aurora::gfx::gxcore {
 
@@ -198,11 +199,24 @@ absl::flat_hash_map<TextureKey, TextureHandle> g_textureCache;
 // perf.log breakdown of new-texture cost (render thread): decode, replacement/upscale, GPU upload.
 double g_texPerfMs[3] = {};
 uint32_t g_texPerfCount = 0;
-// address -> the key currently cached at that guest address. When new content
-// arrives at an address (movie streaming, screen transitions), the prior entry
-// for that address is evicted so the content-hashed cache stays bounded to one
-// live entry per buffer instead of accumulating every historical frame.
-absl::flat_hash_map<uint32_t, TextureKey> g_textureAddrKey;
+// address -> the keys cached at that guest address (newest last). When new content arrives at an
+// address (movie streaming, screen transitions), the oldest entry for that address is evicted so
+// the content-hashed cache stays bounded to a few live entries per buffer instead of accumulating
+// every historical frame. A few, not one: animated textures cycle a handful of contents through
+// one buffer, and a single slot made them decode again every frame (stage water, 2x per frame).
+// Small textures (16 KB or less: animated water/shadow frames) keep a longer history.
+struct AddrSlot {
+  std::vector<TextureKey> keys;  // oldest first
+  static size_t keep(uint32_t bytes) { return bytes <= 16384u ? 24u : 4u; }
+  void push(const TextureKey& k) {
+    if (keys.size() >= keep(k.size)) {
+      g_textureCache.erase(keys.front());
+      keys.erase(keys.begin());
+    }
+    keys.push_back(k);
+  }
+};
+absl::flat_hash_map<uint32_t, AddrSlot> g_textureAddrKey;
 TextureCacheStats g_textureCacheStats;
 
 // EFB copy-to-texture destinations (63/S16): dest guest address -> resolved EFB
@@ -616,16 +630,25 @@ void render(const DrawData& data, const wgpu::RenderPassEncoder& pass) {
       count_skipped_draw();
       return;
     }
+    wgpu::BindGroup tex = find_bind_group(data.uberTextureBindGroup);
+    if (!tex)
+      return;
     g_uberDraws.fetch_add(1, std::memory_order_relaxed);
     const std::array vsOffsets{data.uniformRange.offset};
     pass.SetBindGroup(1, g_uniformBindGroup, vsOffsets.size(), vsOffsets.data());
     const std::array psOffsets{data.uberUniformRange.offset};
     pass.SetBindGroup(2, g_uniformBindGroup, psOffsets.size(), psOffsets.data());
-    pass.SetBindGroup(3, find_bind_group(data.uberTextureBindGroup));
+    pass.SetBindGroup(3, tex);
     pass.SetVertexBuffer(0, g_vertexBuffer, data.vertRange.offset, data.vertRange.size);
     pass.SetIndexBuffer(g_indexBuffer, wgpu::IndexFormat::Uint16, data.idxRange.offset, data.idxRange.size);
     pass.DrawIndexed(data.indexCount);
     return;
+  }
+  wgpu::BindGroup tex;
+  if (data.textureBindGroup != 0) {
+    tex = find_bind_group(data.textureBindGroup);
+    if (!tex)
+      return;
   }
   if (!bind_pipeline(data.pipeline, pass)) {
     return;
@@ -638,11 +661,11 @@ void render(const DrawData& data, const wgpu::RenderPassEncoder& pass) {
     const std::array psOffsets{data.pixelUniformRange.offset};
     pass.SetBindGroup(2, g_uniformBindGroup, psOffsets.size(),
                       psOffsets.data());
-    if (data.textureBindGroup != 0) {
-      pass.SetBindGroup(3, find_bind_group(data.textureBindGroup));
+    if (tex) {
+      pass.SetBindGroup(3, tex);
     }
-  } else if (data.textureBindGroup != 0) {
-    pass.SetBindGroup(2, find_bind_group(data.textureBindGroup));
+  } else if (tex) {
+    pass.SetBindGroup(2, tex);
   }
   pass.SetVertexBuffer(0, g_vertexBuffer, data.vertRange.offset,
                        data.vertRange.size);
@@ -749,6 +772,16 @@ void copy_efb_to_texture(const gxc::EfbCopyCommand& cmd) {
                                 static_cast<float>(cmd.clear_a) / 255.f},
                     clearDepthValue, fmt);
 }
+
+struct CapturedDraw {
+  DrawData data;
+  Viewport viewport;
+  ClipRect scissor;
+};
+struct Capture {
+  std::vector<CapturedDraw> draws;
+};
+static Capture* g_capture = nullptr;
 
 bool submit_draw_plan(const gxc::DrawPlan& plan) {
   if (!plan.ok || plan.vertex_count == 0 || plan.indices.empty()) {
@@ -880,11 +913,11 @@ bool submit_draw_plan(const gxc::DrawPlan& plan) {
         (uint64_t)address << 32 ^ (uint64_t)size << 4 ^ (uint64_t)format;
     uint64_t content_hash;
     auto& memo = s_hashMemo[memoKey];
-    if (memo.frame == g_frameCounter && g_frameCounter != 0) {
+    if (memo.frame == g_texHashFrame && g_texHashFrame != 0) {
       content_hash = memo.hash;
     } else {
       content_hash = XXH3_64bits(bytes, size);
-      memo = {g_frameCounter, content_hash};
+      memo = {g_texHashFrame, content_hash};
     }
     if (s_hashMemo.size() > 65536)
       s_hashMemo.clear();
@@ -924,9 +957,12 @@ bool submit_draw_plan(const gxc::DrawPlan& plan) {
       content_hash = XXH3_64bits_withSeed(
           tlut_data, std::min<uint32_t>(tlut_available, tlut_entries * 2u),
           content_hash);
-    const TextureKey key{address,     tsize,        format,      width,
-                         height,      tlut_address, tlut_format, tlut_entries,
-                         content_hash};
+    // The TLUT fields only identify colour-indexed textures: a direct-colour one (CMPR, RGB5A3 ...)
+    // is bound with whatever TLUT state was left over, and keying on it made two draws of the same
+    // texture evict each other every frame.
+    const bool ci = gxc::is_ci_format(format);
+    const TextureKey key{address, tsize, format, width, height, ci ? tlut_address : 0u, ci ? tlut_format : 0u,
+                         ci ? tlut_entries : 0u, content_hash};
     auto it = g_textureCache.find(key);
     if (it != g_textureCache.end()) {
       ++g_textureCacheStats.hits;
@@ -936,8 +972,19 @@ bool submit_draw_plan(const gxc::DrawPlan& plan) {
     // guest address (its buffer was overwritten) to keep the cache bounded.
     const uint32_t addr_slot = address | (smooth ? 1u : bleed ? 2u : 0u);  // addresses are aligned
     auto addrIt = g_textureAddrKey.find(addr_slot);
-    if (addrIt != g_textureAddrKey.end())
-      g_textureCache.erase(addrIt->second);
+    // Debug: SH_TEX_MISS=<from_s>,<to_s> lists every texture decode (tex_miss.txt).
+    static const char* s_tm = std::getenv("SH_TEX_MISS");
+    if (s_tm != nullptr) {
+      static const auto t0 = std::chrono::steady_clock::now();
+      static const double from = std::atof(s_tm),
+                          to = std::strchr(s_tm, ',') ? std::atof(std::strchr(s_tm, ',') + 1) : 1e9;
+      static FILE* mf = std::fopen("tex_miss.txt", "w");
+      const double t = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+      if (mf != nullptr && t >= from && t <= to)
+        std::fprintf(mf, "t=%.3f addr=%08X %ux%u f%u lv%u hash=%016llx tlut=%08X prev=%d smooth=%d bleed=%d\n", t,
+                     address, width, height, format, level_count, (unsigned long long)content_hash, tlut_address,
+                     addrIt != g_textureAddrKey.end() ? 1 : 0, smooth ? 1 : 0, bleed ? 1 : 0);
+    }
     // gxcore owns the decode for every format: produce tightly-packed RGBA8 and
     // upload it as a pre-decoded PC texture (no substrate re-conversion).
     using PerfClock = std::chrono::steady_clock;
@@ -1090,6 +1137,20 @@ bool submit_draw_plan(const gxc::DrawPlan& plan) {
       ++g_textureCacheStats.raw_fallback;
     }
     g_texPerfMs[2] += std::chrono::duration<double, std::milli>(PerfClock::now() - perf_t2).count();
+    // Debug: SH_TEX_COST=1 logs every new texture costing over 0.5 ms (tex_cost.txt): size, format,
+    // HD/replace/upscale path and decode / process / upload split.
+    {
+      static FILE* s_cost = std::getenv("SH_TEX_COST") != nullptr ? std::fopen("tex_cost.txt", "w") : nullptr;
+      if (s_cost != nullptr) {
+        const auto perf_t3 = PerfClock::now();
+        const double d0 = std::chrono::duration<double, std::milli>(perf_t1 - perf_t0).count();
+        const double d1 = std::chrono::duration<double, std::milli>(perf_t2 - perf_t1).count();
+        const double d2 = std::chrono::duration<double, std::milli>(perf_t3 - perf_t2).count();
+        if (d0 + d1 + d2 > 0.5)
+          std::fprintf(s_cost, "%ux%u f%u lv%u hash %016llx | decode %.2f proc %.2f upload %.2f ms\n", width, height,
+                       format, level_count, (unsigned long long)texel_hash, d0, d1, d2), std::fflush(s_cost);
+      }
+    }
     // Debug: SH_TEX_CHURN=1 logs every texture decode+upload (tex_churn.txt): which guest textures
     // are rebuilt and how often (same address, new content every frame = churn).
     static FILE* s_churn = std::getenv("SH_TEX_CHURN") ? std::fopen("tex_churn.txt", "w") : nullptr;
@@ -1101,7 +1162,7 @@ bool submit_draw_plan(const gxc::DrawPlan& plan) {
       std::fflush(s_churn);
     }
     g_textureCache.emplace(key, handle);
-    g_textureAddrKey[addr_slot] = key;
+    g_textureAddrKey[addr_slot].push(key);  // evicts that address's oldest content past its limit
     return handle;
   };
 
@@ -1357,7 +1418,7 @@ bool submit_draw_plan(const gxc::DrawPlan& plan) {
     uberTextureBindGroup = bind_group_ref(descriptor);
   }
 
-  push_draw_command(DrawData{
+  const DrawData drawData{
       .pipeline = specificRef,
       .vertRange = vertRange,
       .idxRange = idxRange,
@@ -1370,8 +1431,36 @@ bool submit_draw_plan(const gxc::DrawPlan& plan) {
       .uberPipeline = wantUber ? uberRef : 0,
       .uberUniformRange = uberUniformRange,
       .uberTextureBindGroup = uberTextureBindGroup,
-  });
+  };
+  push_draw_command(drawData);
+  if (g_capture != nullptr)
+    g_capture->draws.push_back({drawData, current_viewport(), current_scissor()});
   return true;
+}
+
+// Frame interpolation: the draw commands of one submit, presented again later in the same game
+// frame. Their vertex/index/uniform bytes stay on the GPU (keep_geometry); only the vertex
+// constants of a moving draw are uploaded again.
+Capture* capture_new() { return new Capture(); }
+void capture_free(Capture* c) { delete c; }
+void capture_begin(Capture* c) {
+  c->draws.clear();
+  g_capture = c;
+}
+void capture_end() { g_capture = nullptr; }
+bool capture_empty(const Capture* c) { return c->draws.empty(); }
+void capture_replay(const Capture* c, const gxc::VertexShaderConstants* vs) {
+  Range vsRange{};
+  if (vs != nullptr && !c->draws.empty())
+    vsRange = push_uniform(reinterpret_cast<const uint8_t*>(vs), sizeof(*vs));
+  for (const CapturedDraw& d : c->draws) {
+    set_viewport(d.viewport);
+    set_scissor(d.scissor);
+    DrawData data = d.data;
+    if (vs != nullptr)
+      data.uniformRange = vsRange;
+    push_draw_command(data);
+  }
 }
 
 } // namespace aurora::gfx::gxcore

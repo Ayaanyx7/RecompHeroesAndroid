@@ -257,6 +257,7 @@ void hook_GXCopyDisp(PPCContext& ctx, uint8_t* base) {
     sh::NoteFrameDrawn();
     sh::SyncGameLanguage();
     sh::ApplyHudMode();  // every frame: the goal / results screen switches the HUD to plain 4:3
+    sh::PadLedFrame();
 #ifdef SH_DEBUG_TOOLS
     sh::DebugToolsFrame(ctx);
 #endif
@@ -347,6 +348,14 @@ void wrap_fn_1_5E8C(PPCContext& ctx, uint8_t* base) {
         ctx.r[3] = self;
         sub_90005F78_orig(ctx, base);
     }
+}
+
+// Story select (advertiseD ADV_STORY OnExec, once per frame, r3 = the task): the controller light
+// takes the colour of the team page under the cursor (pad_led.cpp).
+PPC_EXTERN_FUNC(sub_900081F8_orig);
+void wrap_fn_1_810C(PPCContext& ctx, uint8_t* base) {
+    sh::PadLedNoteStory(ctx.r[3]);
+    sub_900081F8_orig(ctx, base);
 }
 
 namespace sh {

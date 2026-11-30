@@ -19,6 +19,7 @@
 #include "debug_picker.inc"
 
 extern "C" void aurora_pcmenu_set_debug(bool on);
+extern "C" void aurora_set_fps_overlay(bool enabled);
 
 namespace sh {
 namespace {
@@ -70,6 +71,12 @@ constexpr uint32_t kModeSwitchPtr = 0x8042C180u;    // MODESWITCH*: +0x38 mode (
 constexpr uint32_t kMenuHost = 0x80303EC8u;         // EasySelect: +4 = 5 makes the menu module exit
 constexpr uint32_t kHintTask = 0x8042C610u;         // DispMessageTask* (in a stage)
 constexpr uint32_t kHintShow = 0x8011137Cu;         // (task, variant (-1 any), lineId) -> 0 if busy
+// Emblem counter (autosaveD fn_2_1CE4): after a save it plays when the save's emblem total
+// (byte +0x22 of sub_80116D2C(0x803E774C)) differs from the snapshot u32 at 0x8042C348, which the
+// menu module (fn_1_368C) and the counter itself (fn_2_233C) set to the total.
+constexpr uint32_t kSaveData = 0x80116D2Cu;         // (0x803E774C) -> save data, +0x22 u8 emblems
+constexpr uint32_t kSaveArg = 0x803E774Cu;
+constexpr uint32_t kEmblemShown = 0x8042C348u;      // u32 emblem total last shown
 
 // Calls a guest function with up to 3 arguments from inside a hook, keeping the caller's registers.
 uint32_t Call(PPCContext& ctx, uint32_t fn, uint32_t a0, uint32_t a1 = 0, uint32_t a2 = 0) {
@@ -109,6 +116,15 @@ void BootIntoStage(PPCContext& ctx) {
     Call(ctx, kSetModeSwitch, ms, 0x28, 0);  // normal rules
     Write32(kMenuHost + 4u, 5u);
     Log("dbg: boot -> team %d stage %d", g_team, g_stage);
+}
+
+// F3 / SH_DBG_EMBLEM=1: the next autosave (clearing a stage, F5) plays the emblem counter, as after
+// a first clear. Its count goes from total - 1 to the save's total.
+void ArmEmblem(PPCContext& ctx) {
+    const uint32_t save = Call(ctx, kSaveData, kSaveArg);
+    const uint32_t total = save ? uint32_t(ppc_ld8(g_base, save + 0x22u)) : 0u;
+    Write32(kEmblemShown, 0xFFFFFFFFu);  // never a total (u8), even after this clear adds one
+    Log("dbg: emblem armed (save total %u)", total);
 }
 
 void ShowHint(PPCContext& ctx, int id) {
@@ -193,7 +209,8 @@ void HintCycler(PPCContext& ctx) {
 // Every frame (hook_GXCopyDisp). Boot: once the title/main menu runs, the stage and team picked at
 // start are set up like the game's own debug stage select does (fn_800C7E34) and the menu exits
 // into Action. F9 = pick another team / stage (any time). In a stage: F5 = stage clear, F6/F7 =
-// previous/next hint line, F8 = same line again.
+// previous/next hint line, F8 = same line again. F10 = hide the 2D, F3 = next save plays the
+// emblem counter (any time).
 // SH_DBG_HINTS=all cycles through every hint line (HintCycler); SH_DBG_CLEAR_FRAMES=<n> clears the
 // stage n frames after it starts.
 void DebugToolsFrame(PPCContext& ctx) {
@@ -211,6 +228,24 @@ void DebugToolsFrame(PPCContext& ctx) {
             last = state;
             lastStage = cur;
             lastMode = mode;
+        }
+    }
+    // F10: hide / show the game's 2D (HUD, stage title card, pause box) and the FPS counter, to look
+    // at the 3D alone. SH_DBG_HIDE_UI=1 starts with it hidden.
+    static const bool hideInit = [] { g_dbg_hide_ui = EnvInt("SH_DBG_HIDE_UI", 0) != 0; return true; }();
+    (void)hideInit;
+    if (KeyPressed(VK_F10)) {
+        g_dbg_hide_ui = !g_dbg_hide_ui;
+        Log("dbg: F10 -> 2D %s", g_dbg_hide_ui ? "hidden" : "shown");
+    }
+    aurora_set_fps_overlay(g_settings.show_fps && !g_dbg_hide_ui);
+    if (KeyPressed(VK_F3))
+        ArmEmblem(ctx);
+    if (log) {
+        static uint32_t shown = ~0u;
+        if (const uint32_t v = Read32(kEmblemShown); v != shown) {
+            Log("dbg: emblem snapshot %u -> %u", shown, v);
+            shown = v;
         }
     }
     // F9: pick another team / stage at any time. In a stage, Action is sent to its exit mode (8);
@@ -239,6 +274,11 @@ void DebugToolsFrame(PPCContext& ctx) {
     }
     if (state != 5u)
         return;
+    static bool emblemEnv = EnvInt("SH_DBG_EMBLEM", 0) != 0;
+    if (emblemEnv) {
+        emblemEnv = false;
+        ArmEmblem(ctx);
+    }
     static int line = EnvInt("SH_DBG_HINT_FIRST", 0);
     if (KeyPressed(VK_F5)) {
         Call(ctx, kSetGoalAction, kManager, 0);

@@ -58,8 +58,8 @@ static std::string pass_label(std::string_view kind) {
 
 constexpr uint64_t StagingBufferSize = UniformBufferSize + VertexBufferSize + IndexBufferSize + StorageBufferSize +
                                        (UseTextureBuffer ? TextureUploadSize : 0);
-constexpr size_t FrameSlotCount = 2;
-constexpr size_t StagingBufferCount = FrameSlotCount + 3;
+constexpr size_t FrameSlotCount = 3;  // 3: one always free for a game frame while interpolation queues an in-between one
+constexpr size_t StagingBufferCount = FrameSlotCount + 2;  // 5 x 76 MB, as with 2 frame slots
 
 struct StagingHighWater {
   uint32_t verts = 0;
@@ -761,11 +761,17 @@ uint32_t get_sample_count() noexcept {
   return current_render_passes()[g_currentRenderPass].msaaSamples;
 }
 
+std::atomic<uint32_t> g_bindGroupGeneration{0};
+
 void clear_caches() noexcept {
   g_offscreenCache.clear();
   std::lock_guard lock{g_bindGroupCacheMutex};
   g_cachedBindGroups.clear();
+  // Frame interpolation replays captured draws by bind group id: those ids are gone now.
+  g_bindGroupGeneration.fetch_add(1, std::memory_order_acq_rel);
 }
+
+uint32_t bind_group_generation() noexcept { return g_bindGroupGeneration.load(std::memory_order_acquire); }
 
 static OffscreenCacheEntry get_offscreen_textures(uint32_t width, uint32_t height) {
   OffscreenCacheKey key{width, height};
@@ -1186,9 +1192,14 @@ static std::optional<size_t> acquire_mapped_staging_buffer() {
 }
 
 uint64_t g_frameCounter = 0;
+// Frame interpolation presents one game frame several times: its textures keep their texel hashes.
+bool g_texHashHold = false;
+uint64_t g_texHashFrame = 0;
 bool begin_frame() {
   ZoneScoped;
   ++g_frameCounter;
+  if (!g_texHashHold)
+    g_texHashFrame = g_frameCounter;
   // pace_frame_start();
   const size_t frameSlot = acquire_frame_slot();
   const auto stagingSlot = acquire_mapped_staging_buffer();
@@ -1334,6 +1345,38 @@ void end_frame(EndFrameCallback callback) {
 }
 
 uint32_t current_frame() noexcept { return g_frameIndex; }
+
+Viewport current_viewport() noexcept { return g_cachedViewport; }
+// A frame can begin without waiting for the GPU / render worker to free a slot.
+// Frame interpolation: an in-between present only while a frame slot and a staging buffer stay free
+// for the next game frame's present (taking the last one made it wait on the GPU, the game's fences
+// came late and it missed a retrace: a hitch about once a second at 240 Hz).
+bool frame_slot_free() noexcept {
+  return g_frameSlots.free_count() >= 2 && g_stagingSlots.free_count() >= 2;
+}
+ClipRect current_scissor() noexcept { return g_cachedScissor; }
+
+// Frame interpolation: how much vertex / uniform / index / storage data the frame holds so far.
+GeometryMark geometry_mark() {
+  const auto& f = current_frame_packet();
+  return {static_cast<uint32_t>(f.verts.size()), static_cast<uint32_t>(f.uniforms.size()),
+          static_cast<uint32_t>(f.indices.size()), static_cast<uint32_t>(f.storage.size())};
+}
+
+// Right after begin_frame: the previous present's first bytes (up to the mark) are still in the GPU
+// buffers at the same offsets; this frame starts after them and does not copy them again.
+void keep_geometry(const GeometryMark& m) {
+  auto& f = current_frame_packet();
+  const auto keep = [](ByteBuffer& b, uint32_t n, uint32_t& copied) {
+    if (b.size() < n)
+      b.skip(n - b.size());
+    copied = std::max(copied, n);
+  };
+  keep(f.verts, m.verts, f.copied.verts);
+  keep(f.uniforms, m.uniforms, f.copied.uniforms);
+  keep(f.indices, m.indices, f.copied.indices);
+  keep(f.storage, m.storage, f.copied.storage);
+}
 
 static void expire_cached_bind_groups() {
   std::lock_guard lock{g_bindGroupCacheMutex};
@@ -1772,7 +1815,14 @@ BindGroupRef bind_group_ref(const WGPUBindGroupDescriptor& descriptor) {
 wgpu::BindGroup find_bind_group(BindGroupRef id) {
   std::lock_guard lock{g_bindGroupCacheMutex};
   const auto it = g_cachedBindGroups.find(id);
-  CHECK(it != g_cachedBindGroups.end(), "get_bind_group: failed to locate {:x}", id);
+  if (it == g_cachedBindGroups.end()) UNLIKELY {
+    // Released (cache cleared on a resize, or expired): the caller skips the draw. CHECK is
+    // compiled out in release, and it->second on end() hung the render worker with this lock held.
+    static std::atomic<int> s_told{0};
+    if (s_told.fetch_add(1, std::memory_order_relaxed) < 8)
+      Log.warn("find_bind_group: {:x} no esta en la cache, se salta el draw", id);
+    return {};
+  }
   return it->second.bindGroup;
 }
 

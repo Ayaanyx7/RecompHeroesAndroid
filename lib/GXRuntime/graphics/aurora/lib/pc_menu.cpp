@@ -132,6 +132,23 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
   }
   {
     auto [g, s] = toggle(m.show_fps);
+    if (m.frame_rate != nullptr) {
+      int* fr = m.frame_rate;
+      static const int kRates[] = {60, 120, 144, 165, 180, 195, 240};
+      screen.opts.push_back({T("Fotogramas por segundo"),
+                             T("60: como el original. Más: se dibujan imágenes intermedias entre los fotogramas del "
+                             "juego (la lógica y la física siguen a 60, nada se acelera). Añade un fotograma de retardo "
+                             "y pide más GPU. Ideal con un monitor de esa frecuencia."),
+                             Kind::Choice,
+                             [fr] {
+                               int i = 0;
+                               while (i < 6 && kRates[i] < *fr)
+                                 ++i;
+                               return i;
+                             },
+                             [fr](int v) { *fr = kRates[std::clamp(v, 0, 6)]; },
+                             {T("60 (original)"), "120", "144", "165", "180", "195", "240"}, 0, 0, 1});
+    }
     screen.opts.push_back({T("Contador de FPS"), T("Muestra los fotogramas por segundo arriba a la izquierda."),
                            Kind::Toggle, g, s, {T("No"), T("Sí")}, 0, 0, 1});
   }
@@ -304,6 +321,13 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
                           "polígonos (se ven planos y facetados). Activado: todos los anillos con el modelo "
                           "completo a cualquier distancia. Desactivado: como el juego original."),
                           Kind::Toggle, g2, s2, {T("No"), T("Sí")}, 0, 0, 1});
+    }
+    if (m.pad_led != nullptr) {
+      auto [g3, s3] = toggle(m.pad_led);
+      nit.opts.push_back({T("Luz del mando por equipo"),
+                          T("Mandos con luz (PS4, PS5 y otros): en las fases, el color del líder (azul velocidad, "
+                          "amarillo vuelo, rojo potencia). En la selección de historia, el del equipo."),
+                          Kind::Toggle, g3, s3, {T("No"), T("Sí")}, 0, 0, 1});
     }
     cats.push_back(std::move(nit));
   }

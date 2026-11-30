@@ -148,10 +148,11 @@ uint16_t AutoInputButtons() {
 
 // Test automation: SH_AUTOSTICK="20:60:0:100;..." holds pad-1's main stick at (x, y) from second 20
 // to 60 after launch (x/y -127..127, up = +y). Used by the pipeline seed sweep to walk stages.
-static bool AutoStick(int& x, int& y) {
+// Optional 5th/6th fields hold the C stick (camera): "20:60:0:0:100:0".
+static bool AutoStick(int& x, int& y, int& cx, int& cy) {
     struct Hold {
         double from, to;
-        int x, y;
+        int x, y, cx, cy;
     };
     static std::vector<Hold> holds;
     static bool parsed = false;
@@ -162,7 +163,7 @@ static bool AutoStick(int& x, int& y) {
             const char* p = spec;
             while (*p) {
                 Hold h{};
-                if (std::sscanf(p, "%lf:%lf:%d:%d", &h.from, &h.to, &h.x, &h.y) == 4)
+                if (std::sscanf(p, "%lf:%lf:%d:%d:%d:%d", &h.from, &h.to, &h.x, &h.y, &h.cx, &h.cy) >= 4)
                     holds.push_back(h);
                 const char* semi = std::strchr(p, ';');
                 if (!semi)
@@ -178,6 +179,8 @@ static bool AutoStick(int& x, int& y) {
         if (now >= h.from && now < h.to) {
             x = std::clamp(h.x, -127, 127);
             y = std::clamp(h.y, -127, 127);
+            cx = std::clamp(h.cx, -127, 127);
+            cy = std::clamp(h.cy, -127, 127);
             return true;
         }
     }
@@ -188,9 +191,13 @@ void SiLatchPads() {
     DolPadState pads[4] = {};
     const uint32_t connected = dol_platform_available() ? dol_platform_pad_read(pads) : 1u;
     pads[0].button |= AutoInputButtons();
-    if (int sx = 0, sy = 0; AutoStick(sx, sy)) {
+    if (int sx = 0, sy = 0, cx = 0, cy = 0; AutoStick(sx, sy, cx, cy)) {
         pads[0].stick_x = static_cast<decltype(pads[0].stick_x)>(sx);
         pads[0].stick_y = static_cast<decltype(pads[0].stick_y)>(sy);
+        if (cx != 0 || cy != 0) {
+            pads[0].substick_x = static_cast<decltype(pads[0].substick_x)>(cx);
+            pads[0].substick_y = static_cast<decltype(pads[0].substick_y)>(cy);
+        }
     }
     for (uint32_t ch = 0; ch < 4; ch++) {
         if (!(g_si_poll & (0x80u >> ch)))

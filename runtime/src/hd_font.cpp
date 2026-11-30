@@ -622,57 +622,92 @@ bool HdFontAtlas(const uint8_t* lo, uint32_t w, uint32_t h, uint8_t* hd4x) {
     if (w != kAtlas || h != kAtlas)
         return false;
     // A text atlas: white letters (grey antialiased edges), nothing under the 21 rows of cells.
-    for (uint32_t y = 21 * kCell; y < h; ++y)
-        for (uint32_t x = 0; x < w; ++x)
-            if (lo[(size_t(y) * w + x) * 4 + 3] != 0)
-                return false;
-    for (size_t i = 0; i < size_t(w) * h; i += 7) {
-        const uint8_t* p = &lo[i * 4];
-        if (p[3] != 0 && (std::abs(p[0] - p[1]) > 8 || std::abs(p[1] - p[2]) > 8))
-            return false;
-    }
+    // Anything else there (ink under the rows, a coloured cell) is no letter and gets smoothed,
+    // while the rest of the atlas is still redrawn: rejecting the whole atlas for one such cell left
+    // a whole dialog in the original letters (#63). Such an atlas must be mostly letters, though.
+    const auto coloured = [](const uint8_t* p) {
+        return p[3] != 0 && (std::abs(p[0] - p[1]) > 8 || std::abs(p[1] - p[2]) > 8);
+    };
     std::lock_guard lock(g_mutex);
-    // hd4x is filled whole: empty space transparent white, letters from Nunito, and only the cells
-    // that are not letters smoothed from the original (the 2048x2048 smoothing of the whole atlas
-    // cost 80-200 ms per text screen).
-    const uint32_t hw = w * kScale;
-    if (hd4x != nullptr) {
-        const uint32_t clear = 0x00FFFFFFu;  // RGBA bytes 255, 255, 255, 0
-        for (size_t i = 0; i < size_t(hw) * h * kScale; ++i)
-            std::memcpy(&hd4x[i * 4], &clear, 4);
-    }
-    int letters = 0;
-    uint8_t mask[kCell * kCell];
-    for (int cy = 0; cy * kCell < kAtlas; ++cy)
-        for (int cx = 0; cx * kCell < kAtlas; ++cx) {
-            const int bw = std::min(kCell, kAtlas - cx * kCell), bh = std::min(kCell, kAtlas - cy * kCell);
-            bool any = false, faint = false;
-            for (int y = 0; y < bh; ++y)
-                for (int x = 0; x < bw; ++x) {
-                    const uint8_t a = lo[((size_t(cy) * kCell + y) * w + size_t(cx) * kCell + x) * 4 + 3];
-                    if (bw == kCell && bh == kCell)
-                        mask[y * kCell + x] = a > 128;
-                    any |= a > 128;
-                    faint |= a != 0;
+    // gxcore asks twice per new atlas (test with hd4x null, then draw): the cell classification of
+    // the test is kept and reused by the draw when the texels are the same (it was half the cost).
+    struct Cell {
+        int16_t cx, cy, bw, bh;
+        int code, x0, x1;
+    };
+    static std::vector<uint8_t> s_lo;
+    static std::vector<Cell> s_cells;
+    static int s_letters = 0, s_count = 0;
+    static bool s_strict = true;
+    const size_t bytes = size_t(w) * h * 4;
+    if (!(hd4x != nullptr && s_lo.size() == bytes && std::memcmp(s_lo.data(), lo, bytes) == 0)) {
+        bool strict = true;
+        for (uint32_t y = 21 * kCell; y < h && strict; ++y)
+            for (uint32_t x = 0; x < w; ++x)
+                if (lo[(size_t(y) * w + x) * 4 + 3] != 0) {
+                    strict = false;
+                    break;
                 }
-            if (!faint)
-                continue;
-            int code = -1, x0 = 0, x1 = 0;
-            if (any && bw == kCell && bh == kCell)
-                code = Classify(mask, x0, x1);
-            letters += code >= 0;
-            if (hd4x == nullptr)
-                continue;
-            if (code < 0) {
-                UpscaleBlock(lo, w, h, cx * kCell, cy * kCell, bw, bh, hd4x);
+        for (size_t i = 0; i < size_t(w) * h && strict; i += 7)
+            strict = !coloured(&lo[i * 4]);
+        s_cells.clear();
+        s_letters = s_count = 0;
+        s_strict = strict;
+        uint8_t mask[kCell * kCell];
+        for (int cy = 0; cy * kCell < kAtlas; ++cy)
+            for (int cx = 0; cx * kCell < kAtlas; ++cx) {
+                const int bw = std::min(kCell, kAtlas - cx * kCell), bh = std::min(kCell, kAtlas - cy * kCell);
+                bool any = false, faint = false, colour = false;
+                for (int y = 0; y < bh; ++y)
+                    for (int x = 0; x < bw; ++x) {
+                        const uint8_t* p = &lo[((size_t(cy) * kCell + y) * w + size_t(cx) * kCell + x) * 4];
+                        if (bw == kCell && bh == kCell)
+                            mask[y * kCell + x] = p[3] > 128;
+                        any |= p[3] > 128;
+                        faint |= p[3] != 0;
+                        colour |= !strict && coloured(p);
+                    }
+                if (!faint)
+                    continue;
+                ++s_count;
+                int code = -1, x0 = 0, x1 = 0;
+                if (any && !colour && bw == kCell && bh == kCell && cy < 21)
+                    code = Classify(mask, x0, x1);
+                s_letters += code >= 0;
+                s_cells.push_back({int16_t(cx), int16_t(cy), int16_t(bw), int16_t(bh), code, x0, x1});
+            }
+        s_lo.assign(lo, lo + bytes);
+    }
+    const bool strict = s_strict;
+    const int letters = s_letters, cells = s_count;
+    const bool ok = strict ? letters > 0 : letters >= 4 && letters * 3 >= cells;
+    if (hd4x != nullptr && ok) {
+        // hd4x is filled whole: empty space transparent white, letters from Nunito, and only the
+        // cells that are not letters smoothed from the original (the 2048x2048 smoothing of the
+        // whole atlas cost 80-200 ms per text screen).
+        const uint32_t hw = w * kScale;
+        std::fill_n(reinterpret_cast<uint32_t*>(hd4x), size_t(hw) * h * kScale, 0x00FFFFFFu);  // 255,255,255,0
+        for (const Cell& c : s_cells) {
+            if (c.code < 0) {
+                UpscaleBlock(lo, w, h, c.cx * kCell, c.cy * kCell, c.bw, c.bh, hd4x);
                 continue;
             }
-            const std::vector<uint8_t>& a = Draw(code, x0, x1);
-            for (int y = 0; y < kHd; ++y)
+            const std::vector<uint8_t>& a = Draw(c.code, c.x0, c.x1);
+            for (int y = 0; y < kHd; ++y) {
+                uint8_t* row = &hd4x[((size_t(c.cy) * kHd + y) * hw + size_t(c.cx) * kHd) * 4 + 3];
+                const uint8_t* src = &a[size_t(y) * kHd];
                 for (int x = 0; x < kHd; ++x)
-                    hd4x[((size_t(cy) * kHd + y) * hw + size_t(cx) * kHd + x) * 4 + 3] = a[size_t(y) * kHd + x];
+                    row[size_t(x) * 4] = src[x];
+            }
         }
-    return letters > 0;
+    }
+    static int s_told = 0;
+    if (!strict && hd4x == nullptr && s_told < 8) {
+        ++s_told;
+        Log("hd font: atlas con celdas que no son letras (%d letras de %d celdas): %s", letters, cells,
+            ok ? "HD salvo esas celdas" : "se queda original");
+    }
+    return ok;
 }
 
 // Reference letters and the subtitle sheets built off the render thread when the game starts, so

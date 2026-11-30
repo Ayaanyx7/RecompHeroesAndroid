@@ -146,6 +146,26 @@ void PerfGameFrame() {
                 acc_ms = acc_max = 0;
             }
         }
+        // SH_PERF_AVG=1: every second, the game thread's average busy time per frame (frame time
+        // minus guest idle), to compare screens on slow CPUs (Steam Deck story select).
+        static const bool avg_log = std::getenv("SH_PERF_AVG") != nullptr;
+        if (avg_log) {
+            static double a_start = 0, a_busy = 0, a_max = 0;
+            static unsigned a_n = 0;
+            const double busy = ms - (idle - last_idle) * 1000.0;
+            a_busy += busy;
+            a_max = busy > a_max ? busy : a_max;
+            ++a_n;
+            if (a_start == 0)
+                a_start = t;
+            if (t - a_start >= 1.0) {
+                Line("%8.2f media  juego %u frames, ocupado %.2f ms (peor %.2f) | %s", t, a_n, a_busy / a_n, a_max,
+                     g_rel);
+                a_start = t;
+                a_busy = a_max = 0;
+                a_n = 0;
+            }
+        }
         last_retrace = retrace;
         last_idle = idle;
         Track(sec, "juego ", t, ms, 0);
@@ -222,6 +242,26 @@ void PerfPresent() {
                  t, ms, pipes, st ? st->queued : 0, st ? st->tex / 1024u : 0, st ? st->draws : 0, ntex, tms[0], tms[1],
                  tms[2], rms[0], rms[1], menu, g_rel);
         Track(sec, "render", t, ms, pipes);
+        static const bool avg_log = std::getenv("SH_PERF_AVG") != nullptr;
+        if (avg_log) {
+            static double a_start = 0, a_parse = 0, a_present = 0, a_menu = 0, a_max = 0;
+            static unsigned a_n = 0, a_draws = 0;
+            a_parse += rms[0];
+            a_present += rms[1];
+            a_menu += menu;
+            a_max = rms[0] + rms[1] > a_max ? rms[0] + rms[1] : a_max;
+            a_draws += st ? st->draws : 0;
+            ++a_n;
+            if (a_start == 0)
+                a_start = t;
+            if (t - a_start >= 1.0) {
+                Line("%8.2f media  render %u presents, parse %.2f present %.2f menu %.2f ms (peor %.2f), draws %u | %s",
+                     t, a_n, a_parse / a_n, a_present / a_n, a_menu / a_n, a_max, a_draws / a_n, g_rel);
+                a_start = t;
+                a_parse = a_present = a_menu = a_max = 0;
+                a_n = a_draws = 0;
+            }
+        }
     }
     last = t;
 }

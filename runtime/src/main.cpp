@@ -3,6 +3,8 @@
 // Boots the recompiled main.dol against the game data exported from the user's own disc into
 // game/ (next to the executable), the way the console's IPL and apploader would.
 #include <algorithm>
+#include <array>
+#include <unordered_map>
 #include <chrono>
 #include <cwchar>
 #include <cstdlib>
@@ -20,6 +22,8 @@ extern "C" {
 #ifdef _WIN32
 #include <windows.h>
 #include <dbghelp.h>
+#include <tlhelp32.h>
+#include <timeapi.h>
 #include <shellapi.h>
 #else
 #include <execinfo.h>
@@ -35,7 +39,12 @@ extern "C" {
 #include <cstring>
 #include <fstream>
 #include <mutex>
+#include <thread>
 #include <vector>
+
+extern "C" void dol_aurora_render_status(unsigned long long* beat, int* phase);  // aurora_gx_thread.cpp
+extern "C" unsigned long dol_aurora_render_tid();
+extern "C" unsigned long dol_aurora_game_tid();
 
 namespace sh {
 extern "C" int aurora_get_backend(void);
@@ -202,6 +211,235 @@ void OnTerminate() {
     }
     Log("CRASH: std::terminate: %s", what);
     std::abort();
+}
+
+// Freeze diagnosis: the render loop stops beating for 4 s (Windows then closes the game as hung,
+// with no crash log): log what the render thread was doing and where the game thread is, and how
+// long it took if it comes back.
+#ifdef _WIN32
+// Hang watchdog: the render thread's stack (suspended a moment), symbols from the pdb.
+void LogThreadStack(unsigned long tid, const char* tag = "render", bool ours_only = false) {
+    HANDLE th = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, FALSE, tid);
+    if (th == nullptr)
+        return;
+    HANDLE proc = GetCurrentProcess();
+    static const bool sym_ok = [proc] {
+        SymSetOptions(SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS);
+        return SymInitialize(proc, nullptr, TRUE) != FALSE;
+    }();
+    DWORD64 pcs[40];
+    int n = 0;
+    if (SuspendThread(th) != (DWORD)-1) {
+        CONTEXT ctx{};
+        ctx.ContextFlags = CONTEXT_FULL;
+        if (GetThreadContext(th, &ctx)) {
+            STACKFRAME64 f{};
+            f.AddrPC.Offset = ctx.Rip;
+            f.AddrPC.Mode = AddrModeFlat;
+            f.AddrFrame.Offset = ctx.Rbp;
+            f.AddrFrame.Mode = AddrModeFlat;
+            f.AddrStack.Offset = ctx.Rsp;
+            f.AddrStack.Mode = AddrModeFlat;
+            while (n < 40 && StackWalk64(IMAGE_FILE_MACHINE_AMD64, proc, th, &f, &ctx, nullptr,
+                                         SymFunctionTableAccess64, SymGetModuleBase64, nullptr) &&
+                   f.AddrPC.Offset != 0)
+                pcs[n++] = f.AddrPC.Offset;
+        }
+        ResumeThread(th);  // before any logging: the log may need a lock the thread holds
+    }
+    CloseHandle(th);
+    alignas(SYMBOL_INFO) char buf[sizeof(SYMBOL_INFO) + 256];
+    auto* sym = reinterpret_cast<SYMBOL_INFO*>(buf);
+    std::vector<std::string> lines;
+    bool ours = false;
+    const HMODULE exe = GetModuleHandleW(nullptr);
+    for (int i = 0; i < n; i++) {
+        sym->SizeOfStruct = sizeof(SYMBOL_INFO);
+        sym->MaxNameLen = 255;
+        DWORD64 disp = 0;
+        HMODULE mod = nullptr;
+        GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                           (LPCWSTR)pcs[i], &mod);
+        ours |= mod == exe;
+        char line[400];
+        if (sym_ok && SymFromAddr(proc, pcs[i], &disp, sym))
+            std::snprintf(line, sizeof line, "  %s #%d %s+0x%llX", tag, i, sym->Name, (unsigned long long)disp);
+        else
+            std::snprintf(line, sizeof line, "  %s #%d %llX", tag, i, (unsigned long long)pcs[i]);
+        lines.emplace_back(line);
+    }
+    if (ours_only && !ours)
+        return;  // a system / driver pool thread: no code of ours on its stack
+    for (const std::string& l : lines)
+        Log("%s", l.c_str());
+}
+#endif
+
+#ifdef _WIN32
+// SH_PROF="start:secs[:game]": sampling profiler. From start (s after launch) for secs, every ms
+// the render (or game) thread is suspended and its stack walked; prof.txt gets the hottest
+// functions, self (top frame) and inclusive (anywhere in the first 24 frames).
+void StartSampler() {
+    const char* env = std::getenv("SH_PROF");
+    if (env == nullptr)
+        return;
+    double start = 0, secs = 0;
+    char which[16] = "";
+    if (std::sscanf(env, "%lf:%lf:%15s", &start, &secs, which) < 2)
+        return;
+    const bool game = std::strcmp(which, "game") == 0;
+    std::thread([start, secs, game] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(int(start * 1000)));
+        const unsigned long tid = game ? dol_aurora_game_tid() : dol_aurora_render_tid();
+        HANDLE th = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, FALSE, tid);
+        if (th == nullptr)
+            return;
+        HANDLE proc = GetCurrentProcess();
+        static const bool sym_ok = [proc] {
+            SymSetOptions(SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS | SYMOPT_LOAD_LINES);
+            return SymInitialize(proc, nullptr, TRUE) != FALSE;
+        }();
+        timeBeginPeriod(1);
+        std::vector<std::array<DWORD64, 24>> samples;
+        const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(int(secs * 1000));
+        while (std::chrono::steady_clock::now() < end) {
+            std::array<DWORD64, 24> pcs{};
+            if (SuspendThread(th) != (DWORD)-1) {
+                CONTEXT ctx{};
+                ctx.ContextFlags = CONTEXT_FULL;
+                if (GetThreadContext(th, &ctx)) {
+                    STACKFRAME64 f{};
+                    f.AddrPC.Offset = ctx.Rip;
+                    f.AddrPC.Mode = AddrModeFlat;
+                    f.AddrFrame.Offset = ctx.Rbp;
+                    f.AddrFrame.Mode = AddrModeFlat;
+                    f.AddrStack.Offset = ctx.Rsp;
+                    f.AddrStack.Mode = AddrModeFlat;
+                    for (int n = 0; n < 24 && StackWalk64(IMAGE_FILE_MACHINE_AMD64, proc, th, &f, &ctx, nullptr,
+                                                          SymFunctionTableAccess64, SymGetModuleBase64, nullptr) &&
+                                    f.AddrPC.Offset != 0;
+                         ++n)
+                        pcs[n] = f.AddrPC.Offset;
+                }
+                ResumeThread(th);
+                samples.push_back(pcs);
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        timeEndPeriod(1);
+        CloseHandle(th);
+        // Symbolize (function start address -> name), count self and inclusive.
+        std::unordered_map<DWORD64, std::string> names;
+        auto name_of = [&](DWORD64 pc, DWORD64& fn) -> const std::string& {
+            alignas(SYMBOL_INFO) char buf[sizeof(SYMBOL_INFO) + 256];
+            auto* sym = reinterpret_cast<SYMBOL_INFO*>(buf);
+            sym->SizeOfStruct = sizeof(SYMBOL_INFO);
+            sym->MaxNameLen = 255;
+            DWORD64 disp = 0;
+            fn = pc;
+            std::string nm = "?";
+            if (sym_ok && SymFromAddr(proc, pc, &disp, sym)) {
+                fn = pc - disp;
+                nm = sym->Name;
+            }
+            return names.emplace(fn, nm).first->second;
+        };
+        std::unordered_map<std::string, unsigned> self, incl, lines;
+        for (const auto& s : samples) {
+            if (s[0] != 0) {
+                IMAGEHLP_LINE64 ln{};
+                ln.SizeOfStruct = sizeof ln;
+                DWORD ldisp = 0;
+                if (sym_ok && SymGetLineFromAddr64(proc, s[0], &ldisp, &ln)) {
+                    const char* f = std::strrchr(ln.FileName, '\\');
+                    char key[300];
+                    std::snprintf(key, sizeof key, "%s:%lu", f ? f + 1 : ln.FileName, ln.LineNumber);
+                    ++lines[key];
+                }
+            }
+            std::vector<std::string> seen;
+            for (int i = 0; i < 24 && s[i] != 0; ++i) {
+                DWORD64 fn = 0;
+                const std::string nm = name_of(s[i], fn);
+                if (i == 0)
+                    ++self[nm];
+                if (std::find(seen.begin(), seen.end(), nm) == seen.end()) {
+                    seen.push_back(nm);
+                    ++incl[nm];
+                }
+            }
+        }
+        FILE* out = std::fopen("prof.txt", "w");
+        if (out == nullptr)
+            return;
+        auto dump = [&](const char* title, const std::unordered_map<std::string, unsigned>& m) {
+            std::vector<std::pair<unsigned, std::string>> v;
+            for (const auto& [k, c] : m)
+                v.emplace_back(c, k);
+            std::sort(v.rbegin(), v.rend());
+            std::fprintf(out, "== %s (%zu muestras, hilo %s)\n", title, samples.size(), game ? "juego" : "render");
+            for (size_t i = 0; i < v.size() && i < 45; ++i)
+                std::fprintf(out, "%6.2f%%  %s\n", 100.0 * v[i].first / samples.size(), v[i].second.c_str());
+        };
+        dump("propio", self);
+        dump("inclusivo", incl);
+        dump("lineas (propio)", lines);
+        std::fclose(out);
+    }).detach();
+}
+#endif
+
+void StartHangWatchdog() {
+    std::thread([] {
+        using Clock = std::chrono::steady_clock;
+        unsigned long long last = 0;
+        auto since = Clock::now();
+        bool reported = false;
+        for (;;) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(500));
+            unsigned long long beat = 0;
+            int phase = 0;
+            dol_aurora_render_status(&beat, &phase);
+            const auto now = Clock::now();
+            const double secs = std::chrono::duration<double>(now - since).count();
+            if (beat != last) {
+                if (reported)
+                    Log("cuelgue: render reanudado tras %.1f s", secs);
+                last = beat;
+                since = now;
+                reported = false;
+                continue;
+            }
+            if (beat == 0 || reported || secs < 4.0)
+                continue;  // renderer not threaded yet, already told, or still short
+            static const char* const kPhase[] = {"esperando", "interpolacion", "GX", "eventos de ventana"};
+            Log("cuelgue: render parado %.1f s (fase %s); juego en lr=%s r1=%08X", secs,
+                phase >= 0 && phase < 4 ? kPhase[phase] : "?", SymbolName(g_ctx.lr), g_ctx.r[1]);
+#ifdef _WIN32
+            if (const unsigned long tid = dol_aurora_render_tid()) {
+                LogThreadStack(tid);
+                // Every other thread too (who holds the lock the render thread waits on).
+                HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+                if (snap != INVALID_HANDLE_VALUE) {
+                    THREADENTRY32 te{};
+                    te.dwSize = sizeof te;
+                    const DWORD pid = GetCurrentProcessId(), self = GetCurrentThreadId();
+                    int dumped = 0;
+                    for (BOOL ok = Thread32First(snap, &te); ok && dumped < 200; ok = Thread32Next(snap, &te)) {
+                        if (te.th32OwnerProcessID != pid || te.th32ThreadID == self || te.th32ThreadID == tid)
+                            continue;
+                        char tag[24];
+                        std::snprintf(tag, sizeof tag, "hilo %lu", te.th32ThreadID);
+                        LogThreadStack(te.th32ThreadID, tag, true);
+                        ++dumped;
+                    }
+                    CloseHandle(snap);
+                }
+            }
+#endif
+            reported = true;
+        }
+    }).detach();
 }
 
 #ifndef _WIN32
@@ -406,6 +644,10 @@ static int RunGameImpl() {
     InstallCrashHandlers();
     std::signal(SIGABRT, OnAbort);
     std::set_terminate(OnTerminate);
+    StartHangWatchdog();
+#ifdef _WIN32
+    StartSampler();
+#endif
 
     std::filesystem::path game = exe_dir / "game";
     bool show_launcher = false;  // --launcher: preview the launcher art

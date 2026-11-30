@@ -36,6 +36,8 @@ extern "C" struct AuroraRecompMenu {
   int* subtitle_bg;           // band behind the subtitles: 0 none, 1 translucent, 2 black
   int* subtitle_size;         // subtitle size, percent (50..100)
   bool* nitpick_ring_lod;     // Nitpick: rings keep the full model far away (no low-poly ring)
+  int* frame_rate;            // presents per second: 60 original, more = frame interpolation
+  bool* pad_led;              // controller light bar in the team's colours
 };
 
 // Art of the PC menu, provided by the game runtime (runtime/src/menu_assets.cpp; layout shared with

@@ -30,6 +30,10 @@ namespace gx_aurora {
 void core_plan_observer(const gxruntime::gxcore::DrawPlan& plan, void*) {
     if (!plan.ok)
         return; // skip reasons are tallied in the sink gap counters
+    if (interp::active()) {
+        interp::record_plan(plan);
+        return;
+    }
     if (aurora::gfx::gxcore::submit_draw_plan(plan))
         ++g_core_submitted;
     else
@@ -37,6 +41,10 @@ void core_plan_observer(const gxruntime::gxcore::DrawPlan& plan, void*) {
 }
 
 void core_copy_observer(const gxruntime::gxcore::EfbCopyCommand& cmd, void*) {
+    if (interp::active()) {
+        interp::record_copy(cmd);
+        return;
+    }
     aurora::gfx::gxcore::copy_efb_to_texture(cmd);
 }
 #endif
@@ -645,6 +653,11 @@ void aurora_backend_present_impl(void) {
         aurora_end_frame();
         gx_aurora::g_frame_open = false;
     }
+#if GXRUNTIME_HAS_AURORA_RECOMP
+    // Frame interpolation: this game frame was recorded; draw it (and the frames in between).
+    if (gx_aurora::interp::active())
+        gx_aurora::interp::frame_complete();
+#endif
     ++gx_aurora::g_present_count;
     if (gx_aurora::g_frame_pacing_log &&
         (gx_aurora::g_present_count <= 10 || (gx_aurora::g_present_count % 60) == 0)) {
@@ -843,6 +856,15 @@ void aurora_backend_present_impl(void) {
     const unsigned long long present_fifo = gx_aurora::g_fifo_bytes;
     gx_aurora::g_fifo_bytes = 0;
     gx_aurora::poll_events();
+#if GXRUNTIME_HAS_AURORA_RECOMP
+    // Interpolation needs the threaded renderer (in-between frames drawn while the game runs).
+    gx_aurora::interp::set_active(gx_aurora::interp::wanted() && gx_aurora::gx_thread_active() &&
+                                  gx_aurora::g_gx_core_enabled && !gx_aurora::g_should_quit);
+    gxruntime::gxcore::g_interp_no_merge_3d = gx_aurora::interp::active();  // merged after pairing
+    if (gx_aurora::interp::active()) {
+        gx_aurora::g_shadow_transform_next_draw_index = 0;
+    } else
+#endif
     if (!gx_aurora::g_should_quit) {
         gx_aurora::g_frame_open = aurora_begin_frame();
 #if GXRUNTIME_HAS_AURORA_RECOMP

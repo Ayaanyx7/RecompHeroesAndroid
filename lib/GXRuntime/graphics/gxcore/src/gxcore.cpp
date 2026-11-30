@@ -24,6 +24,7 @@ int g_ui_filter = 1;  // HUD/menu art: 0 game sampling, 1 bilinear, 2 scale2x 4x
 bool g_stage_active = false;
 bool g_hud_force_4x3 = false;
 bool g_hide_ui_2d = false;
+bool g_interp_no_merge_3d = false;
 std::uint32_t g_hud_frame = 0;  // presented frames (HUD text-line grouping)
 std::uint64_t g_watch_hash[kWatchMax] = {};
 std::uint32_t g_watch_seen[kWatchMax] = {};
@@ -667,6 +668,7 @@ thread_local std::vector<std::uint16_t> t_plan_index_pool;
 // art cut by the right edge, 3 = narrow art reaching the right edge. The sink draws 1 after
 // 2 so the left art sits in front of the right one.
 thread_local int t_title_art = 0;
+std::uint64_t g_merged_draws = 0;  // draws folded into the previous plan (same state)
 
 DrawPlan GxCoreState::build_draw_plan(const ar::ConsumedDraw& draw,
                                       GapCounters& counters,
@@ -2257,10 +2259,16 @@ DrawPlan GxCoreState::build_draw_plan(const ar::ConsumedDraw& draw,
   // object-space value (Dolphin writes the cache on the loader's m_remaining==0
   // vertex). N/B/T are appended in the fixed vertex layout at these float slots.
   if (cached != nullptr) {
+    // Only where the shader reads them (gxcore_shader: vsc.cached_* replaces a missing input):
+    // a draw carrying the attribute keeps zeros, so consecutive draws of one model have equal
+    // constants and merge (story select: the last vertex's normal differed on every draw).
     for (std::uint32_t k = 0; k < 3u; ++k) {
-      c.cached_normal[k] = cached->normal[k];
-      c.cached_tangent[k] = cached->tangent[k];
-      c.cached_binormal[k] = cached->binormal[k];
+      if (!walk.has_normal)
+        c.cached_normal[k] = cached->normal[k];
+      if (!walk.has_nbt) {
+        c.cached_tangent[k] = cached->tangent[k];
+        c.cached_binormal[k] = cached->binormal[k];
+      }
     }
     if (plan.vertex_count > 0u) {
       const float* last =
@@ -2630,6 +2638,44 @@ void opt_emit(DrawPlan& plan, void (*observer)(const DrawPlan&, void*), void* us
 }
 }  // namespace
 
+namespace {
+bool same_plan_state(const DrawPlan& a, const DrawPlan& b) {
+  if (a.ui_2d != b.ui_2d || a.tex_uv_unit != b.tex_uv_unit || a.viewport_valid != b.viewport_valid ||
+      a.scissor_valid != b.scissor_valid || a.has_texture != b.has_texture || a.has_tlut != b.has_tlut ||
+      a.texmap_mask != b.texmap_mask || a.tex_address != b.tex_address || a.tex_data != b.tex_data ||
+      a.tex_size != b.tex_size || a.tex_format != b.tex_format || a.tex_width != b.tex_width ||
+      a.tex_height != b.tex_height || a.tex_available != b.tex_available || a.tex_mode0 != b.tex_mode0 ||
+      a.tex_mode1 != b.tex_mode1 || a.tlut_address != b.tlut_address || a.tlut_format != b.tlut_format ||
+      a.tlut_entries != b.tlut_entries || a.tlut_data != b.tlut_data || a.tlut_available != b.tlut_available)
+    return false;
+  if (a.viewport_valid && std::memcmp(a.viewport, b.viewport, sizeof a.viewport) != 0)
+    return false;
+  if (a.scissor_valid && std::memcmp(a.scissor, b.scissor, sizeof a.scissor) != 0)
+    return false;
+  // Bitwise (padding zeroed by value-init): a mismatch only means no merge.
+  return std::memcmp(&a.pipeline, &b.pipeline, sizeof a.pipeline) == 0 &&
+         std::memcmp(a.textures, b.textures, sizeof a.textures) == 0 &&
+         std::memcmp(&a.pixel_constants, &b.pixel_constants, sizeof a.pixel_constants) == 0 &&
+         std::memcmp(&a.constants, &b.constants, sizeof a.constants) == 0;
+}
+}  // namespace
+
+bool plans_mergeable(const DrawPlan& a, const DrawPlan& b) {
+  return a.ok && b.ok && a.vertices.size() == std::size_t(a.vertex_count) * kVertexFloats &&
+         b.vertices.size() == std::size_t(b.vertex_count) * kVertexFloats &&
+         a.vertex_count + b.vertex_count <= 0xFFFEu && same_plan_state(a, b);
+}
+
+void GxCoreSink::flush_merge() {
+  if (!merge_held_)
+    return;
+  merge_held_ = false;
+  if (plan_observer_ != nullptr)
+    plan_observer_(merge_, plan_observer_user_);
+  merge_.vertices.clear();
+  merge_.indices.clear();
+}
+
 void GxCoreSink::on_consumed_draw(const ar::ConsumedDraw& draw,
                                   unsigned long long, void* user) {
   auto* self = static_cast<GxCoreSink*>(user);
@@ -2642,6 +2688,69 @@ void GxCoreSink::on_consumed_draw(const ar::ConsumedDraw& draw,
     return;
   DrawPlan plan = self->pending_state_.build_draw_plan(
       draw, self->counters_, &self->cached_attrs_);
+  // Off by default: in story select consecutive strips almost always change constants (skinning
+  // matrices), 6443 -> 6240 draws for +1.2 ms of compares. SH_MERGE=1 to try it.
+  static const bool s_no_merge = std::getenv("SH_NO_MERGE") != nullptr;
+  // SH_MERGE_STATS=1: what differs between consecutive plans (merge_stats.txt every 600 frames).
+  static const bool s_mstats = std::getenv("SH_MERGE_STATS") != nullptr;
+  if (s_mstats && plan.ok) {
+    static DrawPlan s_prev;
+    static bool s_have = false;
+    static std::uint64_t n = 0, vs_eq = 0, ps_eq = 0, pipe_eq = 0, tex_eq = 0, all_eq = 0, pnm_eq = 0, xf_eq = 0;
+    static std::uint64_t last_frame = 0, frames = 0;
+    if (s_have) {
+      ++n;
+      const bool vs = std::memcmp(&s_prev.constants, &plan.constants, sizeof plan.constants) == 0;
+      vs_eq += vs;
+      pnm_eq += std::memcmp(s_prev.constants.posnormalmatrix, plan.constants.posnormalmatrix,
+                            sizeof plan.constants.posnormalmatrix) == 0;
+      xf_eq += std::memcmp(s_prev.constants.transformmatrices, plan.constants.transformmatrices,
+                           sizeof plan.constants.transformmatrices) == 0;
+      ps_eq += std::memcmp(&s_prev.pixel_constants, &plan.pixel_constants, sizeof plan.pixel_constants) == 0;
+      pipe_eq += std::memcmp(&s_prev.pipeline, &plan.pipeline, sizeof plan.pipeline) == 0;
+      tex_eq += std::memcmp(s_prev.textures, plan.textures, sizeof plan.textures) == 0 &&
+                s_prev.tex_address == plan.tex_address;
+      all_eq += same_plan_state(s_prev, plan);
+    }
+    s_prev.constants = plan.constants;
+    s_prev.pixel_constants = plan.pixel_constants;
+    s_prev.pipeline = plan.pipeline;
+    std::memcpy(s_prev.textures, plan.textures, sizeof plan.textures);
+    s_prev.tex_address = plan.tex_address;
+    s_have = true;
+    if (g_hud_frame != last_frame) {
+      last_frame = g_hud_frame;
+      if (++frames % 120 == 0 && n != 0) {
+        if (FILE* f = std::fopen("merge_stats.txt", "a")) {
+          std::fprintf(f, "draws %llu: vs %.1f%% (posnormal %.1f%%, xfmem %.1f%%) ps %.1f%% pipe %.1f%% tex %.1f%% todo %.1f%% (sizeof vs %zu ps %zu)",
+                       (unsigned long long)n, 100.0 * vs_eq / n, 100.0 * pnm_eq / n, 100.0 * xf_eq / n,
+                       100.0 * ps_eq / n, 100.0 * pipe_eq / n, 100.0 * tex_eq / n, 100.0 * all_eq / n,
+                       sizeof plan.constants, sizeof plan.pixel_constants);
+          std::fputc(10, f);
+          std::fclose(f);
+        }
+        n = vs_eq = ps_eq = pipe_eq = tex_eq = all_eq = pnm_eq = xf_eq = 0;
+      }
+    }
+  }
+  const bool mergeable = !s_no_merge && plan.ok && plan.opt_role == kOptNone && plan.sub_pass == 0u &&
+                         t_title_art == 0 && !(g_hide_ui_2d && plan.ui_2d) && (plan.ui_2d || !g_interp_no_merge_3d) &&
+                         plan.vertices.size() == std::size_t(plan.vertex_count) * kVertexFloats;
+  if (mergeable && self->merge_held_ && !self->held_title_ && self->held_sub_.empty() &&
+      self->merge_.vertex_count + plan.vertex_count <= 0xFFFEu && same_plan_state(self->merge_, plan)) {
+    const std::uint32_t base = self->merge_.vertex_count;
+    self->merge_.vertices.insert(self->merge_.vertices.end(), plan.vertices.begin(), plan.vertices.end());
+    const std::size_t i0 = self->merge_.indices.size();
+    self->merge_.indices.resize(i0 + plan.indices.size());
+    for (std::size_t i = 0; i < plan.indices.size(); ++i)
+      self->merge_.indices[i0 + i] = static_cast<std::uint16_t>(plan.indices[i] + base);
+    self->merge_.vertex_count += plan.vertex_count;
+    ++g_merged_draws;
+    t_plan_vertex_pool.swap(plan.vertices);
+    t_plan_index_pool.swap(plan.indices);
+    return;
+  }
+  self->flush_merge();
   // Title screen characters keep the game's draw order (Sonic first, behind Knuckles).
   self->flush_held_title();
   if (plan.sub_pass != 0u && plan.ok) {
@@ -2656,10 +2765,15 @@ void GxCoreSink::on_consumed_draw(const ar::ConsumedDraw& draw,
     t_plan_index_pool.swap(plan.indices);
     return;
   }
-  if (plan.opt_role != kOptNone)
+  if (plan.opt_role != kOptNone) {
     opt_emit(plan, self->plan_observer_, self->plan_observer_user_);
-  else
+  } else if (mergeable) {
+    // Held: the next draws may join it. plan gets the old (flushed, empty) merge buffers.
+    std::swap(self->merge_, plan);
+    self->merge_held_ = true;
+  } else {
     self->plan_observer_(plan, self->plan_observer_user_);
+  }
   t_plan_vertex_pool.swap(plan.vertices);
   t_plan_index_pool.swap(plan.indices);
 }
@@ -2941,6 +3055,7 @@ bool GxCoreSink::submit_packet(const ar::RenderPacket& packet) {
       packet.resource.kind == ar::RenderResourceKind::CopyDestination &&
       copy_observer_ != nullptr) {
     consumer_.flush_assembly();
+    flush_merge();
     flush_held_title();  // its geometry belongs before the copy too
     flush_held_sub();
     const ar::RenderResourcePacket& r = packet.resource;
@@ -2994,6 +3109,7 @@ bool GxCoreSink::submit_packet(const ar::RenderPacket& packet) {
 
 void GxCoreSink::flush_frame() {
   consumer_.flush_assembly();
+  flush_merge();
   flush_held_sub();
   ++g_hud_frame;
 }

@@ -128,6 +128,12 @@ public:
 
   void reserve_extra(size_t size) { resize(m_length + size, true); }
 
+  // Advances without writing (bytes already on the GPU, see keep_geometry).
+  void skip(size_t size) {
+    resize(m_length + size, false);
+    m_length += size;
+  }
+
   ByteBuffer clone() const {
     ByteBuffer clone{m_length};
     std::memcpy(clone.data(), m_data, m_length);
@@ -235,6 +241,15 @@ bool begin_frame();
 void finish();
 void end_frame(EndFrameCallback callback);
 uint32_t current_frame() noexcept;
+Viewport current_viewport() noexcept;
+bool frame_slot_free() noexcept;
+ClipRect current_scissor() noexcept;
+// Frame interpolation (presents that re-draw the previous present's geometry).
+struct GeometryMark {
+  uint32_t verts = 0, uniforms = 0, indices = 0, storage = 0;
+};
+GeometryMark geometry_mark();
+void keep_geometry(const GeometryMark& mark);
 void render_pass(const wgpu::RenderPassEncoder& pass, uint32_t idx);
 void after_submit() noexcept;
 void gpu_synchronize();
@@ -273,6 +288,8 @@ void end_offscreen();
 bool is_offscreen() noexcept;
 uint32_t get_sample_count() noexcept;
 void clear_caches() noexcept;
+// Bumped by clear_caches(): bind group ids from before are invalid (frame interpolation captures).
+uint32_t bind_group_generation() noexcept;
 
 namespace tex_palette_conv {
 struct ConvRequest;

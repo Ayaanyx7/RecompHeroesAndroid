@@ -15,7 +15,9 @@ struct StageEntry {
 };
 // ACTIONSTAGE_NUMBER (decomp include/game/storyTable.h). 1 (grey test level) is left out: its
 // stage00D.rel was linked against an older main.dol and cannot run.
+// 0: no jump, the normal title / file select (a loaded save: autosave and the emblem counter, F3).
 constexpr StageEntry kStages[] = {
+    {0, L"Juego normal (título y partida guardada)"},
     {2, L"02 Seaside Hill"},        {3, L"03 Ocean Palace"},       {4, L"04 Grand Metropolis"},
     {5, L"05 Power Plant"},         {6, L"06 Casino Park"},        {7, L"07 BINGO Highway"},
     {8, L"08 Rail Canyon"},         {9, L"09 Bullet Station"},     {10, L"10 Frog Forest"},
