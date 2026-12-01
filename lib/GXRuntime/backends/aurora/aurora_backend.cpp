@@ -231,6 +231,17 @@ bool dol_aurora_initialize(int argc, char** argv,
     config.windowHeight = backend_config->window_height != 0
                               ? backend_config->window_height
                               : defaults.window_height;
+    // Tests: SH_WINDOW_RECT="x,y,w,h" creates the window there (a secondary display) instead of
+    // centered on the main one and moved afterwards.
+    if (const char* r = std::getenv("SH_WINDOW_RECT")) {
+        int x = 0, y = 0, w = 0, h = 0;
+        if (std::sscanf(r, "%d,%d,%d,%d", &x, &y, &w, &h) == 4 && w >= 320 && h >= 240) {
+            config.windowPosX = x;
+            config.windowPosY = y;
+            config.windowWidth = static_cast<uint32_t>(w);
+            config.windowHeight = static_cast<uint32_t>(h);
+        }
+    }
     config.allowTextureDumps = backend_config->allow_texture_dumps;
     config.startFullscreen = backend_config->start_fullscreen;
     config.msaa = backend_config->msaa;
