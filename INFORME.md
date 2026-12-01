@@ -590,3 +590,9 @@ Ayudas de prueba: `SH_FULL_BLAST=1` mantiene llena la barra de Team Blast (float
   buffer queda con lo que hubiera (ruido de la fase). 11 letras de 483 celdas: no pasaba la regla de 1/3.
 - Arreglo: se acepta también una racha inicial de >= 3 letras; el ruido detrás se copia 4x sin suavizar (barato).
 - Prueba: debugHeroes `--team 0 --stage 2` + `SH_DBG_EXIT_FRAMES=300`, captura ~10 s.
+
+## v0.9.0 (2026-12-01, publicada)
+- Candidata a 1.0. Junta 0.8.4 local (fuente HD/iconos Linux, saltar intro, perf) + interpolación por objeto,
+  sonda DirectInput 3 s, accesos directos Linux, fuente HD con memoria vieja (#90).
+- Paquetes: zip PC (`dist/pkg090`, script de staging para no tocar dist del usuario), tar.gz y AppImage Linux.
+- Probado antes de publicar: Windows testdist arranca hasta diálogos de tarjeta en HD; Linux Xvfb hasta título.
