@@ -288,6 +288,12 @@ void SettingsLoad(const std::filesystem::path& path) {
         s.pad_led = ParseBool(it->second);
     if (auto it = kv.find("clear_cache_on_exit"); it != kv.end())
         s.clear_cache_on_exit = ParseBool(it->second);
+    if (auto it = kv.find("directinput"); it != kv.end())
+        s.directinput = it->second;
+#ifdef _WIN32
+    // Read by aurora's input initialize (DirectInput auto probe, #85).
+    _putenv_s("SH_DIRECTINPUT", s.directinput.c_str());
+#endif
     if (auto it = kv.find("update_check"); it != kv.end())
         s.update_check = ParseBool(it->second);
     if (auto it = kv.find("volume"); it != kv.end())
@@ -357,6 +363,7 @@ void SettingsSave() {
         {"renderer", s.renderer == 2 ? "d3d12" : s.renderer == 1 ? "d3d11" : s.renderer == 4 ? "vulkan" : "auto"},
         {"clear_cache_on_exit", s.clear_cache_on_exit ? "true" : "false"},
         {"update_check", s.update_check ? "true" : "false"},
+        {"directinput", s.directinput},
         {"hud_16_9", s.hud_wide ? "true" : "false"},
         {"model_shine", s.model_shine ? "true" : "false"},
         {"hud_filter", s.hud_filter == 0 ? "original" : s.hud_filter == 2 ? "scale2x" : "bilinear"},

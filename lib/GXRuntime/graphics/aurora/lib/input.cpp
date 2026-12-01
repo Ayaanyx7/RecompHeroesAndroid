@@ -12,8 +12,21 @@
 #include <absl/container/flat_hash_map.h>
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <cstdlib>
 #include <string>
+#include <thread>
 #include <utility>
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#define DIRECTINPUT_VERSION 0x0800
+#include <windows.h>
+#include <objbase.h>
+#include <dinput.h>
+#endif
 
 using namespace std::string_view_literals;
 
@@ -490,7 +503,97 @@ void persist_controller_for_player(uint32_t player, const GameController* contro
   save_port_preferences();
 }
 
+#ifdef _WIN32
+// DirectInput (#85). SDL enumerates DirectInput devices inside SDL_Init and a broken Bluetooth pad
+// (a DualSense whose pairing changed under another OS) blocked it ~40 s before the window existed.
+// SH_DIRECTINPUT (ini directinput) = auto (default) / on / off. auto: start without DirectInput
+// (XInput, HIDAPI and RawInput cover Xbox, PlayStation and Switch pads); a worker thread asks
+// DirectInput for game controllers with a time limit; if it answers and sees more of them than SDL
+// has, the joystick subsystems restart with DirectInput (old generic pads). If it hangs, it is left
+// alone and the game runs without it. SDL_JOYSTICK_DIRECTINPUT in the environment wins over all this.
+namespace {
+enum class DiProbe : int { None, Running, Found, Done };
+std::atomic<int> g_diProbe{static_cast<int>(DiProbe::None)};
+std::atomic<int> g_diCount{0};
+Uint64 g_diProbeStart = 0;
+
+BOOL CALLBACK di_count_cb(LPCDIDEVICEINSTANCEW, LPVOID ctx) {
+  ++*static_cast<int*>(ctx);
+  return DIENUM_CONTINUE;
+}
+
+void di_probe_thread() {
+  int count = -1;
+  if (SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED))) {
+    if (HMODULE dll = LoadLibraryW(L"dinput8.dll")) {
+      using Create = HRESULT(WINAPI*)(HINSTANCE, DWORD, REFIID, LPVOID*, LPUNKNOWN);
+      static const GUID kIID_IDirectInput8W = {0xBF798031, 0x483A, 0x4DA2, {0xAA, 0x99, 0x5D, 0x64, 0xED, 0x36, 0x97, 0x00}};
+      if (auto create = reinterpret_cast<Create>(GetProcAddress(dll, "DirectInput8Create"))) {
+        IDirectInput8W* di = nullptr;
+        if (SUCCEEDED(create(GetModuleHandleW(nullptr), DIRECTINPUT_VERSION, kIID_IDirectInput8W,
+                             reinterpret_cast<void**>(&di), nullptr)) && di != nullptr) {
+          int n = 0;
+          if (SUCCEEDED(di->EnumDevices(DI8DEVCLASS_GAMECTRL, di_count_cb, &n, DIEDFL_ATTACHEDONLY)))
+            count = n;
+          di->Release();
+        }
+      }
+    }
+    CoUninitialize();
+  }
+  g_diCount = count;
+  g_diProbe = static_cast<int>(DiProbe::Found);
+}
+
+const char* di_mode() {
+  const char* m = std::getenv("SH_DIRECTINPUT");
+  return (m != nullptr && *m != '\0') ? m : "auto";
+}
+} // namespace
+
+// Main thread, each event poll: acts on the probe's answer, or gives up on it after 3 s.
+void directinput_probe_poll() noexcept {
+  const auto st = static_cast<DiProbe>(g_diProbe.load());
+  if (st == DiProbe::Running) {
+    if (SDL_GetTicks() - g_diProbeStart > 3000) {
+      g_diProbe = static_cast<int>(DiProbe::Done);
+      Log.error("DirectInput no responde en 3 s (mando Bluetooth roto?): se juega sin DirectInput");
+    }
+    return;
+  }
+  if (st != DiProbe::Found)
+    return;
+  g_diProbe = static_cast<int>(DiProbe::Done);
+  int sdl = 0;
+  SDL_free(SDL_GetJoysticks(&sdl));
+  const int di = g_diCount.load();
+  Log.info("DirectInput: {} mandos, SDL sin DirectInput: {}", di, sdl);
+  if (di > sdl) {
+    constexpr SDL_InitFlags kFlags = SDL_INIT_HAPTIC | SDL_INIT_JOYSTICK | SDL_INIT_GAMEPAD | SDL_INIT_SENSOR;
+    SDL_QuitSubSystem(kFlags);
+    SDL_SetHint(SDL_HINT_JOYSTICK_DIRECTINPUT, "1");
+    if (!SDL_InitSubSystem(kFlags))
+      Log.error("Reinicio de mandos con DirectInput falló: {}", SDL_GetError());
+  }
+}
+#else
+void directinput_probe_poll() noexcept {}
+#endif
+
 void initialize() noexcept {
+#ifdef _WIN32
+  if (std::getenv("SDL_JOYSTICK_DIRECTINPUT") == nullptr) {
+    const std::string mode = di_mode();
+    if (mode == "off" || mode == "0") {
+      SDL_SetHint(SDL_HINT_JOYSTICK_DIRECTINPUT, "0");
+    } else if (mode != "on" && mode != "1") {
+      SDL_SetHint(SDL_HINT_JOYSTICK_DIRECTINPUT, "0");
+      g_diProbeStart = SDL_GetTicks();
+      g_diProbe = static_cast<int>(DiProbe::Running);
+      std::thread(di_probe_thread).detach();  // may never return (the hang it guards against)
+    }
+  }
+#endif
   /* Make sure we initialize everything input related now, this will automatically add all of the connected controllers
    * as expected */
   ASSERT(SDL_Init(SDL_INIT_HAPTIC | SDL_INIT_JOYSTICK | SDL_INIT_GAMEPAD | SDL_INIT_SENSOR),

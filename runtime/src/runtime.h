@@ -126,6 +126,7 @@ struct Settings {
     int voice_volume = 100;
     int volume = 100;          // master volume 0..100     // 16:9: anchor HUD elements to the window edges
     bool pillarbox_2d = true;  // 16:9: show 2D-only frames as 4:3
+    std::string directinput = "auto";  // Windows pads via DirectInput: auto / on / off (#85)
     bool clear_cache_on_exit = false;  // delete the shader caches on exit (and at start): fresh runs
     bool update_check = true;  // look for a newer release on GitHub at startup (updater.cpp)
     bool hd_font = false;      // game texts redrawn in HD with Nunito (SonicHeroes.pak)
