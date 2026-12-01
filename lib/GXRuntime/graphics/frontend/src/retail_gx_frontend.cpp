@@ -248,11 +248,12 @@ std::uint32_t payload_pn_matrix_mask(const DolGxRecompState& state,
   return mask;
 }
 
-DrawTransformSnapshot snapshot_transform(const DolGxRecompState& state,
-                                         const DolGxRecompVertexLayout& layout,
-                                         std::span<const std::uint8_t> vertex_data,
-                                         std::uint16_t vertex_count) {
-  DrawTransformSnapshot out{};
+// Fills a value-initialised snapshot in place (the queue's new element): building it on the stack
+// and copying it into the queue moved ~2.3 KB more per draw (6000+ draws a frame on story select).
+// Payload-independent: shared by consecutive draws while state.xf_gen is unchanged (story select:
+// thousands of draws a frame under one XF state); the payload matrix mask is per draw (refs).
+void snapshot_transform(DrawTransformSnapshot& out, const DolGxRecompState& state) {
+  out.xf_gen = state.xf_gen;
   if (state.viewport_valid) {
     out.transform_flags |= kDrawTransformViewportValid;
     std::memcpy(out.viewport, state.viewport, sizeof(out.viewport));
@@ -263,10 +264,6 @@ DrawTransformSnapshot snapshot_transform(const DolGxRecompState& state,
     out.projection_type = state.projection_type;
   }
   out.current_pn_matrix = state.current_pn_matrix;
-  out.payload_pn_matrix_mask =
-      payload_pn_matrix_mask(state, layout, vertex_data, vertex_count);
-  if (out.payload_pn_matrix_mask != 0u)
-    out.transform_flags |= kDrawTransformPayloadPnMatrixValid;
   for (std::uint32_t i = 0; i < DOL_GX_RECOMP_POSITION_MATRIX_COUNT; ++i) {
     if (!state.position_matrix_valid[i])
       continue;
@@ -288,7 +285,6 @@ DrawTransformSnapshot snapshot_transform(const DolGxRecompState& state,
               sizeof(out.tex_matrix_word_mask));
   std::memcpy(out.xf_regs, state.xf_regs, sizeof(out.xf_regs));
   out.xf_reg_mask = state.xf_reg_mask;
-  return out;
 }
 
 } // namespace
@@ -304,6 +300,7 @@ void RetailGxFrontend::reset(const DolGuestAddressResolver* resolver) {
   fifo_buffer_.clear();
   draw_payload_count_ = 0u;
   draw_transform_queue_.clear();
+  draw_transform_refs_.clear();
   draw_payload_head_ = 0u;
   draw_transform_head_ = 0u;
   zero_vertex_draws_ = 0u;
@@ -850,8 +847,12 @@ bool RetailGxFrontend::handle_draw(std::uint8_t command,
     else
       draw_payload_queue_.emplace_back(vertex_data.begin(), vertex_data.end());
     ++draw_payload_count_;
-    draw_transform_queue_.push_back(
-        snapshot_transform(state_, *layout, vertex_data, vertex_count));
+    if (draw_transform_queue_.empty() || draw_transform_queue_.back().xf_gen != state_.xf_gen)
+      snapshot_transform(draw_transform_queue_.emplace_back(), state_);
+    draw_transform_refs_.push_back(DrawTransformRef{
+        .snapshot = static_cast<std::uint32_t>(draw_transform_queue_.size() - 1u),
+        .payload_pn_matrix_mask = payload_pn_matrix_mask(state_, *layout, vertex_data, vertex_count),
+    });
   }
 
   for (std::uint32_t i = 0u; i < layout->indexed_attr_count; ++i) {
@@ -909,7 +910,7 @@ bool RetailGxFrontend::emit_new_packets(AuroraRenderSink& sink,
     RenderPacket& packet = t_packet;
     const bool had_transform =
         events[i].kind == DOL_GX_RECOMP_EVENT_DRAW &&
-        draw_transform_head_ < draw_transform_queue_.size();
+        draw_transform_head_ < draw_transform_refs_.size();
     fill_render_packet(packet, sequence, events[i], !had_transform);
     // Draw events are emitted exactly once, in order, so the retained payloads
     // pop FIFO in lockstep. Attach this draw's raw bytes for the issuing sink.
@@ -922,13 +923,14 @@ bool RetailGxFrontend::emit_new_packets(AuroraRenderSink& sink,
           static_cast<std::uint32_t>(payload.size());
     }
     if (packet.kind == RenderPacketKind::Draw &&
-        draw_transform_head_ < draw_transform_queue_.size()) {
-      const DrawTransformSnapshot& transform =
-          draw_transform_queue_[draw_transform_head_++];
-      packet.draw.transform_flags = transform.transform_flags;
+        draw_transform_head_ < draw_transform_refs_.size()) {
+      const DrawTransformRef& ref = draw_transform_refs_[draw_transform_head_++];
+      const DrawTransformSnapshot& transform = draw_transform_queue_[ref.snapshot];
+      packet.draw.transform_flags =
+          transform.transform_flags |
+          (ref.payload_pn_matrix_mask != 0u ? kDrawTransformPayloadPnMatrixValid : 0u);
       packet.draw.current_pn_matrix = transform.current_pn_matrix;
-      packet.draw.payload_pn_matrix_mask =
-          transform.payload_pn_matrix_mask;
+      packet.draw.payload_pn_matrix_mask = ref.payload_pn_matrix_mask;
       packet.draw.position_matrix_valid_mask =
           transform.position_matrix_valid_mask;
       std::memcpy(packet.draw.viewport, transform.viewport,
@@ -936,6 +938,9 @@ bool RetailGxFrontend::emit_new_packets(AuroraRenderSink& sink,
       std::memcpy(packet.draw.projection, transform.projection,
                   sizeof(packet.draw.projection));
       packet.draw.projection_type = transform.projection_type;
+      // The reused packet still holds these arrays when its last draw had the same XF state.
+      if (packet.draw.xf_gen != transform.xf_gen) {
+      packet.draw.xf_gen = transform.xf_gen;
       std::memcpy(packet.draw.position_matrices, transform.position_matrices,
                   sizeof(packet.draw.position_matrices));
       std::memcpy(packet.draw.normal_matrices, transform.normal_matrices,
@@ -958,6 +963,7 @@ bool RetailGxFrontend::emit_new_packets(AuroraRenderSink& sink,
       std::memcpy(packet.draw.xf_regs, transform.xf_regs,
                   sizeof(packet.draw.xf_regs));
       packet.draw.xf_reg_mask = transform.xf_reg_mask;
+      }
     }
     if (!sink.submit_packet(packet))
       return false;
@@ -976,6 +982,7 @@ void RetailGxFrontend::drain_emitted_packets(std::uint32_t emitted_count) {
   // queue cannot grow unbounded across a long run.
   draw_payload_count_ = 0u;
   draw_transform_queue_.clear();
+  draw_transform_refs_.clear();
   draw_payload_head_ = 0u;
   draw_transform_head_ = 0u;
   if (emitted_count >= state_.trace_count) {

@@ -261,6 +261,10 @@ typedef struct DolGxRecompState {
     // existing consumers; this window feeds gxcore's texgen decode.
     u32 xf_regs[DOL_GX_RECOMP_XF_REG_COUNT];
     u64 xf_reg_mask;
+    /* Bumped on every change to the transform state above (matrices, normal matrices, lights,
+     * channel regs, viewport/projection, XF register window, current matrix): equal values mean
+     * an identical draw transform snapshot, so consumers skip re-copying it. Unique per init. */
+    u64 xf_gen;
     DolGxRecompTraceEvent trace[DOL_GX_RECOMP_MAX_TRACE_EVENTS];
     u32 trace_count;
 } DolGxRecompState;

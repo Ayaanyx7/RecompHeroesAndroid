@@ -62,6 +62,7 @@ struct AuroraRecompMenu {
     bool* nitpick_ring_lod;
     int* frame_rate;
     bool* pad_led;
+    bool* skip_intro;
 };
 void aurora_set_recomp_menu(const AuroraRecompMenu* menu);
 }
@@ -159,7 +160,9 @@ const char kDefaultIni[] =
     "nitpick_team_select = false\n"
     "; nitpick_ring_lod: los anillos lejanos mantienen el modelo completo\n"
     ";   (el juego los cambia por un modelo de pocos poligonos a partir de cierta distancia)\n"
-    "nitpick_ring_lod = false\n";
+    "nitpick_ring_lod = false\n"
+    "; skip_intro: al arrancar, sin logos ni pantalla de inicio: carga la partida y va al menu principal\n"
+    "skip_intro = false\n";
 
 std::string Trim(std::string s) {
     while (!s.empty() && isspace((unsigned char)s.back()))
@@ -279,6 +282,8 @@ void SettingsLoad(const std::filesystem::path& path) {
         s.nitpick_team_select = ParseBool(it->second);
     if (auto it = kv.find("nitpick_ring_lod"); it != kv.end())
         s.nitpick_ring_lod = ParseBool(it->second);
+    if (auto it = kv.find("skip_intro"); it != kv.end())
+        s.skip_intro = ParseBool(it->second);
     if (auto it = kv.find("pad_led"); it != kv.end())
         s.pad_led = ParseBool(it->second);
     if (auto it = kv.find("clear_cache_on_exit"); it != kv.end())
@@ -370,6 +375,7 @@ void SettingsSave() {
         {"mods_disabled", s.mods_disabled},
         {"nitpick_team_select", s.nitpick_team_select ? "true" : "false"},
         {"nitpick_ring_lod", s.nitpick_ring_lod ? "true" : "false"},
+        {"skip_intro", s.skip_intro ? "true" : "false"},
         {"pad_led", s.pad_led ? "true" : "false"},
     };
     std::vector<std::string> lines;
@@ -465,7 +471,8 @@ void SettingsApplyRenderer() {
                 &SettingsSave, &g_settings.mods, &ModsCount, &ModsName, &ModsDesc, &ModsGet, &ModsSet,
                 &ModsNeedRestart, &g_settings.hd_font, &g_settings.renderer,
                 &g_settings.nitpick_team_select, &g_settings.subtitle_bg, &g_settings.subtitle_size,
-                &g_settings.nitpick_ring_lod, &g_settings.frame_rate, &g_settings.pad_led};
+                &g_settings.nitpick_ring_lod, &g_settings.frame_rate, &g_settings.pad_led,
+                &g_settings.skip_intro};
         aurora_set_recomp_menu(&menu);
         PcMenuInit();
         HdTextInit();

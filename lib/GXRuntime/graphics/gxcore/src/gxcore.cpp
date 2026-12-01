@@ -674,6 +674,23 @@ DrawPlan GxCoreState::build_draw_plan(const ar::ConsumedDraw& draw,
                                       GapCounters& counters,
                                       CachedVertexAttrs* cached) const {
   DrawPlan plan;
+  build_draw_plan_into(plan, draw, counters, cached);
+  return plan;
+}
+
+// Resets `plan` in place (value-initialised, its vector buffers kept): a fresh DrawPlan per draw
+// was a ~4 KB zero-fill plus a ~4 KB move on return, thousands of times a frame.
+bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& draw,
+                                       GapCounters& counters,
+                                       CachedVertexAttrs* cached) const {
+  {
+    std::vector<float> keep_v = std::move(plan.vertices);
+    std::vector<std::uint16_t> keep_i = std::move(plan.indices);
+    plan.~DrawPlan();
+    ::new (static_cast<void*>(&plan)) DrawPlan();
+    plan.vertices = std::move(keep_v);
+    plan.indices = std::move(keep_i);
+  }
   t_title_art = 0;
   plan.vertices.swap(t_plan_vertex_pool);
   plan.vertices.clear();
@@ -683,7 +700,7 @@ DrawPlan GxCoreState::build_draw_plan(const ar::ConsumedDraw& draw,
     plan.ok = false;
     plan.skip_reason = reason;
     ++counters.draws_skipped;
-    return plan;
+    return false;
   };
 
   if (draw.cull_all) {
@@ -1288,7 +1305,8 @@ DrawPlan GxCoreState::build_draw_plan(const ar::ConsumedDraw& draw,
   // in the game's 4:3 NDC; returns (a, b) for ndc' = a * ndc + b.
   // Per-vertex x in the game's NDC (NaN = vertex not used), filled by the loops below.
   thread_local std::vector<float> t_ndc;
-  t_ndc.assign(plan.vertex_count, std::numeric_limits<float>::quiet_NaN());
+  // Filled (NaN = unused) only by the 2D/HUD paths that read it: 3D draws skip the fill.
+  auto reset_ndc = [&] { t_ndc.assign(plan.vertex_count, std::numeric_limits<float>::quiet_NaN()); };
   // True when the draw's triangles leave an uncovered horizontal gap: one draw holding separate
   // pieces (loading screen teeth on the left and right, scattered sprites). Those keep the 4:3
   // layout, centred; only continuous surfaces are extended to the window edges.
@@ -1431,6 +1449,7 @@ DrawPlan GxCoreState::build_draw_plan(const ar::ConsumedDraw& draw,
       }
     }
     if (g_perspective_x_scale != 1.f && full_viewport) {
+      reset_ndc();
       float ndc_min = 1e9f, ndc_max = -1e9f;
       for (std::uint32_t v = 0; v < plan.vertex_count; ++v) {
         const float* vx = plan.vertices.data() + static_cast<std::size_t>(v) * kVertexFloats;
@@ -1480,6 +1499,7 @@ DrawPlan GxCoreState::build_draw_plan(const ar::ConsumedDraw& draw,
     float ui_scale = 1.f, ui_shift = 0.f, hud_ndc[4] = {0.f, 0.f, 0.f, 0.f};
     int edge_fill = 0;  // -1 / +1 / 2: extend this quad to the left / right / both window edges
     if (bp_valid_[0x40] && ((bp_regs_[0x40] >> 1) & 7u) == 7u) {
+      reset_ndc();
       float ndc_min = 1e9f, ndc_max = -1e9f, vz_min = 1e9f, vz_max = -1e9f;
       float ndcy_min = 1e9f, ndcy_max = -1e9f;
       for (std::uint32_t v = 0; v < plan.vertex_count; ++v) {
@@ -2288,7 +2308,7 @@ DrawPlan GxCoreState::build_draw_plan(const ar::ConsumedDraw& draw,
 
   plan.ok = true;
   ++counters.draws_planned;
-  return plan;
+  return true;
 }
 
 // --- Sink ---------------------------------------------------------------------
@@ -2686,8 +2706,8 @@ void GxCoreSink::on_consumed_draw(const ar::ConsumedDraw& draw,
   static const bool s_no_draw = std::getenv("SH_NO_DRAW") != nullptr;  // perf experiment
   if (s_no_draw)
     return;
-  DrawPlan plan = self->pending_state_.build_draw_plan(
-      draw, self->counters_, &self->cached_attrs_);
+  DrawPlan& plan = self->scratch_;
+  self->pending_state_.build_draw_plan_into(plan, draw, self->counters_, &self->cached_attrs_);
   // Off by default: in story select consecutive strips almost always change constants (skinning
   // matrices), 6443 -> 6240 draws for +1.2 ms of compares. SH_MERGE=1 to try it.
   static const bool s_no_merge = std::getenv("SH_NO_MERGE") != nullptr;
@@ -3041,6 +3061,7 @@ void GxCoreSink::flush_held_sub() {
 bool GxCoreSink::submit_packet(const ar::RenderPacket& packet) {
   if (packet.kind == ar::RenderPacketKind::State) {
     live_state_.apply(packet.state);
+    live_dirty_ = true;
     // A BP 0x52 with no copy observer (headless Mode A) is a stubbed copy;
     // when an observer is registered the copy is performed (counted below on
     // its resolved CopyDestination packet, which carries the real params).
@@ -3102,8 +3123,10 @@ bool GxCoreSink::submit_packet(const ar::RenderPacket& packet) {
   // fires the observer, which must see the state that was current at that
   // previous draw (pending_state_), not this packet's.
   const bool ok = consumer_.submit_packet(packet);
-  if (packet.kind == ar::RenderPacketKind::Draw)
+  if (packet.kind == ar::RenderPacketKind::Draw && live_dirty_) {
     pending_state_ = live_state_;
+    live_dirty_ = false;
+  }
   return ok;
 }
 

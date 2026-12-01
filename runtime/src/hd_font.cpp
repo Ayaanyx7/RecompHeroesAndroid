@@ -3,8 +3,9 @@
 //
 // Menus, dialogs and hints draw their letters into a 512x512 C8 atlas: one letter per 24x24 cell,
 // left-aligned, white. Which letter each cell holds is not known here, so each cell is recognised
-// against reference letters drawn with Arial (a close match to the game's font, from Windows): the
-// shapes that could be confused (l / I / |) look alike in Nunito too. The recognised letter is then
+// against reference letters drawn with Arial (a close match to the game's font, from Windows; on
+// Linux the metric-compatible Liberation Sans, SIL OFL, in SonicHeroes.pak): the shapes that could
+// be confused (l / I / |) look alike in Nunito too. The recognised letter is then
 // drawn with Nunito into the cell of the 4x atlas, centred where the game's letter was, on the same
 // baseline and cap height. Cells that are not recognised keep the smoothed original.
 #ifdef _WIN32
@@ -12,6 +13,23 @@
 #include <windows.h>
 #include <objidl.h>
 #include <gdiplus.h>
+#else
+#include <SDL3/SDL_iostream.h>
+#include <SDL3/SDL_surface.h>
+#include <sys/resource.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+#if defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-function"
+#endif
+#define STBTT_STATIC
+#define STB_TRUETYPE_IMPLEMENTATION
+#include "imstb_truetype.h"  // ImGui's stb_truetype (static here: no clash with imgui_draw.cpp's)
+#if defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif
+#endif
 
 #include <algorithm>
 #include <array>
@@ -39,7 +57,9 @@ std::vector<std::uint8_t> upscale_ui_4x(const std::uint8_t* rgba, std::uint32_t 
 
 namespace sh {
 namespace {
+#ifdef _WIN32
 using namespace Gdiplus;
+#endif
 
 constexpr int kCell = 24, kScale = 4, kHd = kCell * kScale, kAtlas = 512;
 constexpr int kFw = 12, kFh = 16;            // recognition feature size
@@ -70,9 +90,11 @@ struct Ref {
 std::once_flag g_once;
 bool g_ready = false;
 std::vector<Ref> g_refs;
+#ifdef _WIN32
 std::vector<uint8_t> g_font_bytes;
 std::unique_ptr<PrivateFontCollection> g_fonts;
 std::unique_ptr<FontFamily> g_nunito;
+#endif
 float g_capH = 1.f, g_base = 0.f;  // Nunito 'H' at em 100: cap height, baseline
 std::mutex g_mutex;
 std::unordered_map<uint64_t, int> g_class;                    // cell mask hash -> letter (or -1)
@@ -194,6 +216,7 @@ float CueDist(const Cues& a, const Cues& b) {
     return d;
 }
 
+#ifdef _WIN32
 // Reference letters: Arial regular and bold at the sizes around the game's.
 void BuildRefs() {
     FontFamily arial(L"Arial");
@@ -275,6 +298,233 @@ void Init() {
     g_ready = !g_refs.empty() && g_capH > 1.f;
     Log("hd font: Nunito, %zu letras de referencia%s", g_refs.size(), g_ready ? "" : " (Arial no disponible)");
 }
+#else
+// Linux: the same pieces through stb_truetype (ImGui's copy, compiled static in this file).
+// Outlines in GDI+ path coordinates (y down, origin at the left / top of the em box), flattened
+// and filled with the non-zero rule as FillModeWinding does (Nunito is a variable font: its
+// overlapping contours must not cancel out). Pixel i covers [i, i + 1] (PixelOffsetModeHalf).
+struct PathV {
+    uint8_t type;
+    float x, y, cx, cy, cx1, cy1;
+};
+struct TtFont {
+    std::vector<uint8_t> bytes;
+    stbtt_fontinfo info{};
+};
+struct Box {
+    float x = 0.f, y = 0.f, w = 0.f, h = 0.f;
+};
+TtFont g_nunito;
+
+bool TtLoad(TtFont& f) {
+    return !f.bytes.empty() && stbtt_InitFont(&f.info, f.bytes.data(), stbtt_GetFontOffsetForIndex(f.bytes.data(), 0)) != 0;
+}
+
+// Liberation Sans as Arial vertically (font units, both 2048 per em): Arial's capitals and digits
+// are 1466 tall, Liberation's 1409; Arial's ascenders (b d l ...) end at that same 1466, Liberation's
+// at 1484. Without this I and l, which Arial draws the same height (the game's l / I cells look
+// alike too), differ by a pixel and the game's I came out as l ("lnicio"); Liberation's t, shorter
+// against the cap height than Arial's 1409, came out as f or not at all.
+float ArialY(float y, int cp, float yMax) {
+    const bool upper = (cp >= '0' && cp <= '9') || (cp >= 'A' && cp <= 'Z') || (cp >= 0xC0 && cp <= 0xDE && cp != 0xD7) ||
+                       cp == 0x152 || cp == 0x20AC;
+    if (upper)
+        return y * (1466.f / 1409.f);
+    const bool lower = (cp >= 'a' && cp <= 'z') || (cp >= 0xDF && cp <= 0xFF && cp != 0xF7) || cp == 0x153;
+    if (lower && yMax > 1400.f && y > 1082.f)
+        return 1082.f + (y - 1082.f) * ((1466.f - 1082.f) / (1484.f - 1082.f));
+    if (lower && yMax > 1200.f && y > 1082.f)  // t: Arial's ends at 1409, Liberation's at 1324
+        return 1082.f + (y - 1082.f) * ((1409.f - 1082.f) / (yMax - 1082.f));
+    return y;
+}
+
+// The glyph at emPx pixels per em; (ox, oy) = left of the origin, top of the cell ascent. arial:
+// Liberation reshaped to Arial's heights (ArialY).
+std::vector<PathV> TtGlyph(const TtFont& f, int cp, float emPx, float ox, float oy, bool arial = false) {
+    std::vector<PathV> out;
+    const int g = stbtt_FindGlyphIndex(&f.info, cp);
+    if (g == 0)
+        return out;
+    stbtt_vertex* v = nullptr;
+    const int n = stbtt_GetGlyphShape(&f.info, g, &v);
+    const float s = stbtt_ScaleForMappingEmToPixels(&f.info, emPx);
+    int asc = 0, desc = 0, gap = 0;
+    stbtt_GetFontVMetrics(&f.info, &asc, &desc, &gap);
+    const float base = oy + float(asc) * s;
+    int gx0 = 0, gy0 = 0, gx1 = 0, gy1 = 0;
+    stbtt_GetGlyphBox(&f.info, g, &gx0, &gy0, &gx1, &gy1);
+    auto Y = [&](short y) { return base - (arial ? ArialY(float(y), cp, float(gy1)) : float(y)) * s; };
+    for (int i = 0; i < n; ++i)
+        out.push_back({v[i].type, ox + v[i].x * s, Y(v[i].y), ox + v[i].cx * s, Y(v[i].cy), ox + v[i].cx1 * s, Y(v[i].cy1)});
+    if (v != nullptr)
+        stbtt_FreeShape(&f.info, v);
+    return out;
+}
+
+// Curves into polylines (error under ~0.05 px), one point list per contour.
+void TtFlatten(const std::vector<PathV>& p, std::vector<stbtt__point>& pts, std::vector<int>& counts) {
+    float px = 0.f, py = 0.f;
+    auto add = [&](float x, float y) {
+        pts.push_back({x, y});
+        ++counts.back();
+    };
+    auto steps = [](float d) { return std::clamp(int(std::ceil(std::sqrt(d / 0.4f))), 1, 64); };
+    for (const PathV& v : p) {
+        if (v.type == STBTT_vmove) {
+            counts.push_back(0);
+            add(v.x, v.y);
+        } else if (counts.empty()) {
+            continue;
+        } else if (v.type == STBTT_vline) {
+            add(v.x, v.y);
+        } else if (v.type == STBTT_vcurve) {
+            const int n = steps(std::hypot(px - 2.f * v.cx + v.x, py - 2.f * v.cy + v.y));
+            for (int i = 1; i <= n; ++i) {
+                const float t = float(i) / float(n), u = 1.f - t;
+                add(u * u * px + 2.f * u * t * v.cx + t * t * v.x, u * u * py + 2.f * u * t * v.cy + t * t * v.y);
+            }
+        } else if (v.type == STBTT_vcubic) {
+            const float d = std::max(std::hypot(px - 2.f * v.cx + v.cx1, py - 2.f * v.cy + v.cy1),
+                                     std::hypot(v.cx - 2.f * v.cx1 + v.x, v.cy - 2.f * v.cy1 + v.y));
+            const int n = steps(1.5f * d);
+            for (int i = 1; i <= n; ++i) {
+                const float t = float(i) / float(n), u = 1.f - t;
+                add(u * u * u * px + 3.f * u * u * t * v.cx + 3.f * u * t * t * v.cx1 + t * t * t * v.x,
+                    u * u * u * py + 3.f * u * u * t * v.cy + 3.f * u * t * t * v.cy1 + t * t * t * v.y);
+            }
+        }
+        px = v.x, py = v.y;
+    }
+}
+
+// Tight bounds (GraphicsPath::GetBounds).
+Box TtBounds(const std::vector<PathV>& p) {
+    std::vector<stbtt__point> pts;
+    std::vector<int> counts;
+    TtFlatten(p, pts, counts);
+    Box b;
+    if (pts.empty())
+        return b;
+    float x0 = pts[0].x, y0 = pts[0].y, x1 = x0, y1 = y0;
+    for (const stbtt__point& q : pts)
+        x0 = std::min(x0, q.x), y0 = std::min(y0, q.y), x1 = std::max(x1, q.x), y1 = std::max(y1, q.y);
+    b.x = x0, b.y = y0, b.w = x1 - x0, b.h = y1 - y0;
+    return b;
+}
+
+// Antialiased fill into a W x H alpha buffer.
+void TtFill(const std::vector<PathV>& p, int W, int H, uint8_t* out) {
+    std::vector<stbtt__point> pts;
+    std::vector<int> counts;
+    TtFlatten(p, pts, counts);
+    if (pts.empty())
+        return;
+    stbtt__bitmap bm{W, H, W, out};
+    stbtt__rasterize(&bm, pts.data(), counts.data(), int(counts.size()), 1.f, 1.f, 0.f, 0.f, 0, 0, 0, nullptr);
+}
+
+// Liberation Sans (metric-compatible with Arial, SIL OFL) from SonicHeroes.pak, else the system's.
+bool LoadRefFont(const char* file, TtFont& f) {
+    if (PakFile(std::string("fonts/") + file, f.bytes) && TtLoad(f))
+        return true;
+    static const char* const kDirs[] = {"/usr/share/fonts/liberation-sans-fonts/", "/usr/share/fonts/liberation-sans/",
+                                        "/usr/share/fonts/truetype/liberation/", "/usr/share/fonts/truetype/liberation2/",
+                                        "/usr/share/fonts/liberation/", "/usr/share/fonts/TTF/",
+                                        "/usr/local/share/fonts/liberation-sans-fonts/"};
+    for (const char* dir : kDirs) {
+        FILE* fp = std::fopen((std::string(dir) + file).c_str(), "rb");
+        if (fp == nullptr)
+            continue;
+        f.bytes.clear();
+        uint8_t buf[65536];
+        for (size_t n; (n = std::fread(buf, 1, sizeof(buf), fp)) > 0;)
+            f.bytes.insert(f.bytes.end(), buf, buf + n);
+        std::fclose(fp);
+        if (TtLoad(f)) {
+            Log("hd font: %s no esta en SonicHeroes.pak, usando %s%s", file, dir, file);
+            return true;
+        }
+    }
+    Log("hd font: %s no encontrada (ni en SonicHeroes.pak ni en el sistema)", file);
+    return false;
+}
+
+// Reference letters: Liberation Sans regular and bold at the sizes around the game's, drawn as
+// GDI+ DrawString does (PointF(6, 4), 1/6 em of leading space, pixel centres on integers).
+void BuildRefs() {
+    static TtFont fonts[2];
+    if (!LoadRefFont("LiberationSans-Regular.ttf", fonts[0]) || !LoadRefFont("LiberationSans-Bold.ttf", fonts[1]))
+        return;
+    std::wstring set;
+    for (wchar_t c = 0x21; c < 0x7F; ++c)
+        set += c;
+    for (wchar_t c = 0xA1; c <= 0xFF; ++c)
+        if (c != 0xAD)
+            set += c;
+    set += L"Œœ€‘’“”„…–—";
+    constexpr int kB = 48;
+    // Each size also at a few subpixel offsets: which pixels pass the threshold at an edge depends on
+    // where the outline falls, and GDI+'s exact placement and gamma are not reproduced; the closest
+    // of them stands in for Arial's mask (one size alone left t and a against the limit).
+    static const float kPhase[][2] = {{0.f, 0.f}, {0.5f, 0.f}, {0.f, 0.5f}, {0.5f, 0.5f}, {0.25f, 0.25f}, {0.75f, 0.75f}};
+    constexpr int phases = 6;
+    for (const TtFont& tf : fonts)
+        for (int size = 19; size <= 22; ++size)
+        for (int ph = 0; ph < phases; ++ph) {
+            std::vector<uint8_t> a(kB * kB);
+            auto draw = [&](wchar_t ch, std::vector<uint8_t>& m) {
+                std::fill(a.begin(), a.end(), uint8_t(0));
+                TtFill(TtGlyph(tf, int(ch), float(size), 6.f + float(size) / 6.f + 0.5f + kPhase[ph][0],
+                               4.f + 0.5f + kPhase[ph][1], true),
+                       kB, kB, a.data());
+                m.assign(kB * kB, 0);
+                for (int i = 0; i < kB * kB; ++i)
+                    m[i] = a[i] > 110;
+            };
+            std::vector<uint8_t> m;
+            float f[kFw * kFh];
+            int x0, y0, x1, y1;
+            draw(L'H', m);
+            if (!Feature(m.data(), kB, kB, f, x0, y0, x1, y1))
+                continue;
+            const int cap = y0, base = y1;
+            for (wchar_t ch : set) {
+                draw(ch, m);
+                Ref r;
+                if (!Feature(m.data(), kB, kB, r.f, x0, y0, x1, y1))
+                    continue;
+                r.ch = ch, r.top = y0 - cap, r.bottom = y1 - cap, r.width = x1 - x0 + 1;
+                r.desc = y1 > base + 1;
+                Cue(m.data(), kB, x0, y0, x1, y1, r.cue);
+                g_refs.push_back(r);
+            }
+        }
+}
+
+void Init() {
+    // Nunito.ttf is a variable font whose default instance is ExtraLight (wght 200); GDI+ draws the
+    // family's Regular named instance (wght 400). stb_truetype only reads the default outlines, so
+    // the pak also holds that instance made static (fonts/Nunito-Regular.ttf, same OFL font).
+    if (!PakFile("fonts/Nunito-Regular.ttf", g_nunito.bytes) || g_nunito.bytes.empty()) {
+        Log("hd font: fonts/Nunito-Regular.ttf no esta en SonicHeroes.pak: Nunito.ttf (mas fina)");
+        g_nunito.bytes.clear();
+        PakFile("fonts/Nunito.ttf", g_nunito.bytes);
+    }
+    if (g_nunito.bytes.empty()) {
+        Log("hd font: fonts/Nunito.ttf no esta en SonicHeroes.pak");
+        return;
+    }
+    if (!TtLoad(g_nunito)) {
+        Log("hd font: Nunito no se pudo cargar");
+        return;
+    }
+    const Box b = TtBounds(TtGlyph(g_nunito, 'H', 100.f, 0.f, 0.f));
+    g_capH = b.h, g_base = b.y + b.h;
+    BuildRefs();
+    g_ready = !g_refs.empty() && g_capH > 1.f;
+    Log("hd font: Nunito, %zu letras de referencia%s", g_refs.size(), g_ready ? "" : " (Liberation Sans no disponible)");
+}
+#endif
 
 int Classify(const uint8_t* mask, int& x0, int& x1) {
     float f[kFw * kFh];
@@ -332,6 +582,7 @@ int Classify(const uint8_t* mask, int& x0, int& x1) {
 // [topHd, botHd] (0 = the whole box): accents above shrink the letter about the baseline, as the
 // game's font does with its accented capitals; descenders below only shorten the part under the
 // baseline (j, g, ¡), so the letter keeps its size.
+#ifdef _WIN32
 const std::vector<uint8_t>& Draw(int code, int x0, int x1, int capTop = kCapTop, int baseline = kBaseline,
                                  int cw = kCell, int ch = kCell, int topHd = 0, int botHd = 0) {
     // (the limits are fixed per kind of texture: one bit tells them apart)
@@ -410,6 +661,59 @@ const std::vector<uint8_t>& Draw(int code, int x0, int x1, int capTop = kCapTop,
     }
     return g_drawn.emplace(key, std::move(a)).first->second;
 }
+#else
+const std::vector<uint8_t>& Draw(int code, int x0, int x1, int capTop = kCapTop, int baseline = kBaseline,
+                                 int cw = kCell, int ch = kCell, int topHd = 0, int botHd = 0) {
+    // (the limits are fixed per kind of texture: one bit tells them apart)
+    const uint64_t key = (uint64_t(topHd != 0) << 63) | (uint64_t(code) << 40) | (uint64_t(x0) << 32) |
+                         (uint64_t(x1) << 24) | (uint64_t(capTop) << 18) | (uint64_t(baseline) << 12) |
+                         (uint64_t(cw) << 6) | uint64_t(ch);
+    if (auto it = g_drawn.find(key); it != g_drawn.end())
+        return it->second;
+    const int W = cw * kScale, H = ch * kScale;
+    std::vector<uint8_t> a(size_t(W) * H, 0);
+    std::vector<PathV> p = TtGlyph(g_nunito, code, 100.f, 0.f, 0.f);
+    const Box b = TtBounds(p);
+    if (b.w > 0.f && b.h > 0.f) {
+        // Same fit as the Windows path (see there).
+        const float scale = float((baseline - capTop) * kScale) / g_capH;
+        const int inkPx = x1 - x0 + 1;
+        const float natural = b.w * scale;
+        const float inkW = float(inkPx) * kScale;
+        const float span = inkPx <= 5 ? inkW + 2.f * kScale : inkW;
+        const float sx = natural < inkW ? std::min(inkW / natural, 1.12f) : std::min(1.f, span / natural);
+        const float cx = (x0 + x1 + 1) * 0.5f * kScale, base = float(baseline * kScale);
+        const float topLim = topHd > 0 ? float(topHd) : 1.f;
+        const float botLim = botHd > 0 ? float(botHd) : H - 1.f;
+        // Accents: shrink about the baseline until the top fits.
+        const float top = base + (b.y - g_base) * scale;
+        float k = 1.f;
+        if (top < topLim)
+            k = (base - topLim) / (base - top);
+        const float mx = scale * sx * k, my = scale * k, ox = b.x + b.w * 0.5f;
+        float bottom = base;
+        for (PathV& v : p) {
+            v.x = cx + (v.x - ox) * mx, v.cx = cx + (v.cx - ox) * mx, v.cx1 = cx + (v.cx1 - ox) * mx;
+            v.y = base + (v.y - g_base) * my, v.cy = base + (v.cy - g_base) * my, v.cy1 = base + (v.cy1 - g_base) * my;
+            bottom = std::max(bottom, v.y);
+            if (v.type == STBTT_vcurve || v.type == STBTT_vcubic)
+                bottom = std::max(bottom, v.cy);
+            if (v.type == STBTT_vcubic)
+                bottom = std::max(bottom, v.cy1);
+        }
+        // Descenders: squeeze only what is under the baseline (control points included).
+        if (bottom > botLim) {
+            const float f = (botLim - base) / (bottom - base);
+            for (PathV& v : p)
+                for (float* y : {&v.y, &v.cy, &v.cy1})
+                    if (*y > base)
+                        *y = base + (*y - base) * f;
+        }
+        TtFill(p, W, H, a.data());
+    }
+    return g_drawn.emplace(key, std::move(a)).first->second;
+}
+#endif
 
 // ---- Font sheets drawn as they are (level subtitles): font/a_euascii_0..2.png of the disc ----
 // 256x256, rows of 26 pixels; red dots on a row's first line mark where each glyph starts. The
@@ -426,6 +730,7 @@ struct Sheet {
 std::vector<Sheet> g_sheets;
 int g_sheetCap = 3, g_sheetBase = 20;  // from the 'H' of sheet 0
 
+#ifdef _WIN32
 void LoadSheets() {
     int code = 0x20;
     for (int i = 0; i < 3; ++i) {
@@ -465,6 +770,59 @@ void LoadSheets() {
         g_sheets.push_back(std::move(sh));
     }
 }
+#else
+void LoadSheets() {
+    int code = 0x20;
+    for (int i = 0; i < 3; ++i) {
+        const std::string path = (g_game_dir / "files" / "font" / ("a_euascii_" + std::to_string(i) + ".png")).string();
+        SDL_IOStream* io = SDL_IOFromFile(path.c_str(), "rb");
+        SDL_Surface* src = io != nullptr ? SDL_LoadPNG_IO(io, true) : nullptr;
+        if (src == nullptr)
+            return;
+        SDL_Surface* bmp = SDL_ConvertSurface(src, SDL_PIXELFORMAT_BGRA32);  // bytes B, G, R, A as GDI+
+        SDL_DestroySurface(src);
+        if (bmp == nullptr)
+            return;
+        if (bmp->w != kSheet || bmp->h != kSheet) {
+            SDL_DestroySurface(bmp);
+            return;
+        }
+        Sheet sh;
+        sh.ink.assign(kSheet * kSheet, 0);
+        sh.red.assign(kSheet * kSheet, 0);
+        sh.grey.assign(kSheet * kSheet, 0);
+        for (int y = 0; y < kSheet; ++y)
+            for (int x = 0; x < kSheet; ++x) {
+                const uint8_t* q = static_cast<const uint8_t*>(bmp->pixels) + y * bmp->pitch + x * 4;  // BGRA
+                const bool red = q[2] > 200 && q[1] < 80 && q[0] < 80 && q[3] > 0;
+                sh.red[y * kSheet + x] = red;
+                sh.ink[y * kSheet + x] = !red && q[3] > 0 && q[0] + q[1] + q[2] > 384;
+                sh.grey[y * kSheet + x] = red ? 0 : uint8_t((q[0] + q[1] + q[2]) / 3 * q[3] / 255);
+            }
+        SDL_DestroySurface(bmp);
+        sh.first = code;
+        for (int y0 = 0; y0 + kRow <= kSheet; y0 += kRow) {
+            int last = -1, n = 0;
+            for (int x = 0; x < kSheet; ++x)
+                if (sh.red[y0 * kSheet + x]) {
+                    if (last >= 0 && x - last > 1)
+                        ++n;
+                    last = x;
+                }
+            code += n;
+        }
+        g_sheets.push_back(std::move(sh));
+    }
+}
+
+// cp1252 byte -> Unicode (MultiByteToWideChar(1252): 0x81 0x8D 0x8F 0x90 0x9D map to C1 codes).
+wchar_t Cp1252(unsigned char b) {
+    static const uint16_t k[32] = {0x20AC, 0x0081, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6, 0x2030, 0x0160,
+                                   0x2039, 0x0152, 0x008D, 0x017D, 0x008F, 0x0090, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022,
+                                   0x2013, 0x2014, 0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0x009D, 0x017E, 0x0178};
+    return b >= 0x80 && b < 0xA0 ? wchar_t(k[b - 0x80]) : wchar_t(b);
+}
+#endif
 
 // Glyph boxes of a sheet: (x0, x1 exclusive, y0) in order.
 std::vector<std::array<int, 3>> Boxes(const Sheet& sh) {
@@ -489,8 +847,13 @@ void BuildSheet(Sheet& sh) {
         const auto [bx0, bx1, y0] = boxes[i];
         const unsigned char byte = (unsigned char)(sh.first + int(i));
         wchar_t wc = 0;
+#ifdef _WIN32
         if (MultiByteToWideChar(1252, MB_ERR_INVALID_CHARS, (const char*)&byte, 1, &wc, 1) != 1 || wc <= 0x20)
             continue;
+#else
+        if ((wc = Cp1252(byte)) <= 0x20)
+            continue;
+#endif
         int x0 = kSheet, x1 = -1;
         for (int y = y0 + 1; y < y0 + kRow; ++y)
             for (int x = bx0; x < bx1; ++x)
@@ -713,7 +1076,11 @@ bool HdFontAtlas(const uint8_t* lo, uint32_t w, uint32_t h, uint8_t* hd4x) {
 // Reference letters and the subtitle sheets built off the render thread when the game starts, so
 // the first text that appears does not wait for them (about 0.6 s).
 void Preload() {
+#ifdef _WIN32
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+#else
+    setpriority(PRIO_PROCESS, id_t(syscall(SYS_gettid)), 5);  // per thread on Linux
+#endif
     std::call_once(g_once, Init);
     if (!g_ready)
         return;
@@ -821,12 +1188,3 @@ bool HdFontMenuSheets(bool hd, MenuFontSheets& out) {
 }
 
 }  // namespace sh
-#else
-#include "runtime.h"
-// Linux: HD font needs a font rasterizer (stb_truetype, pending): texts keep the game font.
-namespace sh {
-void HdFontPreload() {}
-void HdFontInit() {}
-bool HdFontMenuSheets(bool, MenuFontSheets&) { return false; }  // PC menu: ImGui font
-}  // namespace sh
-#endif

@@ -79,6 +79,7 @@ if(SH_PPC_DIR AND EXISTS "${SH_PPC_DIR}/ppc_config.h" AND EXISTS "${CMAKE_CURREN
         runtime/src/hd_font.cpp
         runtime/src/button_icons.cpp
         runtime/src/pad_led.cpp
+        runtime/src/skip_intro.cpp
         runtime/src/updater.cpp
         runtime/src/pc_previews.cpp
         runtime/src/hd_text.cpp
@@ -106,7 +107,7 @@ if(SH_PPC_DIR AND EXISTS "${SH_PPC_DIR}/ppc_config.h" AND EXISTS "${CMAKE_CURREN
         endif()
         target_include_directories(${name} PRIVATE runtime/include runtime/src)
         # Release version (updater.cpp compares it with the latest GitHub release): bump per release.
-        target_compile_definitions(${name} PRIVATE SH_VERSION="0.8.3")
+        target_compile_definitions(${name} PRIVATE SH_VERSION="0.8.4")
         target_link_libraries(${name} PRIVATE sh_ppc sh_disc GXRuntime::runtime GXRuntime::aurora zstd::libzstd)
         if(WIN32)
             target_link_libraries(${name} PRIVATE winmm comctl32 comdlg32 gdiplus bcrypt dwmapi dbghelp shell32)
@@ -131,8 +132,8 @@ if(SH_PPC_DIR AND EXISTS "${SH_PPC_DIR}/ppc_config.h" AND EXISTS "${CMAKE_CURREN
     sh_game_exe(SonicHeroes)
     # debugHeroes.exe: the same game plus the testing tools (stage / team picker, dialogue and victory
     # triggers). A separate target, so SonicHeroes.exe never contains them; never packaged.
-    # Windows only for now: the picker and F-key tools are Win32.
-    option(SH_DEBUG_TOOLS "Also build debugHeroes.exe (testing tools)" ${WIN32})
+    # Linux: no picker (--team/--stage or SH_DBG_TEAM / SH_DBG_STAGE), F-keys from SDL.
+    option(SH_DEBUG_TOOLS "Also build debugHeroes (testing tools)" ON)
     if(SH_DEBUG_TOOLS)
         sh_game_exe(debugHeroes runtime/src/debug_tools.cpp)
         target_compile_definitions(debugHeroes PRIVATE SH_DEBUG_TOOLS=1)
@@ -145,7 +146,7 @@ if(SH_PPC_DIR AND EXISTS "${SH_PPC_DIR}/ppc_config.h" AND EXISTS "${CMAKE_CURREN
         foreach(ui debugLauncher debugUpdate)
             if(ui STREQUAL "debugUpdate")
                 add_executable(${ui} WIN32 runtime/src/debug_ui.cpp runtime/src/pak.cpp runtime/src/update_window.cpp runtime/res/app.rc)
-                target_compile_definitions(${ui} PRIVATE SH_DEBUG_UPDATE=1 SH_VERSION="0.8.3")
+                target_compile_definitions(${ui} PRIVATE SH_DEBUG_UPDATE=1 SH_VERSION="0.8.4")
             else()
                 add_executable(${ui} WIN32 runtime/src/debug_ui.cpp runtime/src/pak.cpp runtime/src/installer.cpp runtime/res/app.rc)
                 target_compile_definitions(${ui} PRIVATE SH_DEBUG_LAUNCHER=1)

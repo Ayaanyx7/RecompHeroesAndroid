@@ -978,7 +978,7 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
         .functionUserdata = nullptr,
     });
 
-    constexpr std::array enableToggles{
+    std::vector<const char*> enableToggles{
 #if _WIN32
         "use_dxc",
 #ifndef NDEBUG
@@ -997,9 +997,37 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
         "enable_immediate_error_handling",
         "gl_allow_context_on_multi_threads",
     };
-    constexpr std::array disableToggles{
+    std::vector<const char*> disableToggles{
         "timestamp_quantization",
     };
+#ifndef _WIN32
+    // GL backends (WSL: Mesa d3d12): GL calls from the render, pipeline and worker threads each
+    // switched the shared context (eglMakeCurrent + implicit flush ~16x per frame); Mesa's d3d12
+    // driver then drew random draws with another draw's texture. gl_defer records every GL command
+    // and replays it at Queue::Submit on the submitting thread. Mesa 26.3: 19-57/58 -> 0/58 bad
+    // frames. Mesa 25.2 (Ubuntu 24.04) has a further d3d12 bug this does not cure (see linux_port.md).
+    if ((backend == wgpu::BackendType::OpenGL || backend == wgpu::BackendType::OpenGLES) &&
+        std::getenv("SH_GL_NO_DEFER") == nullptr) {
+      enableToggles.push_back("gl_defer");
+    }
+    // Test hooks: SH_DAWN_TOGGLES / SH_DAWN_TOGGLES_OFF = comma-separated Dawn toggle names.
+    static std::vector<std::string> extraToggles[2];
+    for (int i = 0; i < 2; ++i) {
+      const char* env = std::getenv(i == 0 ? "SH_DAWN_TOGGLES" : "SH_DAWN_TOGGLES_OFF");
+      std::string s = env != nullptr ? env : "";
+      extraToggles[i].clear();
+      for (size_t pos = 0; pos < s.size();) {
+        size_t end = s.find(',', pos);
+        if (end == std::string::npos)
+          end = s.size();
+        if (end > pos)
+          extraToggles[i].push_back(s.substr(pos, end - pos));
+        pos = end + 1;
+      }
+      for (const auto& t : extraToggles[i])
+        (i == 0 ? enableToggles : disableToggles).push_back(t.c_str());
+    }
+#endif
     wgpu::DawnTogglesDescriptor togglesDescriptor(wgpu::DawnTogglesDescriptor::Init{
         .nextInChain = &cacheDescriptor,
         .enabledToggleCount = enableToggles.size(),

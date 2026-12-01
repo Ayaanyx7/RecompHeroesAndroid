@@ -4,20 +4,39 @@
 //
 // The pad mapping is positional (aurora pad.cpp): south = A, west = B, east = X, north = Y. A prompt
 // for a GameCube button therefore shows the face button the player actually presses.
+//
+// Windows draws with GDI+ (Segoe UI letters); Linux with a small anti-aliased rasterizer here
+// (signed distances per pixel) and Liberation Sans Bold from SonicHeroes.pak through ImGui's
+// stb_truetype (compiled static in this file, as hd_font.cpp does).
 #include "runtime.h"
 
 #ifdef _WIN32
 #include <windows.h>
 #include <objidl.h>
 #include <gdiplus.h>
+#else
+#if defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-function"
+#endif
+#define STBTT_STATIC
+#define STB_TRUETYPE_IMPLEMENTATION
+#include "imstb_truetype.h"  // ImGui's stb_truetype (static here: no clash with imgui_draw.cpp's)
+#if defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif
+#endif
 
 #include <dolphin/pad.h>
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <map>
 #include <mutex>
+#include <type_traits>
 #include <vector>
 
 namespace gxruntime::gxcore {
@@ -32,7 +51,9 @@ extern TextureDrawScaleFn g_texture_draw_scale;
 namespace sh {
 namespace {
 
+#ifdef _WIN32
 using namespace Gdiplus;
+#endif
 
 enum class Face { South, East, West, North, RightShoulder };  // physical button (GC Z = RB / R1)
 enum class Kind { Full, Overlay };             // whole texture / paint over the light glyph area
@@ -58,7 +79,11 @@ const uint64_t kShoulderBacks[] = {0x3b7e3de870fe60f2ull, 0x6af5870b36c742a3ull}
 constexpr uint64_t kShoulderHash = 0x21a880eda0fe8354ull;
 
 int g_style = 0;  // resolved: 1 GameCube, 2 Xbox, 3 PlayStation
+#ifdef _WIN32
 ULONG_PTR g_gdiplus = 0;
+#else
+bool g_hooked = false;
+#endif
 std::mutex g_draw_mutex;
 
 int ResolveStyle(int setting) {
@@ -78,10 +103,6 @@ int ResolveStyle(int setting) {
     }
 }
 
-Color Argb(uint32_t rgb, int a = 255) {
-    return Color((BYTE)a, (BYTE)(rgb >> 16), (BYTE)(rgb >> 8), (BYTE)rgb);
-}
-
 uint32_t FaceColor(int style, Face f) {
     if (style == 2) {
         switch (f) {
@@ -99,6 +120,13 @@ uint32_t FaceColor(int style, Face f) {
     }
     return 0xFFFFFF;
 }
+
+#ifdef _WIN32
+Color Argb(uint32_t rgb, int a = 255) {
+    return Color((BYTE)a, (BYTE)(rgb >> 16), (BYTE)(rgb >> 8), (BYTE)rgb);
+}
+
+using Gfx = Graphics;
 
 // One round button of diameter d centred at (cx, cy).
 void DrawButton(Graphics& g, float cx, float cy, float d, int style, Face face) {
@@ -231,6 +259,240 @@ std::vector<uint8_t> Render(uint32_t w, uint32_t h, const uint8_t* background_rg
     bmp.UnlockBits(&bd);
     return out;
 }
+#else
+// Linux: the same drawing on a float canvas. Shapes are signed distances (pixels, negative inside)
+// sampled at pixel centres (GDI+ PixelOffsetModeHalf) with a one-pixel anti-aliased edge; pens are
+// centred on the outline with round joins and caps, as the GDI+ pens above.
+struct Rgba {
+    float r, g, b, a;  // straight colour, 0..1
+};
+
+Rgba Argb(uint32_t rgb, int a = 255) {
+    return {((rgb >> 16) & 255) / 255.f, ((rgb >> 8) & 255) / 255.f, (rgb & 255) / 255.f, a / 255.f};
+}
+
+Rgba Mix(const Rgba& a, const Rgba& b, float t) {
+    return {a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, a.a + (b.a - a.a) * t};
+}
+
+float SegDist(float px, float py, float ax, float ay, float bx, float by) {
+    const float vx = bx - ax, vy = by - ay, wx = px - ax, wy = py - ay;
+    const float l = vx * vx + vy * vy;
+    const float t = l > 0.f ? std::clamp((wx * vx + wy * vy) / l, 0.f, 1.f) : 0.f;
+    return std::hypot(wx - vx * t, wy - vy * t);
+}
+
+class Canvas {
+public:
+    Canvas(uint32_t w, uint32_t h) : w_(w), h_(h), px_(size_t(w) * h * 4, 0.f) {}
+
+    void Background(const uint8_t* rgba) {  // straight RGBA8, w x h
+        for (size_t i = 0; i < size_t(w_) * h_; i++) {
+            const float a = rgba[i * 4 + 3] / 255.f;
+            for (int c = 0; c < 3; c++)
+                px_[i * 4 + c] = rgba[i * 4 + c] / 255.f * a;
+            px_[i * 4 + 3] = a;
+        }
+    }
+
+    // Source-over (premultiplied inside) of colour c at coverage cov.
+    void Blend(int x, int y, const Rgba& c, float cov) {
+        if (x < 0 || y < 0 || x >= (int)w_ || y >= (int)h_)
+            return;
+        const float a = c.a * cov;
+        if (a <= 0.f)
+            return;
+        float* p = &px_[(size_t(y) * w_ + x) * 4];
+        p[0] = c.r * a + p[0] * (1.f - a);
+        p[1] = c.g * a + p[1] * (1.f - a);
+        p[2] = c.b * a + p[2] * (1.f - a);
+        p[3] = a + p[3] * (1.f - a);
+    }
+
+    // sd(x, y): signed distance of the shape; paint: an Rgba or a functor (x, y) -> Rgba.
+    template <typename Sd, typename Paint>
+    void Fill(Sd&& sd, Paint&& paint) {
+        for (uint32_t y = 0; y < h_; y++)
+            for (uint32_t x = 0; x < w_; x++) {
+                const float fx = x + 0.5f, fy = y + 0.5f;
+                const float cov = std::clamp(0.5f - sd(fx, fy), 0.f, 1.f);
+                if (cov <= 0.f)
+                    continue;
+                if constexpr (std::is_same_v<std::decay_t<Paint>, Rgba>)
+                    Blend((int)x, (int)y, paint, cov);
+                else
+                    Blend((int)x, (int)y, paint(fx, fy), cov);
+            }
+    }
+
+    std::vector<uint8_t> Rgba8() const {
+        std::vector<uint8_t> out(size_t(w_) * h_ * 4);
+        for (size_t i = 0; i < size_t(w_) * h_; i++) {
+            const float a = px_[i * 4 + 3];
+            for (int c = 0; c < 3; c++)
+                out[i * 4 + c] = a > 0.f ? (uint8_t)std::lround(std::clamp(px_[i * 4 + c] / a, 0.f, 1.f) * 255.f) : 0;
+            out[i * 4 + 3] = (uint8_t)std::lround(std::clamp(a, 0.f, 1.f) * 255.f);
+        }
+        return out;
+    }
+
+private:
+    uint32_t w_, h_;
+    std::vector<float> px_;
+};
+
+using Gfx = Canvas;
+
+struct TtFont {
+    std::vector<uint8_t> bytes;
+    stbtt_fontinfo info{};
+    bool ok = false;
+};
+
+// Letters: Liberation Sans Bold (SIL OFL, SonicHeroes.pak) where Windows uses Segoe UI Bold.
+const TtFont& LabelFont() {
+    static const TtFont* font = [] {
+        auto* f = new TtFont;
+        if (PakFile("fonts/LiberationSans-Bold.ttf", f->bytes) && !f->bytes.empty())
+            f->ok = stbtt_InitFont(&f->info, f->bytes.data(), stbtt_GetFontOffsetForIndex(f->bytes.data(), 0)) != 0;
+        if (!f->ok)
+            Log("button icons: fonts/LiberationSans-Bold.ttf no esta en SonicHeroes.pak (iconos sin letras)");
+        return f;
+    }();
+    return *font;
+}
+
+// Text of em size `em` (pixels) centred in the rect like GDI+ StringAlignmentCenter: centred on its
+// advance width; vertically GDI+ centres Segoe UI's line (ascent 2210, line 2724 per 2048 em), which
+// puts the capitals' middle 0.064 em below the rect's centre.
+void DrawLabel(Canvas& g, const char* s, float em, float rx, float ry, float rw, float rh, const Rgba& col) {
+    const TtFont& f = LabelFont();
+    if (!f.ok)
+        return;
+    const float scale = stbtt_ScaleForMappingEmToPixels(&f.info, em);
+    float adv = 0.f;
+    for (const char* p = s; *p; p++) {
+        int a = 0, lsb = 0;
+        stbtt_GetCodepointHMetrics(&f.info, *p, &a, &lsb);
+        adv += a;
+        if (p[1])
+            adv += stbtt_GetCodepointKernAdvance(&f.info, p[0], p[1]);
+    }
+    adv *= scale;
+    int hx0 = 0, hy0 = 0, hx1 = 0, hy1 = 0;
+    stbtt_GetCodepointBox(&f.info, 'H', &hx0, &hy0, &hx1, &hy1);
+    const float base = ry + rh * 0.5f + 0.064f * em + hy1 * scale * 0.5f;
+    float x = rx + (rw - adv) * 0.5f;
+    const float fy = std::floor(base);
+    for (const char* p = s; *p; p++) {
+        const float fx = std::floor(x);
+        int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+        stbtt_GetCodepointBitmapBoxSubpixel(&f.info, *p, scale, scale, x - fx, base - fy, &x0, &y0, &x1, &y1);
+        const int gw = x1 - x0, gh = y1 - y0;
+        if (gw > 0 && gh > 0) {
+            std::vector<unsigned char> bm(size_t(gw) * gh);
+            stbtt_MakeCodepointBitmapSubpixel(&f.info, bm.data(), gw, gh, gw, scale, scale, x - fx, base - fy, *p);
+            for (int j = 0; j < gh; j++)
+                for (int i = 0; i < gw; i++)
+                    if (const unsigned char v = bm[size_t(j) * gw + i])
+                        g.Blend((int)fx + x0 + i, (int)fy + y0 + j, col, v / 255.f);
+        }
+        int a = 0, lsb = 0;
+        stbtt_GetCodepointHMetrics(&f.info, *p, &a, &lsb);
+        x += a * scale;
+        if (p[1])
+            x += stbtt_GetCodepointKernAdvance(&f.info, p[0], p[1]) * scale;
+    }
+}
+
+// One round button of diameter d centred at (cx, cy).
+void DrawButton(Canvas& g, float cx, float cy, float d, int style, Face face) {
+    const float r = d / 2.f;
+    // Drop shadow, body (radial shade from an off-centre highlight), rim.
+    const float sx = cx + d * 0.03f, sy = cy + d * 0.06f;
+    g.Fill([&](float x, float y) { return std::hypot(x - sx, y - sy) - r; }, Argb(0x000000, 90));
+    const float hx = cx - r * 0.3f, hy = cy - r * 0.4f;
+    const Rgba centre = Argb(0x4A505A), edge = Argb(0x15171B);
+    g.Fill([&](float x, float y) { return std::hypot(x - cx, y - cy) - r; },
+           [&](float x, float y) {
+               // PathGradientBrush: centre colour at the highlight, edge colour on the circle, linear
+               // along each ray from the highlight.
+               const float dx = x - hx, dy = y - hy, len = std::hypot(dx, dy);
+               if (len < 1e-4f)
+                   return centre;
+               const float ux = dx / len, uy = dy / len, ox = hx - cx, oy = hy - cy;
+               const float b = ux * ox + uy * oy, c = ox * ox + oy * oy - r * r;
+               const float reach = -b + std::sqrt((std::max)(b * b - c, 0.f));
+               return Mix(centre, edge, reach > 0.f ? (std::min)(len / reach, 1.f) : 1.f);
+           });
+    g.Fill([&](float x, float y) { return std::fabs(std::hypot(x - cx, y - cy) - d * 0.475f) - d * 0.025f; },
+           Argb(0x0A0B0D));
+
+    const Rgba c = Argb(FaceColor(style, face));
+    if (style == 2) {
+        static const char* kLetters[] = {"A", "B", "X", "Y"};
+        DrawLabel(g, kLetters[(int)face], d * 0.62f, cx - r, cy - r + d * 0.02f, d, d, c);
+        return;
+    }
+    const float s = d * 0.27f;      // symbol half-size
+    const float hw = d * 0.0425f;   // half pen width
+    switch (face) {
+    case Face::South:
+        g.Fill([&](float x, float y) {
+            return (std::min)(SegDist(x, y, cx - s, cy - s, cx + s, cy + s), SegDist(x, y, cx - s, cy + s, cx + s, cy - s)) - hw;
+        }, c);
+        break;
+    case Face::East:
+        g.Fill([&](float x, float y) { return std::fabs(std::hypot(x - cx, y - cy) - s) - hw; }, c);
+        break;
+    case Face::West: {
+        const float half = s * 0.9f;
+        g.Fill([&](float x, float y) {
+            const float qx = std::fabs(x - cx) - half, qy = std::fabs(y - cy) - half;
+            const float box = std::hypot((std::max)(qx, 0.f), (std::max)(qy, 0.f)) + (std::min)((std::max)(qx, qy), 0.f);
+            return std::fabs(box) - hw;
+        }, c);
+        break;
+    }
+    case Face::North: {
+        const float tx[3] = {cx, cx + s * 1.1f, cx - s * 1.1f};
+        const float ty[3] = {cy - s * 1.05f, cy + s * 0.75f, cy + s * 0.75f};
+        g.Fill([&](float x, float y) {
+            float m = 1e9f;
+            for (int i = 0; i < 3; i++)
+                m = (std::min)(m, SegDist(x, y, tx[i], ty[i], tx[(i + 1) % 3], ty[(i + 1) % 3]));
+            return m - hw;
+        }, c);
+        break;
+    }
+    default:
+        break;
+    }
+}
+
+// Shoulder button (GameCube Z -> RB / R1): dark capsule with its label, filling w x h.
+void DrawShoulder(Canvas& g, float w, float h, int style) {
+    const float m = h * 0.06f, x = m, y = m, cw = w - 2 * m, ch = h - 2 * m, r = ch / 2.f;
+    const float ax = x + r, bx = (std::max)(x + cw - r, x + r), ay = y + r;
+    auto body = [&](float px, float py) { return SegDist(px, py, ax, ay, bx, ay) - r; };
+    const float ox = w * 0.01f, oy = h * 0.05f;
+    g.Fill([&](float px, float py) { return body(px - ox, py - oy); }, Argb(0x000000, 90));
+    const Rgba top = Argb(0x4A505A), bottom = Argb(0x15171B);
+    g.Fill(body, [&](float, float py) { return Mix(top, bottom, std::clamp((py - y) / ch, 0.f, 1.f)); });
+    const float hw = h * 0.025f;
+    g.Fill([&](float px, float py) { return std::fabs(body(px, py)) - hw; }, Argb(0x0A0B0D));
+    DrawLabel(g, style == 2 ? "RB" : "R1", ch * 0.62f, x, y + ch * 0.02f, cw, ch, Argb(0xF2F2F2));
+}
+
+template <typename Fn>
+std::vector<uint8_t> Render(uint32_t w, uint32_t h, const uint8_t* background_rgba, Fn&& draw) {
+    Canvas g(w, h);
+    if (background_rgba != nullptr)
+        g.Background(background_rgba);
+    draw(g);
+    return g.Rgba8();
+}
+#endif
 
 // Bilinear 4x upscale of the original art (background for overlay slots).
 std::vector<uint8_t> Upscale(const uint8_t* src, uint32_t w, uint32_t h, uint32_t k) {
@@ -277,7 +539,7 @@ bool ShoulderArt(int style, uint32_t w, uint32_t h, std::vector<uint8_t>& out, u
     if (*from_file)
         return true;
     out_w = w * 4, out_h = h * 4;
-    out = Render(out_w, out_h, nullptr, [&](Graphics& g) { DrawShoulder(g, (float)out_w, (float)out_h, style); });
+    out = Render(out_w, out_h, nullptr, [&](Gfx& g) { DrawShoulder(g, (float)out_w, (float)out_h, style); });
     return true;
 }
 
@@ -327,13 +589,13 @@ bool Draw(uint64_t hash, uint32_t w, uint32_t h, const uint8_t* rgba, std::vecto
     out_h = h * k;
     const int style = g_style;
     if (slot->face == Face::RightShoulder) {
-        out = Render(out_w, out_h, nullptr, [&](Graphics& g) { DrawShoulder(g, (float)out_w, (float)out_h, style); });
+        out = Render(out_w, out_h, nullptr, [&](Gfx& g) { DrawShoulder(g, (float)out_w, (float)out_h, style); });
         return true;
     }
     if (slot->kind == Kind::Full) {
         const float d = (std::min)(out_w, out_h) * 0.94f;
         out = Render(out_w, out_h, nullptr,
-                     [&](Graphics& g) { DrawButton(g, out_w / 2.f, out_h / 2.f, d, style, slot->face); });
+                     [&](Gfx& g) { DrawButton(g, out_w / 2.f, out_h / 2.f, d, style, slot->face); });
         return true;
     }
     // Overlay: find the light glyph (the GameCube button) and cover it with the new button.
@@ -420,7 +682,7 @@ bool Draw(uint64_t hash, uint32_t w, uint32_t h, const uint8_t* rgba, std::vecto
     const float cx = (x0 + x1 + 1) * 0.5f * k, cy = (iy0 + iy1 + 1) * 0.5f * k;
     // Centred in the capsule interior, well inside its rim.
     const float d = (std::min)((y1 - y0 + 1) * k * 0.62f, (iy1 - iy0 + 1) * k * 0.66f);
-    out = Render(out_w, out_h, bg.data(), [&](Graphics& g) { DrawButton(g, cx, cy, d, style, slot->face); });
+    out = Render(out_w, out_h, bg.data(), [&](Gfx& g) { DrawButton(g, cx, cy, d, style, slot->face); });
     return true;
 }
 
@@ -469,6 +731,7 @@ bool ReplaceEditable(uint64_t hash, uint32_t w, uint32_t h, const uint8_t* rgba,
 }  // namespace
 
 void ButtonIconsUpdate() {
+#ifdef _WIN32
     if (g_gdiplus == 0) {
         GdiplusStartupInput input;
         if (GdiplusStartup(&g_gdiplus, &input, nullptr) != Ok)
@@ -476,6 +739,13 @@ void ButtonIconsUpdate() {
         gxruntime::gxcore::g_texture_replace = &ReplaceEditable;
         gxruntime::gxcore::g_texture_draw_scale = &DrawScale;
     }
+#else
+    if (!g_hooked) {
+        g_hooked = true;
+        gxruntime::gxcore::g_texture_replace = &ReplaceEditable;
+        gxruntime::gxcore::g_texture_draw_scale = &DrawScale;
+    }
+#endif
     const int style = ResolveStyle(g_settings.button_style);
     if (style != g_style) {
         g_style = style;
@@ -485,9 +755,3 @@ void ButtonIconsUpdate() {
 }
 
 }  // namespace sh
-#else
-// Linux: PC button icons need a font rasterizer (stb_truetype, pending): the game keeps its GC icons.
-namespace sh {
-void ButtonIconsUpdate() {}
-}  // namespace sh
-#endif

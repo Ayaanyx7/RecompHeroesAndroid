@@ -217,6 +217,12 @@ bool dol_aurora_initialize(int argc, char** argv,
         backend_config->app_name != nullptr ? backend_config->app_name
                                             : defaults.app_name;
     config.resourcesPath = backend_config->resources_path;
+    if (backend_config->icon_rgba8 != nullptr && backend_config->icon_width != 0 &&
+        backend_config->icon_height != 0) {
+        config.iconRGBA8 = const_cast<void*>(backend_config->icon_rgba8);
+        config.iconWidth = backend_config->icon_width;
+        config.iconHeight = backend_config->icon_height;
+    }
     config.desiredBackend = static_cast<AuroraBackend>(backend_config->backend);
     config.vsync = backend_config->vsync;
     config.windowWidth = backend_config->window_width != 0
@@ -365,7 +371,12 @@ bool dol_aurora_initialize(int argc, char** argv,
     }
 #endif
     gx_aurora::g_audio_queue_log = std::getenv("DOL_AUDIO_QUEUE_LOG") != nullptr;
+#ifdef _WIN32
     gx_aurora::g_audio_prebuffer_ms = gx_aurora::audio_ms_env("DOL_AUDIO_PREBUFFER_MS", 40, 20, 500);
+#else
+    // PulseAudio/PipeWire (WSLg: over RDP) pull in ~20-25 ms periods: 40 ms left no room for a slow frame.
+    gx_aurora::g_audio_prebuffer_ms = gx_aurora::audio_ms_env("DOL_AUDIO_PREBUFFER_MS", 80, 20, 500);
+#endif
     gx_aurora::g_audio_max_queue_ms =
         gx_aurora::audio_ms_env("DOL_AUDIO_MAX_QUEUE_MS", 250, gx_aurora::g_audio_prebuffer_ms, 1000);
     gx_aurora::g_audio_push_count = 0;

@@ -236,6 +236,10 @@ bool ConsumingAuroraRenderSink::submit_packet(const RenderPacket& packet) {
     std::memcpy(draw.projection, packet.draw.projection,
                 sizeof(draw.projection));
     draw.projection_type = packet.draw.projection_type;
+    // Streaming reuses one draw object: its arrays already hold this XF state when the previous
+    // draw carried the same generation (most consecutive draws: skips ~2.3 KB per draw).
+    if (packet.draw.xf_gen == 0u || packet.draw.xf_gen != draw.xf_gen) {
+    draw.xf_gen = packet.draw.xf_gen;
     std::memcpy(draw.position_matrices, packet.draw.position_matrices,
                 sizeof(draw.position_matrices));
     std::memcpy(draw.normal_matrices, packet.draw.normal_matrices,
@@ -256,6 +260,7 @@ bool ConsumingAuroraRenderSink::submit_packet(const RenderPacket& packet) {
                 sizeof(draw.tex_matrix_word_mask));
     std::memcpy(draw.xf_regs, packet.draw.xf_regs, sizeof(draw.xf_regs));
     draw.xf_reg_mask = packet.draw.xf_reg_mask;
+    }
     draw.vertex_payload = std::move(keep);
     back_assembled_ = false; // the just-pushed draw is not yet assembled
     // Retain the draw's raw per-vertex bytes (valid only during this call) so an

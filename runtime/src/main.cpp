@@ -26,6 +26,8 @@ extern "C" {
 #include <timeapi.h>
 #include <shellapi.h>
 #else
+#include <SDL3/SDL_hints.h>
+#include <SDL3/SDL_init.h>
 #include <execinfo.h>
 #include <signal.h>
 #include <strings.h>
@@ -575,6 +577,27 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) { return RunGame(); }
 
 extern "C" void sh_gpu_process_events();
 
+#ifndef _WIN32
+// Linux window identity: app id "sonicheroes" as the .desktop file's StartupWMClass (X11 WM_CLASS,
+// Wayland xdg app_id) and the recomp's logo (icon.png in SonicHeroes.pak, the 256 px PNG of
+// runtime/res/icon.ico) as the window icon. Windows takes its icon from app.rc.
+static void LinuxWindowIdentity(AuroraBackendConfig& cfg) {
+    SDL_SetHint(SDL_HINT_APP_ID, "sonicheroes");
+    SDL_SetAppMetadata("Sonic Heroes", nullptr, "sonicheroes");
+    static std::vector<uint8_t> icon;
+    static uint32_t w = 0, h = 0;
+    if (icon.empty() && !PakLoad("icon.png", icon, w, h)) {
+        icon.clear();
+        Log("icono: icon.png no esta en SonicHeroes.pak (ventana sin icono)");
+    }
+    if (!icon.empty() && icon.size() == size_t(w) * h * 4) {
+        cfg.icon_rgba8 = icon.data();
+        cfg.icon_width = w;
+        cfg.icon_height = h;
+    }
+}
+#endif
+
 // --precompile (started hidden by the launcher after installing): opens the renderer only, lets
 // the pipeline thread compile the bundled seed list (initial_pipeline_cache.db) into the GPU
 // shader cache, prints "done total" progress lines on stdout and exits. The first real launch
@@ -591,6 +614,9 @@ static int RunPrecompile() {
 #ifndef _WIN32
     static const std::string res_dir = plat::ResourceDir().string();  // the seed list (AppImage: inside)
     cfg.resources_path = res_dir.c_str();
+#endif
+#ifndef _WIN32
+    LinuxWindowIdentity(cfg);
 #endif
     char arg0[] = "SonicHeroes";
     char* argv[] = {arg0, nullptr};
@@ -749,6 +775,9 @@ static int RunGameImpl() {
 #endif
     cfg.force_untextured = plat::HasEnv("SH_UNTEXTURED");
     cfg.graphics_logging = plat::HasEnv("SH_GFX_LOG");
+#ifndef _WIN32
+    LinuxWindowIdentity(cfg);
+#endif
     char arg0[] = "SonicHeroes";
     char* argv[] = {arg0, nullptr};
     if (!dol_aurora_initialize(1, argv, &cfg))

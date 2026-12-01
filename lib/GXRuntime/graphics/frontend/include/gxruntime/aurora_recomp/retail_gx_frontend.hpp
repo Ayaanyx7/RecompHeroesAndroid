@@ -41,6 +41,14 @@ struct DrawTransformSnapshot {
   std::uint16_t tex_matrix_word_mask[DOL_GX_RECOMP_TEX_MATRIX_COUNT]{};
   std::uint32_t xf_regs[DOL_GX_RECOMP_XF_REG_COUNT]{};
   std::uint64_t xf_reg_mask = 0;
+  std::uint64_t xf_gen = 0;  // DolGxRecompState::xf_gen it was taken at
+};
+
+// Per queued draw: its transform snapshot (shared by consecutive draws while the XF state is
+// unchanged) and the payload-derived matrix mask.
+struct DrawTransformRef {
+  std::uint32_t snapshot = 0;
+  std::uint32_t payload_pn_matrix_mask = 0;
 };
 
 class RetailGxFrontend {
@@ -134,7 +142,8 @@ private:
   // Live entries in draw_payload_queue_; the inner buffers past it are kept as
   // a pool so steady-state parsing does not allocate per draw.
   std::size_t draw_payload_count_ = 0;
-  std::vector<DrawTransformSnapshot> draw_transform_queue_;
+  std::vector<DrawTransformSnapshot> draw_transform_queue_;  // distinct snapshots
+  std::vector<DrawTransformRef> draw_transform_refs_;         // one per queued draw
   std::size_t draw_payload_head_ = 0;
   std::size_t draw_transform_head_ = 0;
   void notify_events(std::uint32_t first_event);

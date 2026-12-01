@@ -32,6 +32,8 @@ void reset_texture_cache();
 // Frame interpolation (aurora_interp.cpp): extra presents between game frames.
 namespace gx_aurora::interp {
 bool wanted();
+// Render thread, about once a second: refresh of the window's display (limits the rate on Linux).
+void note_display_hz(int hz);
 bool active();
 void set_active(bool on);
 void record_plan(const gxruntime::gxcore::DrawPlan& plan);

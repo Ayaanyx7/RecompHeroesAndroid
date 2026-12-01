@@ -122,16 +122,40 @@ void feed_piece(const std::uint8_t* p, std::size_t n);
 // with the game's and the renderer's work, and on a 120-240 Hz display that moved frames across
 // refreshes (held 2, 3 or 4 refreshes: a choppy 60, #70). With vsync on, the swap chain's wait
 // already ties presents to the display: off. The point is when frames have been ready lately (95th
-// percentile of the last 64) plus 1 ms, at most 9 ms after the retrace; a frame ready later is
+// percentile of the last 64) plus 1 ms, at most 9 ms (Linux 14) after the retrace; a frame ready later is
 // presented at once. Not while interpolating (it has its own clock). The wait ignores the game
 // waiting on this thread (it does GXDrawDone right after each frame and then idles until the next
 // retrace), but when the game misses a retrace (loading, heavy scenes) pacing pauses for a second:
 // holding a busy game slowed it down (a load spike once held every frame ~14 ms for 20 s).
+double pace_wait(std::int64_t retrace_ns, std::int64_t now_ns, double* lat_out);
+
 void pace_present(std::int64_t retrace_ns) {
     if (!g_pace_presents.load(std::memory_order_relaxed) || retrace_ns == 0 || interp::active() || g_should_quit)
         return;
     using namespace std::chrono;
     const std::int64_t now_ns = duration_cast<nanoseconds>(steady_clock::now().time_since_epoch()).count();
+    double lat = -1.0;
+    const double ready = pace_wait(retrace_ns, now_ns, &lat);
+    // SH_PACE_LOG=<from_s> (default 16): pace.log, 20 s of frames (paced or not) with absolute
+    // times, to rebuild the refresh rhythm offline for any display rate.
+    static const char* s_log = std::getenv("SH_PACE_LOG");
+    if (s_log != nullptr) {
+        static const std::int64_t s_t0 = now_ns;
+        static const double s_from = *s_log != '\0' && std::atof(s_log) > 1.0 ? std::atof(s_log) : 16.0;
+        const double t = static_cast<double>(now_ns - s_t0) * 1e-9;
+        if (t >= s_from && t < s_from + 20.0) {
+            static FILE* f = std::fopen("pace.log", "w");
+            const std::int64_t p = duration_cast<nanoseconds>(steady_clock::now().time_since_epoch()).count();
+            if (f != nullptr)
+                std::fprintf(f, "r %lld p %lld ready %.3f lat %.3f\n", static_cast<long long>(retrace_ns),
+                             static_cast<long long>(p), ready, lat);
+        }
+    }
+}
+
+// Returns when the frame was ready (ms after its retrace); *lat_out = pacing point (-1 unpaced).
+double pace_wait(std::int64_t retrace_ns, std::int64_t now_ns, double* lat_out) {
+    using namespace std::chrono;
     const double ready = static_cast<double>(now_ns - retrace_ns) * 1e-6;
     static std::int64_t s_last_retrace = 0;
     static int s_pause = 0;  // frames left without pacing
@@ -140,22 +164,35 @@ void pace_present(std::int64_t retrace_ns) {
     if (gap > 17500000 || gap < 15800000)  // missed (or an early) retrace: the game is busy / loading
         s_pause = 60;
     if (ready < 0.0 || ready > 33.0)  // no usable retrace (a stall)
-        return;
+        return ready;
     static float s_ready[64] = {};
     static unsigned s_n = 0;
     s_ready[s_n++ & 63u] = static_cast<float>(ready);
     if (s_pause > 0) {
         --s_pause;
-        return;
+        return ready;
     }
     if (s_n < 64u)
-        return;
+        return ready;
     float sorted[64];
     std::copy(std::begin(s_ready), std::end(s_ready), sorted);
     std::nth_element(sorted, sorted + 60, sorted + 64);  // 4th latest of 64
-    const double s_lat = std::min(static_cast<double>(sorted[60]) + 1.0, 9.0);
+    // Latest pacing point. Linux: 14 ms. Heavy menus (story select: game ~4.5 ms + render ~7 ms after
+    // the retrace) are ready 9-14 ms after it, past the 9 ms limit, so they were presented as soon as
+    // drawn: 28 of 60 presents a second off the 3-refresh rhythm of a 180 Hz screen (1.6 with 14 ms,
+    // 2026-11-30). Windows keeps 9 (verified there). SH_PACE_MAX=<ms> for tests.
+    static const double s_max = [] {
+        const char* e = std::getenv("SH_PACE_MAX");
+#ifdef _WIN32
+        return e && *e ? std::atof(e) : 9.0;
+#else
+        return e && *e ? std::atof(e) : 14.0;
+#endif
+    }();
+    const double s_lat = std::min(static_cast<double>(sorted[60]) + 1.0, s_max);
     if (ready >= s_lat)
-        return;
+        return ready;
+    *lat_out = s_lat;
     const auto target = steady_clock::time_point(
         duration_cast<steady_clock::duration>(nanoseconds(retrace_ns + static_cast<std::int64_t>(s_lat * 1e6))));
     for (;;) {
@@ -168,20 +205,7 @@ void pace_present(std::int64_t retrace_ns) {
         else
             std::this_thread::yield();
     }
-    static const bool s_log = std::getenv("SH_PACE_LOG") != nullptr;
-    static int s_logn = 0;
-    if (s_log && ++s_logn > 1500 && s_logn < 2100) {
-        static FILE* f = std::fopen("pace.log", "w");
-        static std::int64_t s_last_r = 0, s_last_p = 0;
-        const std::int64_t p = duration_cast<nanoseconds>(steady_clock::now().time_since_epoch()).count();
-        if (f != nullptr) {
-            std::fprintf(f, "dR %.2f ready %.2f lat %.2f dP %.2f late %.2f\n", (retrace_ns - s_last_r) * 1e-6, ready, s_lat,
-                         (p - s_last_p) * 1e-6, (p - retrace_ns) * 1e-6 - s_lat);
-            std::fflush(f);
-        }
-        s_last_r = retrace_ns;
-        s_last_p = p;
-    }
+    return ready;
 }
 
 void feed(const std::uint8_t* p, std::size_t n) {

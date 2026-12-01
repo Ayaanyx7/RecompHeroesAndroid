@@ -176,6 +176,11 @@ public:
   DrawPlan build_draw_plan(const gxruntime::aurora_recomp::ConsumedDraw& draw,
                            GapCounters& counters,
                            CachedVertexAttrs* cached = nullptr) const;
+  // Same, into `plan` (reset first, vector capacity kept). Returns plan.ok.
+  bool build_draw_plan_into(DrawPlan& plan,
+                            const gxruntime::aurora_recomp::ConsumedDraw& draw,
+                            GapCounters& counters,
+                            CachedVertexAttrs* cached = nullptr) const;
 
   std::uint32_t bp(std::uint8_t reg) const { return bp_regs_[reg]; }
   bool bp_valid(std::uint8_t reg) const { return bp_valid_[reg]; }
@@ -256,6 +261,11 @@ private:
   gxruntime::aurora_recomp::ConsumingAuroraRenderSink consumer_;
   GxCoreState live_state_;    // updated by every state packet
   GxCoreState pending_state_; // snapshot paired with the pending draw
+  // live_state_ changed since pending_state_ was copied from it (the ~1.6 KB copy per draw is
+  // skipped while consecutive draws share the register state: story select 6400 draws/frame).
+  bool live_dirty_ = true;
+  // Reused plan storage for on_consumed_draw (no zero-fill + move of a fresh DrawPlan per draw).
+  DrawPlan scratch_{};
   CachedVertexAttrs cached_attrs_{}; // cross-draw N/B/T fallback (stream order)
   PlanObserver plan_observer_ = nullptr;
   void* plan_observer_user_ = nullptr;

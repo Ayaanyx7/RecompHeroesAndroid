@@ -23,6 +23,9 @@ typedef struct AuroraBackendConfig {
     unsigned msaa;
     int backend;  // AuroraBackend (0 = auto); falls back to the default order if it fails
     const char* resources_path;  // read-only files (initial_pipeline_cache.db); null = working directory
+    const void* icon_rgba8;  // window icon, RGBA8 icon_width x icon_height (null = none)
+    unsigned icon_width;
+    unsigned icon_height;
 } AuroraBackendConfig;
 
 bool dol_aurora_initialize(int argc, char** argv,

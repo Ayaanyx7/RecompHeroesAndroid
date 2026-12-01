@@ -45,6 +45,7 @@ static void note_matrix_index_a(DolGxRecompState* gx, u32 value) {
     if (gx == NULL)
         return;
     gx->matrix_index_a = value;
+    ++gx->xf_gen;
     gx->current_pn_matrix = bp_get(value, 6u, 0u) / 3u;
     if (gx->current_pn_matrix >= DOL_GX_RECOMP_POSITION_MATRIX_COUNT)
         gx->current_pn_matrix = 0u;
@@ -456,6 +457,9 @@ void dol_gx_recomp_init(DolGxRecompState* gx,
     if (gx == NULL)
         return;
     memset(gx, 0, sizeof(*gx));
+    /* New epoch: snapshots of an earlier init never match (xf_gen in gx_recomp.h). */
+    static u64 s_xf_epoch = 0u;
+    gx->xf_gen = (++s_xf_epoch) << 40;
     if (resolver != NULL)
         gx->resolver = *resolver;
 }
@@ -905,6 +909,7 @@ bool dol_gx_recomp_capture_xf_transform(DolGxRecompState* gx, u16 base, u8 count
     if (!touches_pn && !touches_tex && !touches_scalar && !touches_window &&
         !touches_light && !touches_normal)
         return false;
+    ++gx->xf_gen;
     bool captured = false;
     for (u32 w = 0u; w < count; ++w) {
         const u32 xf_addr = (u32)base + w;

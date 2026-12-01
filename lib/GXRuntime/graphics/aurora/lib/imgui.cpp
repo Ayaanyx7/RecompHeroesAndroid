@@ -164,14 +164,22 @@ void new_frame(const AuroraWindowSize& size) noexcept {
     ImGui_ImplSDLRenderer3_NewFrame();
     g_scale = size.scale;
   } else {
+    // The render worker may still be drawing the previous frame's ImGui data with the backend's
+    // pipeline, bind group and buffers (end_frame callback). Recreating the device objects frees
+    // them: wait for the worker first. Moving the window to a screen with another scale (or
+    // off-screen) did this mid-render: Dawn crashed on a null bind group (#86).
+    const auto recreate = [] {
+      gfx::render_worker::synchronize();
+      ImGui_ImplWGPU_CreateDeviceObjects();
+    };
     if (g_scale != size.scale) {
       if (g_scale > 0.f) {
-        ImGui_ImplWGPU_CreateDeviceObjects();
+        recreate();
       }
       g_scale = size.scale;
     }
     if (!ImGui::GetIO().Fonts->IsBuilt()) {
-      ImGui_ImplWGPU_CreateDeviceObjects();
+      recreate();
     }
     ImGui_ImplWGPU_NewFrame();
   }

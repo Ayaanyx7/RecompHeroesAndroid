@@ -82,7 +82,17 @@ void SetThreadName(const char* name) {
         SetThreadDescription(GetCurrentThread(), w);
 }
 void SleepMs(unsigned ms) { Sleep(ms); }
-void TimerResolution1ms() { timeBeginPeriod(1); }
+void TimerResolution1ms() {
+    timeBeginPeriod(1);
+    // Windows 11 throttles a minimized or fully occluded window's process (EcoQoS: slower cores,
+    // and timeBeginPeriod ignored, so 1 ms sleeps become 15.6 ms). Minimized, the game thread's
+    // frame went from 4 to 12 ms and presents lost the display rhythm (#86). Opt out of both.
+    PROCESS_POWER_THROTTLING_STATE state{};
+    state.Version = PROCESS_POWER_THROTTLING_CURRENT_VERSION;
+    state.ControlMask = 0x1u /*EXECUTION_SPEED*/ | 0x4u /*IGNORE_TIMER_RESOLUTION*/;
+    state.StateMask = 0;  // controlled bits off: no throttling, timer resolution honoured
+    SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &state, sizeof state);
+}
 unsigned long ThreadId() { return GetCurrentThreadId(); }
 
 std::filesystem::path ExeDir() {

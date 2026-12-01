@@ -329,6 +329,13 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
                           "amarillo vuelo, rojo potencia). En la selección de historia, el del equipo."),
                           Kind::Toggle, g3, s3, {T("No"), T("Sí")}, 0, 0, 1});
     }
+    if (m.skip_intro != nullptr) {
+      auto [g4, s4] = toggle(m.skip_intro);
+      nit.opts.push_back({T("Saltar logos y pantalla de inicio"),
+                          T("Al arrancar, sin logos ni PULSA START: carga la partida de la tarjeta de memoria igual "
+                          "que al elegirla a mano y va directo al menú principal. Desactivado: como el juego original."),
+                          Kind::Toggle, g4, s4, {T("No"), T("Sí")}, 0, 0, 1});
+    }
     cats.push_back(std::move(nit));
   }
 

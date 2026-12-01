@@ -36,6 +36,8 @@ void aurora_enable_vsync(bool enabled);
    presents one image per display refresh; without it (mailbox) its own clock drifted against the
    refreshes and an in-between image was now and then dropped or shown twice (jumps at 180 FPS). */
 void aurora_force_vsync(bool force);
+/* Refresh rate (Hz, rounded) of the display the window is on; 0 if unknown. Render (SDL) thread. */
+int aurora_display_refresh_hz(void);
 
 /*
  * EFB readback (GXRuntime recomp patch): arm a one-shot copy of the next

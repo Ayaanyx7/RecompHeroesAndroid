@@ -1,13 +1,20 @@
 // Debug tools for testing, only in debugHeroes.exe (CMake target; SonicHeroes.exe never has them and
 // tools/package.ps1 refuses one that does). Start: picker window or --team N --stage N [--lang N].
+// Linux (debugHeroes, never packaged): no picker; --team/--stage or SH_DBG_TEAM / SH_DBG_STAGE,
+// default team 0 (Sonic) stage 2 (Seaside Hill). F-keys read from SDL (only with window focus).
 // Environment variables:
 //   SH_DBG_STAGE=<id>  overrides the stage (ACTIONSTAGE_NUMBER: 2 Seaside Hill, 3 Ocean Palace, ...)
+//   SH_DBG_TEAM=<n>    overrides the team (0 Sonic, 1 Dark, 2 Rose, 3 Chaotix)
 //   SH_DBG_LOG=1       log the game manager's state changes
 // Game manager (DOL object 0x8029C310, Exec sub_8001B120): +0x0C state (5 = in a stage),
 // +0x28 index into the stage queue, +0x2C current stage, +0x3C.. stage queue (u32 ids, 0 = end).
+#ifdef _WIN32
 #define NOMINMAX
 #include <windows.h>
 #include <shellapi.h>
+#else
+#include <SDL3/SDL_keyboard.h>
+#endif
 
 #include <cstdint>
 #include <cstdio>
@@ -16,7 +23,11 @@
 #include <string>
 
 #include "runtime.h"
+#ifdef _WIN32
 #include "debug_picker.inc"
+#else
+#include "platform.h"
+#endif
 
 extern "C" void aurora_pcmenu_set_debug(bool on);
 extern "C" void aurora_set_fps_overlay(bool enabled);
@@ -34,7 +45,9 @@ int EnvInt(const char* name, int def) {
 }  // namespace
 
 bool DebugToolsStart() {
-    int team = -1, stage = -1, argc = 0;
+    int team = -1, stage = -1;
+#ifdef _WIN32
+    int argc = 0;
     wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     for (int i = 1; argv && i + 1 < argc; ++i) {
         if (_wcsicmp(argv[i], L"--team") == 0)
@@ -50,10 +63,25 @@ bool DebugToolsStart() {
         if (!DebugPicker(&team, &stage))
             return false;
     }
+#else
+    const std::vector<std::string>& args = plat::Args();
+    for (size_t i = 1; i + 1 < args.size(); ++i) {
+        if (args[i] == "--team")
+            team = std::atoi(args[i + 1].c_str());
+        else if (args[i] == "--stage")
+            stage = std::atoi(args[i + 1].c_str());
+        else if (args[i] == "--lang")
+            g_settings.language = std::atoi(args[i + 1].c_str());
+    }
+    if (team < 0)
+        team = 0;
+    if (stage < 0)
+        stage = 2;
+#endif
     // The PC menu's info triangle (Help: the option's description, a slot for a future clip) is a
     // debugHeroes-only tool for now; pc_menu.cpp is shared with SonicHeroes.exe, hence a run flag.
     aurora_pcmenu_set_debug(true);
-    g_team = team;
+    g_team = EnvInt("SH_DBG_TEAM", team);
     g_stage = EnvInt("SH_DBG_STAGE", stage);
     Log("dbg: team %d stage %d", g_team, g_stage);
     return true;
@@ -91,6 +119,7 @@ uint32_t Call(PPCContext& ctx, uint32_t fn, uint32_t a0, uint32_t a1 = 0, uint32
     return ret;
 }
 
+#ifdef _WIN32
 bool Focused() {
     DWORD pid = 0;
     GetWindowThreadProcessId(GetForegroundWindow(), &pid);
@@ -104,6 +133,23 @@ bool KeyPressed(int vk) {  // edge-triggered, only while our window has focus
     down[vk] = now;
     return hit;
 }
+#else
+// SDL keeps the keyboard state of the focused window only (events pumped by the render thread).
+enum { VK_F3 = SDL_SCANCODE_F3, VK_F5 = SDL_SCANCODE_F5, VK_F6 = SDL_SCANCODE_F6, VK_F7 = SDL_SCANCODE_F7,
+       VK_F8 = SDL_SCANCODE_F8, VK_F9 = SDL_SCANCODE_F9, VK_F10 = SDL_SCANCODE_F10 };
+
+bool KeyPressed(int sc) {  // edge-triggered
+    static bool down[SDL_SCANCODE_COUNT];
+    int n = 0;
+    const bool* keys = SDL_GetKeyboardState(&n);
+    const bool now = keys != nullptr && sc < n && keys[sc];
+    const bool hit = now && !down[sc];
+    down[sc] = now;
+    return hit;
+}
+
+bool DebugPicker(int*, int*) { return false; }  // no picker on Linux (F9 does nothing)
+#endif
 
 void BootIntoStage(PPCContext& ctx) {
     const uint32_t ms = Read32(kModeSwitchPtr);

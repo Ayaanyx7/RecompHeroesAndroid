@@ -31,7 +31,7 @@ strip --strip-debug "$APPDIR/usr/bin/SonicHeroes" 2>/dev/null || true
 cp "$ROOT/assets/pipelines/initial_pipeline_cache.db" "$APPDIR/usr/bin/"
 python3 -I "$ROOT/tools/make_pak.py" "$APPDIR/usr/bin/SonicHeroes.pak"
 python3 -I "$ROOT/tools/make_pak.py" "$APPDIR/usr/bin/Launcher.pak" "$ROOT/assets/launcher"  # installer + update window art and font
-cp "$ROOT/assets/pak/fonts/OFL-Nunito.txt" "$APPDIR/usr/bin/"
+cp "$ROOT/assets/pak/fonts/OFL-Nunito.txt" "$ROOT/assets/pak/fonts/OFL-LiberationSans.txt" "$APPDIR/usr/bin/"
 
 # Bundled libraries (and theirs).
 KEEP='^(libpng16|libfreetype|libbz2|libbrotlidec|libbrotlicommon)\.so'

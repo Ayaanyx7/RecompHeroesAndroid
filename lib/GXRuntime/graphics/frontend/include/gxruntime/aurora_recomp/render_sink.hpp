@@ -139,6 +139,8 @@ struct RenderDrawPacket {
   std::uint16_t tex_matrix_word_mask[DOL_GX_RECOMP_TEX_MATRIX_COUNT]{};
   std::uint32_t xf_regs[DOL_GX_RECOMP_XF_REG_COUNT]{};
   std::uint64_t xf_reg_mask = 0;
+  // DolGxRecompState::xf_gen of the arrays above (0 = unknown, always copied).
+  std::uint64_t xf_gen = 0;
 };
 
 struct RenderPacket {
@@ -272,6 +274,9 @@ struct ConsumedDraw {
   std::uint16_t tex_matrix_word_mask[DOL_GX_RECOMP_TEX_MATRIX_COUNT]{};
   std::uint32_t xf_regs[DOL_GX_RECOMP_XF_REG_COUNT]{};
   std::uint64_t xf_reg_mask = 0;
+  // XF generation the transform arrays above were copied at (0 = unknown): a reused draw
+  // object whose next packet carries the same non-zero value skips the ~2.3 KB copy.
+  std::uint64_t xf_gen = 0;
 };
 
 using ConsumedDrawObserver = void (*)(const ConsumedDraw& draw,

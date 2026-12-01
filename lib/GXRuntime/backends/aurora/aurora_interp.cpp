@@ -86,6 +86,8 @@ double g_lat_ms = 8.0;          // shown this long after its retrace
 std::uint64_t g_late_n = 0;     // frames that arrived after their time (interp.log)
 
 int g_rate = 0;            // target presents per second (0 / <= 60: off)
+int g_req_rate = 0;        // the rate asked for (settings); g_rate is it limited to the display
+int g_display_hz = 0;      // refresh of the window's display (0 unknown), Linux limit below
 bool g_active = false;     // draws are recorded instead of submitted
 bool g_snap_frame = false; // camera cut / long gap: the latest frame without blending
 double g_period_ms = 1000.0 / 60.0;  // measured game frame period (EMA, log only)
@@ -119,6 +121,7 @@ std::uint64_t g_frames = 0, g_paired = 0, g_eligible = 0, g_presents = 0, g_skip
 // interp.log: render-thread time in first presents / in-between presents, and in-between skips.
 double g_first_ms = 0, g_again_ms = 0, g_first_max = 0, g_again_max = 0;
 std::uint64_t g_first_n = 0, g_again_n = 0, g_skip_slot = 0, g_snap_n = 0, g_jump_n = 0;
+std::uint64_t g_cut_n = 0;  // frames replaced before shown at alpha 1 (presents behind, interp.log)
 
 std::uint64_t mix(std::uint64_t h, std::uint64_t v) {
     h ^= v + 0x9E3779B97F4A7C15ull + (h << 6) + (h >> 2);
@@ -443,11 +446,13 @@ void pair_frames() {
         g_late_n = 0;
         g_cam_n = 0;
         if (s_f != nullptr) {
-            std::fprintf(s_f, "    first %.2f ms (max %.1f) x%llu, again %.2f ms (max %.1f) x%llu, skip slot %llu full %llu, snaps %llu, jumped draws %llu\n",
+            std::fprintf(s_f, "    first %.2f ms (max %.1f) x%llu, again %.2f ms (max %.1f) x%llu, skip slot %llu full %llu, snaps %llu, jumped draws %llu, cut %llu, rate %d (asked %d, display %d)\n",
                          g_first_n ? g_first_ms / double(g_first_n) : 0.0, g_first_max, static_cast<unsigned long long>(g_first_n),
                          g_again_n ? g_again_ms / double(g_again_n) : 0.0, g_again_max, static_cast<unsigned long long>(g_again_n),
                          static_cast<unsigned long long>(g_skip_slot), static_cast<unsigned long long>(g_skipped_full),
-                         static_cast<unsigned long long>(g_snap_n), static_cast<unsigned long long>(g_jump_n));
+                         static_cast<unsigned long long>(g_snap_n), static_cast<unsigned long long>(g_jump_n),
+                         static_cast<unsigned long long>(g_cut_n), g_rate, g_req_rate, g_display_hz);
+            g_cut_n = 0;
             g_first_ms = g_again_ms = g_first_max = g_again_max = 0;
             g_first_n = g_again_n = g_skip_slot = g_skipped_full = g_snap_n = g_jump_n = 0;
             std::fflush(s_f);
@@ -727,6 +732,29 @@ bool cadence_on() { return cadence_k() != 0 || cadence_frac(); }
 
 }  // namespace
 
+// The presents a second really used. Linux: never more than the display's refresh. Interpolation
+// forces FIFO vsync, so the display takes at most one image per refresh; asking more (240 on a 180 Hz
+// screen) gave cadence k = 4 at 180 presents/s: each game frame held 4 refreshes (22 ms) and every
+// 4th frame skipped to catch up, the picture running at 3/4 speed with a jump (the "slow motion",
+// FPS counter stuck at 180). Limited, 240 on 180 Hz runs k = 3; on a 60 Hz screen interpolation is
+// off. Windows unchanged (its presents went past the refresh in tests). SH_INTERP_NOLIMIT=1: off.
+void update_rate() {
+    int r = g_req_rate;
+#if !defined(_WIN32)
+    static const bool nolimit = std::getenv("SH_INTERP_NOLIMIT") != nullptr;
+    if (!nolimit && g_display_hz >= 30 && r > g_display_hz)
+        r = g_display_hz;
+#endif
+    g_rate = r > 60 ? r : 0;
+}
+
+void note_display_hz(int hz) {
+    if (hz == g_display_hz)
+        return;
+    g_display_hz = hz;
+    update_rate();
+}
+
 bool wanted() { return g_rate > 60; }
 bool active() { return g_active; }
 
@@ -792,6 +820,8 @@ void note_retrace(std::int64_t steady_ns) { g_retrace_ns = steady_ns; }
 
 // The pending frame becomes the one shown (blended from the previous one).
 void promote() {
+    if (!g_done && g_cur->valid)
+        ++g_cut_n;
     Frame* old = g_prev;
     g_prev = g_cur;
     g_cur = g_pend;
@@ -949,7 +979,8 @@ extern "C" {
 
 // Presents per second (120, 144, 165, 240 ...); 60 or less: one present per game frame (off).
 void dol_aurora_set_frame_rate(int hz) {
-    gx_aurora::interp::g_rate = hz > 60 && hz <= 1000 ? hz : 0;
+    gx_aurora::interp::g_req_rate = hz > 60 && hz <= 1000 ? hz : 0;
+    gx_aurora::interp::update_rate();
     if (const char* s = std::getenv("SH_INTERP_SNAP"))
         gx_aurora::interp::g_snap_dist = static_cast<float>(std::atof(s));
 }

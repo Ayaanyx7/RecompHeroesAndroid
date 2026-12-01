@@ -10,6 +10,7 @@
 
 #include <aurora/aurora.h>
 #include <aurora/event.h>
+#include <aurora/gfx.h>
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_properties.h>
@@ -559,3 +560,14 @@ extern "C" JNIEXPORT void JNICALL Java_org_libsdl_app_SDLSurface_auroraNativeSet
   aurora::window::set_surface_ready(ready == JNI_TRUE);
 }
 #endif
+
+int aurora_display_refresh_hz(void) {
+  SDL_Window* w = aurora::window::get_sdl_window();
+  if (w == nullptr)
+    return 0;
+  const SDL_DisplayID id = SDL_GetDisplayForWindow(w);
+  const SDL_DisplayMode* mode = id != 0 ? SDL_GetCurrentDisplayMode(id) : nullptr;
+  if (mode == nullptr || mode->refresh_rate <= 0.f)
+    return 0;
+  return static_cast<int>(mode->refresh_rate + 0.5f);
+}

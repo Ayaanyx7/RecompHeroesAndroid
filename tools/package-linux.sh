@@ -14,7 +14,7 @@ strip --strip-debug "$OUT/SonicHeroes" 2>/dev/null || true
 cp "$ROOT/assets/pipelines/initial_pipeline_cache.db" "$OUT/"
 python3 -I "$ROOT/tools/make_pak.py" "$OUT/SonicHeroes.pak"
 python3 -I "$ROOT/tools/make_pak.py" "$OUT/Launcher.pak" "$ROOT/assets/launcher"  # installer + update window art and font
-cp "$ROOT/assets/pak/fonts/OFL-Nunito.txt" "$OUT/"
+cp "$ROOT/assets/pak/fonts/OFL-Nunito.txt" "$ROOT/assets/pak/fonts/OFL-LiberationSans.txt" "$OUT/"
 cat > "$OUT/LEEME.txt" <<'EOF'
 Sonic Heroes (recompilación nativa) - Linux x86-64
 
@@ -28,5 +28,5 @@ Partidas: saves/. Caché de shaders: ~/.local/share/Sonic Heroes/.
 EOF
 tar -C "$ROOT/dist-linux" -czf "$ROOT/dist-linux/SonicHeroes-Linux.tar.gz" \
     SonicHeroes/SonicHeroes SonicHeroes/SonicHeroes.pak SonicHeroes/Launcher.pak SonicHeroes/initial_pipeline_cache.db \
-    SonicHeroes/OFL-Nunito.txt SonicHeroes/LEEME.txt
+    SonicHeroes/OFL-Nunito.txt SonicHeroes/OFL-LiberationSans.txt SonicHeroes/LEEME.txt
 ls -la "$ROOT/dist-linux/SonicHeroes-Linux.tar.gz"

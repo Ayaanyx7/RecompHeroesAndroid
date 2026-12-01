@@ -139,6 +139,7 @@ static std::mutex g_bindGroupCacheMutex;
 static std::mutex g_samplerCacheMutex;
 
 wgpu::Buffer g_vertexBuffer;
+static wgpu::Buffer g_vertexStorageBuffer;  // == g_vertexBuffer except on GL backends
 wgpu::Buffer g_uniformBuffer;
 wgpu::Buffer g_indexBuffer;
 wgpu::Buffer g_storageBuffer;
@@ -506,6 +507,14 @@ void queue_texture_upload(TextureUpload upload) {
 void queue_texture_upload_data(const uint8_t* data, uint32_t bytesPerRow, uint32_t rowsPerImage,
                                wgpu::TexelCopyTextureInfo tex, wgpu::Extent3D size) {
   const auto copyBytesPerRow = AURORA_ALIGN(bytesPerRow, 256);
+#ifndef _WIN32
+  static const bool direct = std::getenv("SH_TEX_DIRECT") != nullptr;
+  if (direct) {
+    const wgpu::TexelCopyBufferLayout dl{.bytesPerRow = bytesPerRow, .rowsPerImage = rowsPerImage};
+    g_queue.WriteTexture(&tex, data, uint64_t(bytesPerRow) * rowsPerImage * size.depthOrArrayLayers, &dl, &size);
+    return;
+  }
+#endif
   auto& frame = current_frame_packet();
   if (frame.textureUpload.size() + copyBytesPerRow * rowsPerImage <= TextureUploadSize) {
     const auto range = push_texture_data(data, bytesPerRow, rowsPerImage);
@@ -986,8 +995,21 @@ void initialize() {
   };
   createBuffer(g_uniformBuffer, wgpu::BufferUsage::Uniform | wgpu::BufferUsage::CopyDst, UniformBufferSize,
                "Shared Uniform Buffer");
-  createBuffer(g_vertexBuffer, wgpu::BufferUsage::Storage | wgpu::BufferUsage::Vertex | wgpu::BufferUsage::CopyDst,
-               VertexBufferSize, "Shared Vertex Buffer");
+  // GL backends: one buffer bound as vertex buffer and SSBO in the same frame breaks Mesa's d3d12
+  // driver (WSL: SSBO = UAV, exclusive with the vertex-buffer state): draws read wrong vertex data
+  // (random stretched/wrong-texture triangles). The SSBO reads a separate copy there.
+  const bool glBackend = webgpu::g_backendType == wgpu::BackendType::OpenGL ||
+                         webgpu::g_backendType == wgpu::BackendType::OpenGLES;
+  if (glBackend && std::getenv("SH_GL_NOSPLIT") == nullptr) {
+    createBuffer(g_vertexBuffer, wgpu::BufferUsage::Vertex | wgpu::BufferUsage::CopyDst, VertexBufferSize,
+                 "Shared Vertex Buffer");
+    createBuffer(g_vertexStorageBuffer, wgpu::BufferUsage::Storage | wgpu::BufferUsage::CopyDst, VertexBufferSize,
+                 "Shared Vertex Storage Buffer");
+  } else {
+    createBuffer(g_vertexBuffer, wgpu::BufferUsage::Storage | wgpu::BufferUsage::Vertex | wgpu::BufferUsage::CopyDst,
+                 VertexBufferSize, "Shared Vertex Buffer");
+    g_vertexStorageBuffer = g_vertexBuffer;
+  }
   createBuffer(g_indexBuffer, wgpu::BufferUsage::Index | wgpu::BufferUsage::CopyDst, IndexBufferSize,
                "Shared Index Buffer");
   createBuffer(g_storageBuffer, wgpu::BufferUsage::Storage | wgpu::BufferUsage::CopyDst, StorageBufferSize,
@@ -1034,7 +1056,7 @@ void initialize() {
     const std::array entries{
         wgpu::BindGroupEntry{
             .binding = 0,
-            .buffer = g_vertexBuffer,
+            .buffer = g_vertexStorageBuffer,
         },
         wgpu::BindGroupEntry{
             .binding = 1,
@@ -1123,6 +1145,7 @@ void shutdown() {
     g_cachedSamplers.clear();
   }
   g_vertexBuffer = {};
+  g_vertexStorageBuffer = {};
   g_uniformBuffer = {};
   g_indexBuffer = {};
   g_storageBuffer = {};
@@ -1441,6 +1464,10 @@ static void copy_staging_to_high_water(wgpu::CommandEncoder& cmd, FramePacket& f
   }
   const webgpu::gpu_prof::Zone zone{cmd, "Staging copies"};
   const auto& highWater = op.highWater;
+  if (g_vertexStorageBuffer.Get() != g_vertexBuffer.Get()) {
+    uint32_t copiedVerts = frame.copied.verts;
+    copy_staging_buffer_range(cmd, frame, copiedVerts, highWater.verts, VertexStagingOffset, g_vertexStorageBuffer);
+  }
   copy_staging_buffer_range(cmd, frame, frame.copied.verts, highWater.verts, VertexStagingOffset, g_vertexBuffer);
   copy_staging_buffer_range(cmd, frame, frame.copied.uniforms, highWater.uniforms, UniformStagingOffset,
                             g_uniformBuffer);

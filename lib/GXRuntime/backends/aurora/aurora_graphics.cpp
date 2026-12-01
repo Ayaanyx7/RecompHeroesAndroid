@@ -860,6 +860,11 @@ void aurora_backend_present_impl(void) {
     gx_aurora::g_fifo_bytes = 0;
     gx_aurora::poll_events();
 #if GXRUNTIME_HAS_AURORA_RECOMP
+    {  // display refresh (window moved to another screen, mode change): limits the rate on Linux
+        static unsigned s_n = 0;
+        if (s_n++ % 60u == 0u)
+            gx_aurora::interp::note_display_hz(aurora_display_refresh_hz());
+    }
     // Interpolation needs the threaded renderer (in-between frames drawn while the game runs).
     gx_aurora::interp::set_active(gx_aurora::interp::wanted() && gx_aurora::gx_thread_active() &&
                                   gx_aurora::g_gx_core_enabled && !gx_aurora::g_should_quit);

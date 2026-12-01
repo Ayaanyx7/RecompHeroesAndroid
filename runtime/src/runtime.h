@@ -71,6 +71,8 @@ void ApplyFrameRate();  // settings.cpp: frame_rate (interpolation) inside level
 void ApplyRingLod();
 // pad_led.cpp: controller light bar colour (pad_led), every frame.
 void PadLedFrame();
+void SkipIntroFrame();  // skip_intro.cpp: boot to the main menu (option / SH_SKIP_INTRO), every frame
+uint16_t SkipIntroButtons();  // skip_intro.cpp: pad-1 buttons it presses (devices.cpp)
 void PadLedNoteStory(uint32_t task);  // story select task (ADV_STORY) ran this frame  // machine.cpp: ring low-poly distance of the linked stage REL (nitpick_ring_lod)
 bool MovieLoaded();
 void ButtonIconsUpdate();  // button_icons.cpp: apply style (and auto-detect)  // HUD-at-edges only while a level (stage REL) is loaded  // write pending card changes now (exit)
@@ -133,6 +135,7 @@ struct Settings {
     // Nitpicks: quirks of the original game, smoothed only on request (default off = original).
     bool nitpick_team_select = false;  // team select characters complete from their first frame
     bool nitpick_ring_lod = false;     // rings keep the full model far away (no OBJ_RINGL low poly)
+    bool skip_intro = false;           // boot past logos / PRESS START / file select to the main menu
     bool show_fps = true;      // FPS counter, top-left
     int frame_rate = 60;       // presents per second: 60 original, more = frame interpolation
     bool pad_led = true;       // controller light bar: team leader's colour in stages, team in story select

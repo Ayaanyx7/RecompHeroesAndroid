@@ -4,5 +4,6 @@ Name=Sonic Heroes (HeroesRecomp)
 Comment=Native PC port of Sonic Heroes (needs your own disc image)
 Exec=SonicHeroes
 Icon=sonicheroes
+StartupWMClass=sonicheroes
 Categories=Game;
 Terminal=false

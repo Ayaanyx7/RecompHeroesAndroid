@@ -50,3 +50,14 @@ OpenGL ES de Mesa; con GPU real usará Vulkan. Instalador Linux sin probar aún 
 - [x] 1 CMake + GXRuntime  - [x] 2 capa plataforma  - [ ] 3 texto sin GDI+ (PNG e icono hechos; fuente HD e
   iconos de botones pendientes)  - [ ] 4 instalador (v1 escrito, sin probar)  - [x] 5 empaquetado tar.gz
   (AppImage pendiente)
+
+## WSL2 / WSLg (GL sobre D3D12, 2026-11-30)
+- Dawn usa OpenGL ES sobre Mesa `d3d12` (`GALLIUM_DRIVER=d3d12`); Vulkan en WSL solo da llvmpipe (Dozen de Mesa 26
+  no vale: Dawn pide `fullDrawIndexUint32`).
+- Texturas equivocadas en frames sueltos = bug del driver d3d12 de Mesa (traza apitrace reproducida en un hilo:
+  d3d12 falla, llvmpipe no). Con Mesa 26.3 + toggle `gl_defer` (por defecto en GL): 0 frames malos. Mesa 25.2.8
+  (Ubuntu 24.04) sigue fallando: instalar Mesa nuevo (`ppa:kisak/kisak-mesa`).
+- Herramientas de prueba (solo Linux): `SH_DAWN_TOGGLES` / `SH_DAWN_TOGGLES_OFF`, `SH_GL_NO_DEFER`, `SH_GL_NOSPLIT`,
+  `SH_GL_DESKTOP` (backend GL de escritorio), `SH_GPU_SYNC` (espera a la GPU cada frame), `SH_TEX_DIRECT`
+  (WriteTexture directo), `SH_AUDIO_LOG` (audio.log: cola y cortes por segundo).
+- Audio: prebuffer 80 ms en Linux y re-prebuffer si la cola se vacía.

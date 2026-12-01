@@ -395,6 +395,18 @@ AuroraInfo initialize(int argc, char* argv[], const AuroraConfig& config) noexce
   /* Attempt to create a window using the calling application's desired backend */
   AuroraBackend selectedBackend = config.desiredBackend;
   bool windowCreated = false;
+#if !defined(_WIN32) && defined(DAWN_ENABLE_BACKEND_DESKTOP_GL)
+  // Test: SH_GL_DESKTOP=1 tries Dawn's desktop OpenGL backend first.
+  if (std::getenv("SH_GL_DESKTOP") != nullptr && window::create_window(BACKEND_OPENGL)) {
+    if (webgpu::initialize(BACKEND_OPENGL, config.allowCpuAdapter)) {
+      windowCreated = true;
+      selectedBackend = BACKEND_OPENGL;
+    } else {
+      window::destroy_window();
+    }
+  }
+  if (!windowCreated)
+#endif
   if (selectedBackend != BACKEND_AUTO && window::create_window(selectedBackend)) {
     if (webgpu::initialize(selectedBackend, config.allowCpuAdapter)) {
       windowCreated = true;
@@ -658,6 +670,16 @@ void end_frame() noexcept {
     {
       ZoneScopedN("Queue Submit");
       g_queue.Submit(1, &buffer);
+#ifndef _WIN32
+      // Debug: SH_GPU_SYNC=1 waits for the GPU after every frame (hazard isolation).
+      static const bool gpuSync = std::getenv("SH_GPU_SYNC") != nullptr;
+      if (gpuSync) {
+        bool done = false;
+        auto fut = g_queue.OnSubmittedWorkDone(wgpu::CallbackMode::WaitAnyOnly,
+                                               [&done](wgpu::QueueWorkDoneStatus, wgpu::StringView) { done = true; });
+        webgpu::g_instance.WaitAny(fut, UINT64_MAX);
+      }
+#endif
     }
     webgpu::gpu_prof::after_submit();
     burst::after_submit();

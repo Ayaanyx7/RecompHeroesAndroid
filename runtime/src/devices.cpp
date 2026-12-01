@@ -190,7 +190,7 @@ static bool AutoStick(int& x, int& y, int& cx, int& cy) {
 void SiLatchPads() {
     DolPadState pads[4] = {};
     const uint32_t connected = dol_platform_available() ? dol_platform_pad_read(pads) : 1u;
-    pads[0].button |= AutoInputButtons();
+    pads[0].button |= AutoInputButtons() | SkipIntroButtons();
     if (int sx = 0, sy = 0, cx = 0, cy = 0; AutoStick(sx, sy, cx, cy)) {
         pads[0].stick_x = static_cast<decltype(pads[0].stick_x)>(sx);
         pads[0].stick_y = static_cast<decltype(pads[0].stick_y)>(sy);

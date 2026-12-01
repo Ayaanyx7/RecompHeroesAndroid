@@ -38,6 +38,7 @@ extern "C" struct AuroraRecompMenu {
   bool* nitpick_ring_lod;     // Nitpick: rings keep the full model far away (no low-poly ring)
   int* frame_rate;            // presents per second: 60 original, more = frame interpolation
   bool* pad_led;              // controller light bar in the team's colours
+  bool* skip_intro;           // Otros: boot past the logos and PRESS START, the save loaded, to the main menu
 };
 
 // Art of the PC menu, provided by the game runtime (runtime/src/menu_assets.cpp; layout shared with
