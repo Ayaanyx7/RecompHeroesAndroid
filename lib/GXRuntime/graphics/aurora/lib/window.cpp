@@ -283,9 +283,9 @@ bool create_window(AuroraBackend backend) {
 
   Sint32 posX = g_config.windowPosX;
   Sint32 posY = g_config.windowPosY;
-  // No stored position (0,0 or negative): center it, so the title bar stays on screen
-  // and the window can be dragged.
-  if (posX <= 0 || posY <= 0) {
+  // No position given (0,0; only SH_WINDOW_RECT sets one, possibly on a display left of or
+  // above the main one): center it, so the title bar stays on screen and it can be dragged.
+  if (posX == 0 && posY == 0) {
     posX = SDL_WINDOWPOS_CENTERED;
     posY = SDL_WINDOWPOS_CENTERED;
   }
