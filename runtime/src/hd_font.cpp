@@ -1007,7 +1007,7 @@ bool HdFontAtlas(const uint8_t* lo, uint32_t w, uint32_t h, uint8_t* hd4x) {
     static std::vector<uint8_t> s_lo;
     static std::vector<Cell> s_cells;
     static int s_letters = 0, s_count = 0, s_lead = 0;
-    static bool s_strict = true;
+    static bool s_strict = true, s_lead0 = false;  // s_lead0: the first cell holds a letter
     const size_t bytes = size_t(w) * h * 4;
     if (!(hd4x != nullptr && s_lo.size() == bytes && std::memcmp(s_lo.data(), lo, bytes) == 0)) {
         bool strict = true;
@@ -1022,6 +1022,7 @@ bool HdFontAtlas(const uint8_t* lo, uint32_t w, uint32_t h, uint8_t* hd4x) {
         s_cells.clear();
         s_letters = s_count = s_lead = 0;
         s_strict = strict;
+        s_lead0 = false;
         bool run = true;  // still in the leading run
         uint8_t mask[kCell * kCell];
         for (int cy = 0; cy * kCell < kAtlas; ++cy)
@@ -1049,6 +1050,8 @@ bool HdFontAtlas(const uint8_t* lo, uint32_t w, uint32_t h, uint8_t* hd4x) {
                     run = false;
                 const bool lead = run && grid;
                 s_lead += lead && code >= 0;
+                if (cx == 0 && cy == 0)
+                    s_lead0 = code >= 0;
                 s_cells.push_back({int16_t(cx), int16_t(cy), int16_t(bw), int16_t(bh), code, x0, x1, lead});
             }
         s_lo.assign(lo, lo + bytes);
@@ -1056,7 +1059,10 @@ bool HdFontAtlas(const uint8_t* lo, uint32_t w, uint32_t h, uint8_t* hd4x) {
     const bool strict = s_strict;
     const int letters = s_letters, cells = s_count, lead = s_lead;
     const bool mostly = strict || (letters >= 4 && letters * 3 >= cells);
-    const bool ok = strict ? letters > 0 : mostly || lead >= 3;
+    // The leading run counts only when it holds every letter found: letters after a cell that is
+    // not one mean a real text atlas with odd cells ("Save successful" in Options), not stale memory.
+    // It must also start at the first cell, where the game puts the first letter.
+    const bool ok = strict ? letters > 0 : mostly || (s_lead0 && lead >= 3 && lead == letters);
     if (hd4x != nullptr && ok) {
         // hd4x is filled whole: empty space transparent white, letters from Nunito, and only the
         // cells that are not letters smoothed from the original (the 2048x2048 smoothing of the

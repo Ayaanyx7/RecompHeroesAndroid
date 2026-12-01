@@ -156,6 +156,17 @@ void BootIntoStage(PPCContext& ctx) {
     Call(ctx, kInitStageTeam, kManager);
     Call(ctx, kSetStageConnect, kManager, 0, uint32_t(g_stage));
     Call(ctx, kSetTeam, kManager, 0, uint32_t(g_team));
+    // SH_DBG_TEAMKINDS="speed,fly,power": character ids (0 so 1 kn 2 ta 3 sh 4 om 5 ro 6 am 7 bi
+    // 8 cr 9 es 10 ve 11 be) written over the team's row of the team table (0x8024E400, 16 bytes per
+    // team: count, then speed / fly / power), read when the stage spawns the team (#91 experiment).
+    if (const char* k = std::getenv("SH_DBG_TEAMKINDS"); k != nullptr && *k && g_team >= 0 && g_team < 4) {
+        int id[3] = {-1, -1, -1};
+        std::sscanf(k, "%d,%d,%d", &id[0], &id[1], &id[2]);
+        for (int i = 0; i < 3; ++i)
+            if (id[i] >= 0 && id[i] <= 11)
+                Write32(0x8024E404u + uint32_t(g_team) * 16u + uint32_t(i) * 4u, uint32_t(id[i]));
+        Log("dbg: team %d kinds -> %d %d %d", g_team, id[0], id[1], id[2]);
+    }
     Call(ctx, kSetPlayMode, kManager, 0, 0);
     Call(ctx, kSetModeSwitch, ms, 0x27, 0);  // not story
     Call(ctx, kSetModeSwitch, ms, 0x18, 0);  // not a demo

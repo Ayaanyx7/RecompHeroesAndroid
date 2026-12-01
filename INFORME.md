@@ -596,3 +596,12 @@ Ayudas de prueba: `SH_FULL_BLAST=1` mantiene llena la barra de Team Blast (float
   sonda DirectInput 3 s, accesos directos Linux, fuente HD con memoria vieja (#90).
 - Paquetes: zip PC (`dist/pkg090`, script de staging para no tocar dist del usuario), tar.gz y AppImage Linux.
 - Probado antes de publicar: Windows testdist arranca hasta diálogos de tarjeta en HD; Linux Xvfb hasta título.
+
+## v0.9.0 resubida (2026-12-01)
+- Mismo número de versión, assets de la release v0.9.0 sustituidos y tag movido (pedido usuario: nada de 0.9.1).
+- #92: la regla de racha de #90 dejaba "Save successful" con letras perdidas. Ahora la racha debe empezar en la celda (0,0)
+  y contener todas las letras reconocidas. Verificado en inglés y español.
+- #93: pupilas blancas al correr a >60 FPS. El consenso por objeto elegía el origen de menos movimiento; ahora voto
+  mayoritario por vértices. Barrido de grietas sigue a 0.
+- #91 (equipo personalizado, en curso): `wrap_fn_8009319C` evita el crash del Team Blast con equipo mixto (no cambia
+  nada en equipos normales). debugHeroes `SH_DBG_TEAMKINDS=a,b,c` cambia los 3 personajes del equipo elegido.

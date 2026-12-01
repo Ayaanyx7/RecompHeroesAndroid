@@ -462,6 +462,20 @@ void pair_frames() {
         // Pieces with no source at all join their object's too: the borrowing above needs the normal
         // matrix equal as well, and unlit pieces keep a stale one (Casino Park, Bingo Highway, Egg
         // Fleet: thousands of pieces a minute moved by the camera only, apart from their object).
+        // The source is the one most of the object agrees on (votes weighted by vertex count; the
+        // best fit only breaks ties). Taking the best fit alone picked the least motion: for a
+        // running character a mispaired piece standing still, so its head blended from there while
+        // its eyes (other bones) kept their own motion, and the pupils sank behind the eye whites
+        // in the in-between images (white eyes, 0.9.0).
+        struct Vote {
+            std::uint64_t group;
+            int src;
+            float weight, mf;
+        };
+        static std::unordered_map<std::uint64_t, Vote> votes;  // (group, previous matrices) -> vote
+        static std::unordered_map<std::uint64_t, std::uint64_t> first_pm;  // group -> a previous-matrix hash
+        votes.clear();
+        first_pm.clear();
         bool split = false, orphan = false;
         for (std::size_t i = 0; i < g_cur->n; ++i) {
             const Entry& e = g_cur->e[i];
@@ -472,12 +486,22 @@ void pair_frames() {
                 orphan = true;
                 continue;
             }
-            const float mf = misfit(e, s);
-            auto [it, fresh] = best_src.emplace(mtx_hash(e.plan.constants), std::make_pair(s, mf));
-            if (!fresh && it->second.first != s) {
-                split = true;
-                if (mf < it->second.second)
-                    it->second = {s, mf};
+            const std::uint64_t g = mtx_hash(e.plan.constants), pm = mtx_hash(g_prev->e[s].plan.constants);
+            auto [fp, fresh_g] = first_pm.emplace(g, pm);
+            split |= !fresh_g && fp->second != pm;
+            auto [v, fresh] = votes.emplace(mix(g, static_cast<std::uint32_t>(pm ^ (pm >> 32))), Vote{g, s, 0.f, misfit(e, s)});
+            v->second.weight += static_cast<float>(std::max<std::uint32_t>(1u, e.plan.vertex_count));
+        }
+        static std::unordered_map<std::uint64_t, float> best_w;
+        best_w.clear();
+        for (const auto& [key, v] : votes) {
+            auto [b, fresh] = best_src.emplace(v.group, std::make_pair(v.src, v.mf));
+            auto [w, wfresh] = best_w.emplace(v.group, v.weight);
+            if (fresh)
+                continue;
+            if (v.weight > w->second || (v.weight == w->second && v.mf < b->second.second)) {
+                b->second = {v.src, v.mf};
+                w->second = v.weight;
             }
         }
         static const bool s_nofix2 = std::getenv("SH_INTERP_NOFIX") != nullptr;

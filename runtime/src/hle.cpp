@@ -311,6 +311,38 @@ void hook_GXSetDrawSync(PPCContext& ctx, uint8_t*) {
 // RealMode(fn): runs a BAT/memory-config routine with translation off. Native memory needs none.
 void hle_RealMode(PPCContext&, uint8_t*) {}
 
+// Team member by role (fn_8009319C(team, role) -> member index or -1): the game looks the member up
+// by the character its team type should have there (table 0x8024EE9C, 3 kinds per team type) and
+// the callers index team+0x114 with the result unchecked. A custom team (other characters, #91)
+// had no match, so the end of a Team Blast read team+0x110 as a member and crashed. When the
+// lookup fails, the member of the same type (+0x9B4: 0 speed, 1 fly, 2 power) is returned; the
+// game's own teams always match first, so nothing changes for them.
+PPC_EXTERN_FUNC(sub_8009319C_orig);
+void wrap_fn_8009319C(PPCContext& ctx, uint8_t* base) {
+    const uint32_t team = uint32_t(ctx.r[3]), role = uint32_t(ctx.r[4]);
+    sub_8009319C_orig(ctx, base);
+    if (int32_t(ctx.r[3]) >= 0 || role > 12u)
+        return;
+    const uint32_t target = ppc_ld32(base, 0x8024F27Cu + role * 4u);  // role -> slot (jump table)
+    const int slot = target == 0x800931BCu ? 0 : target == 0x800931C4u ? 1 : target == 0x800931CCu ? 2 : -1;
+    const uint32_t type = ppc_ld32(base, team + 0x34u);
+    if (slot < 0 || type > 3u)
+        return;
+    const int kind = int8_t(ppc_ld8(base, 0x8024EE9Cu + type * 3u + uint32_t(slot)));
+    if (kind < 0)
+        return;
+    static const uint32_t kTypeOfKind[3] = {0u, 2u, 1u};  // kind % 3: speed, power, fly
+    const uint32_t want = kTypeOfKind[kind % 3];
+    const int count = int8_t(ppc_ld8(base, team + 0x39u));
+    for (int i = 0; i < count && i < 3; ++i) {
+        const uint32_t p = ppc_ld32(base, team + 0x114u + uint32_t(i) * 4u);
+        if (p != 0 && ppc_ld32(base, p + 0x9B4u) == want) {
+            ctx.r[3] = uint32_t(i);
+            return;
+        }
+    }
+}
+
 // Playable character display (speed / flying / power type, config/recomp.ini [wrap]): everything
 // drawn inside is tagged as the playable characters, so "model shine" off only touches them.
 PPC_EXTERN_FUNC(sub_8006B908_orig);
