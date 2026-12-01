@@ -777,6 +777,9 @@ static int RunGameImpl() {
     cfg.graphics_logging = plat::HasEnv("SH_GFX_LOG");
 #ifndef _WIN32
     LinuxWindowIdentity(cfg);
+#ifndef SH_DEBUG_TOOLS
+    EnsureLinuxShortcuts();  // not debugHeroes: the entries point at the game
+#endif
 #endif
     char arg0[] = "SonicHeroes";
     char* argv[] = {arg0, nullptr};

@@ -1040,6 +1040,82 @@ struct Launcher {
 
 }  // namespace
 
+// Menu entry + icon (#85 Linux): file managers (Dolphin), the menu and the panel show the recomp's
+// logo without Gear Lever / AppImageLauncher. Writes sonicheroes.png to the hicolor icon theme,
+// sonicheroes.desktop to the applications dir and "Sonic Heroes.desktop" next to the game, only when
+// missing or different (the AppImage or folder moved). StartupWMClass matches the window's app id.
+namespace {
+std::string DesktopQuote(const std::string& s) {
+    std::string o = "\"";
+    for (char c : s) {
+        if (c == '"' || c == '`' || c == '$' || c == '\\')
+            o += '\\';
+        o += c;
+    }
+    return o + "\"";
+}
+
+bool WriteIfDifferent(const fs::path& p, const std::string& text, bool exec) {
+    std::error_code ec;
+    if (std::FILE* f = std::fopen(p.c_str(), "rb")) {
+        std::string old;
+        char buf[4096];
+        for (size_t n; (n = std::fread(buf, 1, sizeof buf, f)) > 0;)
+            old.append(buf, n);
+        std::fclose(f);
+        if (old == text)
+            return false;
+    }
+    fs::create_directories(p.parent_path(), ec);
+    std::FILE* f = std::fopen(p.c_str(), "wb");
+    if (f == nullptr)
+        return false;
+    std::fwrite(text.data(), 1, text.size(), f);
+    std::fclose(f);
+    if (exec)
+        fs::permissions(p, fs::perms::owner_exec | fs::perms::group_exec | fs::perms::others_exec,
+                        fs::perm_options::add, ec);
+    return true;
+}
+}  // namespace
+
+void EnsureLinuxShortcuts() {
+    if (plat::HasEnv("SH_NO_SHORTCUTS"))
+        return;
+    const char* home = std::getenv("HOME");
+    if (home == nullptr || *home == '\0')
+        return;
+    const char* xdg = std::getenv("XDG_DATA_HOME");
+    const fs::path data = (xdg != nullptr && *xdg == '/') ? fs::path(xdg) : fs::path(home) / ".local" / "share";
+    std::error_code ec;
+    fs::path exe;
+    if (const char* a = std::getenv("APPIMAGE"); a != nullptr && *a != '\0')
+        exe = a;
+    else
+        exe = fs::read_symlink("/proc/self/exe", ec);
+    if (exe.empty())
+        return;
+    const fs::path icon = data / "icons" / "hicolor" / "256x256" / "apps" / "sonicheroes.png";
+    std::vector<uint8_t> png;
+    if (PakFile("icon.png", png) && !png.empty())
+        WriteIfDifferent(icon, std::string(png.begin(), png.end()), false);
+    const std::string entry = "[Desktop Entry]\n"
+                              "Type=Application\n"
+                              "Name=Sonic Heroes\n"
+                              "Comment=Sonic Heroes recomp (PC nativo)\n"
+                              "Exec=" + DesktopQuote(exe.string()) + "\n"
+                              "Path=" + plat::ExeDir().string() + "\n"
+                              "Icon=" + icon.string() + "\n"
+                              "StartupWMClass=sonicheroes\n"
+                              "Categories=Game;\n"
+                              "Terminal=false\n";
+    bool changed = WriteIfDifferent(data / "applications" / "sonicheroes.desktop", entry, true);
+    changed |= WriteIfDifferent(plat::ExeDir() / "Sonic Heroes.desktop", entry, true);
+    if (changed)
+        Log("accesos directos: %s y %s", (data / "applications" / "sonicheroes.desktop").c_str(),
+            (plat::ExeDir() / "Sonic Heroes.desktop").c_str());
+}
+
 bool RunInstaller(const fs::path& game_dir) {
     Launcher launcher;
     launcher.game_dir = game_dir;

@@ -111,6 +111,9 @@ void StartProfiler(const char* tag = "game");  // SH_PROFILE=start:duration; SH_
 
 // ---- installer.cpp ----
 bool RunInstaller(const std::filesystem::path& game_dir);  // false: user cancelled
+#ifndef _WIN32
+void EnsureLinuxShortcuts();  // menu entry + icon with the logo (installer_posix.cpp, #85 Linux)
+#endif
 
 // ---- settings.cpp ----
 enum class Aspect { Standard4x3, Wide16x9, Auto };
