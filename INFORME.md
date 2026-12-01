@@ -573,3 +573,8 @@ Ayudas de prueba: `SH_FULL_BLAST=1` mantiene llena la barra de Team Blast (float
 - Bazzite (Fedora 42), KDE Wayland, RTX 3070, monitor principal 180 Hz. Con 240 la interpolación (FIFO) daba k=4 a 180 presents/s: frames de 22 ms y 1 de cada 4 cortado = imagen a 3/4 de velocidad (la "cámara lenta" con contador a 180). Linux limita la tasa al refresco de la pantalla (`aurora_display_refresh_hz` + `interp::update_rate`); 240 en 180 Hz va a 180 con k=3, juego a 60 ticks/s en 60/120/180/240. Windows sin cambios.
 - Selección de historia: render 7,6→6,6 ms/frame (snapshot construido en sitio), pace_present con tope 14 ms en Linux: presents fuera de ritmo 28,7→1,2 por segundo.
 - Nueva opción Otros > "Saltar logos y pantalla de inicio" (`skip_intro`, `SH_SKIP_INTRO=1`): menú principal a 6,5 s, carga la partida como a mano y nunca crea archivo nuevo. debugHeroes también en Linux (`--team/--stage`, `SH_DBG_STAGE`).
+
+## Geometría que salta a >60 FPS (2026-12-01)
+- Visto de primera mano: debugHeroes directo a fase, interpolación a 144, `SH_BURST` (cada present, también intermedios). Hang Castle: en las imágenes intermedias el cuenco dorado de los pebeteros se separaba del poste y volaba hasta 280 unidades.
+- Detector `SH_INTERP_JLOG=1` (`interp_jumps.log`): grietas (piezas con la misma matriz final y origen distinto) y emparejados con la copia equivocada; índice de captura burst en cada línea (`aurora_burst_frame`).
+- Arreglo en `aurora_interp.cpp`: emparejado en 2 pasadas (exactas primero), consenso por objeto (`Entry::mfix`, origen que mejor encaja con la cámara), piezas sin pareja unidas a su objeto aunque la matriz normal difiera. 14 fases: grietas 0 (antes hasta 4000 por pasada en Casino Park / Bingo Highway). `SH_INTERP_NOFIX=1` para comparar.

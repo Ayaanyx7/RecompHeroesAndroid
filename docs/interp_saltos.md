@@ -30,3 +30,10 @@ Hipótesis a comprobar en primera persona (no asumir):
 5. Skips en `draw_again` (falta de buffer) → sub-frame con draws de menos.
 Docs con casos abiertos: PENDIENTES.md ~70 (Mystic Mansion / Hang Castle, tapas desplazadas), #61 (giro de
 cámara, residuales), PLAN_ALTOS_FPS.md ~108-114, 150, 167.
+
+Resultado (2026-12-01): hipótesis 1 y 2 confirmadas en la práctica como "piezas de un objeto emparejadas con copias
+distintas" (más el emparejado voraz en orden). Arreglado: 2 pasadas + consenso por objeto (`mfix`) + huérfanas unidas a
+su objeto. Herramienta: `SH_INTERP_JLOG=1` → interp_jumps.log (crack / mispair / still % de emparejados quietos con la
+cámara). 14 fases: 0 grietas. Hipótesis 3 (giros >90°) y 5 (skips): sin casos en el barrido (jumps casi 0, full 0).
+Hipótesis 4 (vértices por CPU a 60): sin cambio; no es un salto, es animación a 60. Pendiente: medir "still" bajo
+(Bingo Highway 6-25 % al correr: esos draws se mueven de verdad; refinar cámara no lo cambiaba).

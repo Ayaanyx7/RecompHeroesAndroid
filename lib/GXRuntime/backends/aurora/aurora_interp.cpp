@@ -52,6 +52,10 @@ struct Entry {
     // Unpaired, but a paired draw of this frame has the same matrices (level pieces whose vertex
     // count changes from frame to frame): that draw's partner, whose matrices it blends (#70).
     int mprev = -1;
+    // Paired, but other pieces of its object (draws with the same latest matrices) paired with a
+    // previous draw that fits better: position/normal and projection blend from that one instead,
+    // so the object's pieces stay together in the in-between images (#70, pieces flying apart).
+    int mfix = -1;
     std::uint64_t key = 0;
     gxc::DrawPlan plan;
     gxc::EfbCopyCommand cmd{};
@@ -89,6 +93,7 @@ int g_rate = 0;            // target presents per second (0 / <= 60: off)
 int g_req_rate = 0;        // the rate asked for (settings); g_rate is it limited to the display
 int g_display_hz = 0;      // refresh of the window's display (0 unknown), Linux limit below
 bool g_active = false;     // draws are recorded instead of submitted
+extern "C" unsigned long long aurora_burst_frame();  // aurora.cpp (SH_INTERP_JLOG)
 bool g_snap_frame = false; // camera cut / long gap: the latest frame without blending
 double g_period_ms = 1000.0 / 60.0;  // measured game frame period (EMA, log only)
 // The game logic runs on the emulated 60 Hz retrace: the blend steps by that, not by the (jittery)
@@ -113,6 +118,7 @@ double g_carry = 0.0;   // overshoot past 1 carried into the next frame
 std::uint64_t g_merge_n = 0;      // 3D draws merged after pairing (interp.log)
 std::uint64_t g_split_n = 0;      // pieces of one object paired apart (cracks, interp.log)
 std::uint64_t g_adopt_n = 0;
+std::uint64_t g_fix_n = 0;  // pieces moved to their object's best source (interp.log)
 std::uint64_t g_static_n = 0;     // 3D draws with no partner, moved by the camera only      // unpaired draws blended with a same-matrix draw's partner
 std::uint32_t g_cur_bind_gen = 0;  // bind group generation of g_cur's capture
 std::uint64_t g_skip_stale = 0;
@@ -233,6 +239,7 @@ bool affine_close(const Affine& x, const Affine& y) {
 Affine g_cam{};
 Affine g_cam_inv{};  // D^-1: a static object's matrix in the previous frame from its latest one
 bool g_cam_ok = false;
+int g_cam_votes = 0;  // agreeing samples of the last estimate (SH_INTERP_JLOG)
 std::uint64_t g_cam_n = 0;  // frames with a camera estimate (interp.log)
 
 // D from the draws whose key is unique in both frames; the value most of them agree on (moving
@@ -276,6 +283,7 @@ void estimate_camera(const std::unordered_map<std::uint64_t, std::vector<int>>& 
             best = static_cast<int>(i);
         }
     }
+    g_cam_votes = best_votes;
     if (best >= 0 && best_votes >= 3) {
         g_cam = cand[best];
         g_cam_ok = affine_inverse(g_cam.m, g_cam_inv);
@@ -298,13 +306,56 @@ void pair_frames() {
             by_key[e.key].push_back(static_cast<int>(i));
     }
     estimate_camera(by_key);
+    static const bool s_nofix = std::getenv("SH_INTERP_NOFIX") != nullptr;  // A/B tests: old pairing
     std::uint64_t eligible = 0, paired = 0, jumps = 0;
+    // Where a previous draw would be now if it stood still (the camera's motion applied).
+    const auto predicted = [](int j, float tj[3]) {
+        translation(g_prev->e[j].plan, tj);
+        if (g_cam_ok) {
+            const float x = tj[0], y = tj[1], z = tj[2];
+            for (int r = 0; r < 3; ++r)
+                tj[r] = g_cam.m[r][0] * x + g_cam.m[r][1] * y + g_cam.m[r][2] * z + g_cam.m[r][3];
+        }
+    };
+    // Two passes. First every draw standing exactly where a previous draw of its key would be takes
+    // it; then the rest take the nearest one left. In one greedy pass in draw order, an earlier draw
+    // (a moving copy) took the copy that a later one stood exactly on, which then paired with a copy
+    // hundreds of units away: a piece flying across the screen in the in-between images (#70).
+    static std::vector<int> pick;
+    pick.assign(g_cur->n, -1);
     for (std::size_t i = 0; i < g_cur->n; ++i) {
         Entry& e = g_cur->e[i];
         e.prev = -1;
+        e.mfix = -1;
         if (e.copy || !e.blend || !g_prev->valid)
             continue;
         ++eligible;
+        if (s_nofix)
+            continue;
+        auto it = by_key.find(e.key);
+        if (it == by_key.end() || it->second.empty())
+            continue;
+        float t[3];
+        translation(e.plan, t);
+        int scanned = 0;
+        for (int j : it->second) {
+            if (used[j])
+                continue;
+            float tj[3];
+            predicted(j, tj);
+            if (dist2(t, tj) <= 1e-2f) {
+                pick[i] = j;
+                used[j] = 1;
+                break;
+            }
+            if (++scanned >= 256)
+                break;
+        }
+    }
+    for (std::size_t i = 0; i < g_cur->n; ++i) {
+        Entry& e = g_cur->e[i];
+        if (pick[i] >= 0 || e.copy || !e.blend || !g_prev->valid)
+            continue;
         auto it = by_key.find(e.key);
         if (it == by_key.end() || it->second.empty())
             continue;
@@ -317,28 +368,29 @@ void pair_frames() {
             if (used[j])
                 continue;
             float tj[3];
-            translation(g_prev->e[j].plan, tj);
-            if (g_cam_ok) {  // where it would be now if it stood still
-                const float x = tj[0], y = tj[1], z = tj[2];
-                for (int r = 0; r < 3; ++r)
-                    tj[r] = g_cam.m[r][0] * x + g_cam.m[r][1] * y + g_cam.m[r][2] * z + g_cam.m[r][3];
-            }
+            predicted(j, tj);
             const float d = dist2(t, tj);
             if (best < 0 || d < best_d) {
                 best = j;
                 best_d = d;
             }
-            if (d <= 1e-4f || ++scanned >= 96)  // same place: the one the full scan would pick
+            if (++scanned >= 96)
                 break;
         }
         if (best < 0)
             continue;
         used[best] = 1;
-        if (jumped(g_prev->e[best].plan, e.plan)) {
+        pick[i] = best;
+    }
+    for (std::size_t i = 0; i < g_cur->n; ++i) {
+        if (pick[i] < 0)
+            continue;
+        Entry& e = g_cur->e[i];
+        if (jumped(g_prev->e[pick[i]].plan, e.plan)) {
             ++jumps;
             continue;
         }
-        e.prev = best;
+        e.prev = pick[i];
         ++paired;
     }
     // Unpaired draws (a level piece whose vertex count changed, so its key did) take the matrices
@@ -386,6 +438,79 @@ void pair_frames() {
                 }
             }
         }
+        // Pieces of one object (same latest matrices) paired with different previous matrices: each
+        // piece paired on its own, so one could take another copy of its mesh and blend from there,
+        // flying apart from the rest of its object (Hang Castle, 80-280 units, #70). All of them
+        // take the source that fits best: the one closest to where the camera's motion alone puts
+        // the latest matrices (0 for a static object; for a moving one, the least motion).
+        static std::unordered_map<std::uint64_t, std::pair<int, float>> best_src;  // hash -> (prev idx, misfit)
+        best_src.clear();
+        const auto misfit = [](const Entry& e, int s) {
+            const auto& c = e.plan.constants.posnormalmatrix;
+            const auto& p = g_prev->e[s].plan.constants.posnormalmatrix;
+            float m = 0.f;
+            for (int r = 0; r < 3; ++r)
+                for (int k = 0; k < 4; ++k) {
+                    float v = p[r][k];
+                    if (g_cam_ok)
+                        v = g_cam.m[r][0] * p[0][k] + g_cam.m[r][1] * p[1][k] + g_cam.m[r][2] * p[2][k] +
+                            (k == 3 ? g_cam.m[r][3] : 0.f);
+                    m = std::max(m, std::fabs(v - c[r][k]) * (k == 3 ? 1.f : 100.f));
+                }
+            return m;
+        };
+        // Pieces with no source at all join their object's too: the borrowing above needs the normal
+        // matrix equal as well, and unlit pieces keep a stale one (Casino Park, Bingo Highway, Egg
+        // Fleet: thousands of pieces a minute moved by the camera only, apart from their object).
+        bool split = false, orphan = false;
+        for (std::size_t i = 0; i < g_cur->n; ++i) {
+            const Entry& e = g_cur->e[i];
+            const int s = e.prev >= 0 ? e.prev : e.mprev;
+            if (e.copy || !e.blend)
+                continue;
+            if (s < 0) {
+                orphan = true;
+                continue;
+            }
+            const float mf = misfit(e, s);
+            auto [it, fresh] = best_src.emplace(mtx_hash(e.plan.constants), std::make_pair(s, mf));
+            if (!fresh && it->second.first != s) {
+                split = true;
+                if (mf < it->second.second)
+                    it->second = {s, mf};
+            }
+        }
+        static const bool s_nofix2 = std::getenv("SH_INTERP_NOFIX") != nullptr;
+        if ((split || orphan) && !best_src.empty() && !s_nofix2) {
+            const auto apart = [](int x, int y) {
+                const auto& a = g_prev->e[x].plan.constants;
+                const auto& b = g_prev->e[y].plan.constants;
+                return std::memcmp(a.posnormalmatrix, b.posnormalmatrix, 12 * sizeof(float)) != 0 ||
+                       std::memcmp(a.projection, b.projection, sizeof a.projection) != 0;
+            };
+            for (std::size_t i = 0; i < g_cur->n; ++i) {
+                Entry& e = g_cur->e[i];
+                const int s = e.prev >= 0 ? e.prev : e.mprev;
+                if (e.copy || !e.blend)
+                    continue;
+                const auto bs = best_src.find(mtx_hash(e.plan.constants));
+                if (bs == best_src.end())
+                    continue;
+                const int b = bs->second.first;
+                if (s < 0) {
+                    e.mprev = b;
+                    ++g_fix_n;
+                    continue;
+                }
+                if (b == s || !apart(b, s))
+                    continue;
+                if (e.prev >= 0)
+                    e.mfix = b;
+                else
+                    e.mprev = b;
+                ++g_fix_n;
+            }
+        }
     }
     if (g_cam_ok)
         for (std::size_t i = 0; i < g_cur->n; ++i) {
@@ -418,6 +543,141 @@ void pair_frames() {
     }
     // Most draws jumping together: a camera cut, draw the frame as it is.
     g_snap_frame = paired + jumps > 8 && jumps * 2 > paired + jumps;
+    // SH_INTERP_JLOG=1 (tests): interp_jumps.log, geometry that would jump in the in-between images.
+    //  crack: draws with the same latest matrices blending from different previous ones (pieces of
+    //         one object drawn apart);
+    //  mispair: a paired draw that moved against the camera while another previous draw of its key
+    //         sat exactly where the camera put it (paired to the wrong copy: blends between places).
+    static const bool s_jlog = std::getenv("SH_INTERP_JLOG") != nullptr;
+    if (s_jlog && g_prev->valid && !g_snap_frame) {
+        static FILE* s_jf = std::fopen("interp_jumps.log", "w");
+        static std::uint64_t s_lines = 0, s_cracks = 0, s_mis = 0, s_frames = 0, s_pn = 0, s_pstill = 0, s_votes = 0;
+        static std::unordered_map<std::uint64_t, int> first;
+        first.clear();
+        const auto src = [](const Entry& e, float out[3][4]) {
+            const auto& c = e.plan.constants.posnormalmatrix;
+            const int s = e.mfix >= 0 ? e.mfix : (e.prev >= 0 ? e.prev : e.mprev);
+            if (s >= 0) {
+                std::memcpy(out, g_prev->e[s].plan.constants.posnormalmatrix, 12 * sizeof(float));
+                return s == e.prev ? 'P' : 'A';
+            }
+            if (g_cam_ok) {
+                const auto& d = g_cam_inv.m;
+                for (int r = 0; r < 3; ++r) {
+                    for (int k = 0; k < 4; ++k)
+                        out[r][k] = d[r][0] * c[0][k] + d[r][1] * c[1][k] + d[r][2] * c[2][k];
+                    out[r][3] += d[r][3];
+                }
+                return 'S';
+            }
+            std::memcpy(out, c, 12 * sizeof(float));
+            return 'N';
+        };
+        const auto mhash = [](const gxc::VertexShaderConstants& c) {
+            std::uint64_t h = 0x7A3D1E5Bull;
+            std::uint32_t w[12 + 16];
+            std::memcpy(w, c.posnormalmatrix, 12 * sizeof(float));
+            std::memcpy(w + 12, c.projection, 16 * sizeof(float));
+            for (std::uint32_t v : w)
+                h = mix(h, v);
+            return h;
+        };
+        const auto tdist = [](const float (*x)[4], const float (*y)[4]) {
+            float m = 0.f;
+            for (int r = 0; r < 3; ++r)
+                for (int k = 0; k < 4; ++k)
+                    m = std::max(m, std::fabs(x[r][k] - y[r][k]) * (k == 3 ? 1.f : 100.f));
+            return m;  // translation units, or rotation x100
+        };
+        std::uint64_t cracks = 0, mis = 0;
+        for (std::size_t i = 0; i < g_cur->n; ++i) {
+            const Entry& e = g_cur->e[i];
+            if (e.copy || !e.blend)
+                continue;
+            auto [it, fresh] = first.emplace(mhash(e.plan.constants), static_cast<int>(i));
+            if (!fresh) {
+                const Entry& f = g_cur->e[it->second];
+                float sa[3][4], sb[3][4];
+                const char ka = src(f, sa), kb = src(e, sb);
+                const float d = tdist(sa, sb);
+                if (d > 0.05f) {
+                    ++cracks;
+                    if (s_jf && s_lines < 4000) {
+                        ++s_lines;
+                        // Each source against where the camera alone puts the latest matrix (0 = static).
+                        const auto cres = [&](const float (*sm)[4]) {
+                            if (!g_cam_ok)
+                                return -1.f;
+                            float m[3], t[3];
+                            translation(e.plan, t);
+                            for (int r = 0; r < 3; ++r)
+                                m[r] = g_cam.m[r][0] * sm[0][3] + g_cam.m[r][1] * sm[1][3] + g_cam.m[r][2] * sm[2][3] + g_cam.m[r][3];
+                            return std::sqrt(dist2(t, m));
+                        };
+                        auto kc = by_key.find(f.key);
+                        auto ke = by_key.find(e.key);
+                        std::fprintf(s_jf, "f%llu p%llu crack %d(%c vc%u n%zu r%.2f) vs %zu(%c vc%u n%zu r%.2f) d=%.2f t=(%.0f %.0f %.0f)\n",
+                                     (unsigned long long)g_frames, aurora_burst_frame(), it->second, ka, f.plan.vertex_count,
+                                     kc != by_key.end() ? kc->second.size() : 0, cres(sa), i, kb, e.plan.vertex_count,
+                                     ke != by_key.end() ? ke->second.size() : 0, cres(sb), d,
+                                     e.plan.constants.posnormalmatrix[0][3], e.plan.constants.posnormalmatrix[1][3],
+                                     e.plan.constants.posnormalmatrix[2][3]);
+                    }
+                }
+            }
+            if (e.prev < 0 || !g_cam_ok)
+                continue;
+            // Residual against the camera of its partner, and the best one of its key.
+            const auto resid = [&](int j) {
+                float tj[3], t[3];
+                translation(g_prev->e[j].plan, tj);
+                translation(e.plan, t);
+                float m[3];
+                for (int r = 0; r < 3; ++r)
+                    m[r] = g_cam.m[r][0] * tj[0] + g_cam.m[r][1] * tj[1] + g_cam.m[r][2] * tj[2] + g_cam.m[r][3];
+                return std::sqrt(dist2(t, m));
+            };
+            const float rp = resid(e.prev);
+            ++s_pn;
+            s_pstill += rp < 0.1f ? 1u : 0u;
+            s_votes += g_cam_votes;
+            if (rp < 1.f)
+                continue;
+            auto bk = by_key.find(e.key);
+            if (bk == by_key.end())
+                continue;
+            float rb = rp;
+            int jb = e.prev;
+            for (int j : bk->second) {
+                const float r = resid(j);
+                if (r < rb) {
+                    rb = r;
+                    jb = j;
+                }
+            }
+            if (rb < 0.05f && jb != e.prev) {
+                ++mis;
+                if (s_jf && s_lines < 4000) {
+                    ++s_lines;
+                    std::fprintf(s_jf, "f%llu mispair %zu vc%u keyn%zu partner %d r=%.2f, best %d r=%.3f%s\n",
+                                 (unsigned long long)g_frames, i, e.plan.vertex_count, bk->second.size(), e.prev, rp,
+                                 jb, rb, used[jb] ? " (used)" : "");
+                }
+            }
+        }
+        s_cracks += cracks;
+        s_mis += mis;
+        if (s_jf && (++s_frames % 120) == 0) {
+            std::fprintf(s_jf, "   still %.1f%% of paired, votes %.1f\n", s_pn ? 100.0 * double(s_pstill) / double(s_pn) : 0.0,
+                         s_pn ? double(s_votes) / double(s_pn) : 0.0);
+            s_pn = s_pstill = s_votes = 0;
+            std::fprintf(s_jf, "== frames %llu: cracks %llu, mispairs %llu (last 120), cam %d\n",
+                         (unsigned long long)g_frames, (unsigned long long)s_cracks, (unsigned long long)s_mis,
+                         g_cam_ok ? 1 : 0);
+            s_cracks = s_mis = 0;
+            std::fflush(s_jf);
+        }
+    }
     g_jump_n += jumps;
     ++g_frames;
     g_eligible += eligible;
@@ -433,15 +693,16 @@ void pair_frames() {
             std::fprintf(s_f, "[interp] %.1f presents/s, ", secs > 0 ? double(g_presents - s_p) / secs : 0.0);
         s_t = tn;
         s_p = g_presents;
-        if (s_f != nullptr) std::fprintf(s_f, "frame %llu: draws %zu, 3D %llu, paired %llu (%.1f%%), jumps %llu, merged %llu/frame, split %llu, adopted %llu, static %llu, cam %llu, late %llu, lat %.1f ms%s\n",
+        if (s_f != nullptr) std::fprintf(s_f, "frame %llu: draws %zu, 3D %llu, paired %llu (%.1f%%), jumps %llu, merged %llu/frame, split %llu, adopted %llu, fixed %llu, static %llu, cam %llu, late %llu, lat %.1f ms%s\n",
                      static_cast<unsigned long long>(g_frames), g_cur->n,
                      static_cast<unsigned long long>(eligible), static_cast<unsigned long long>(paired),
                      eligible ? 100.0 * static_cast<double>(paired) / static_cast<double>(eligible) : 0.0,
                      static_cast<unsigned long long>(jumps),
-                     static_cast<unsigned long long>(g_merge_n / 120u), static_cast<unsigned long long>(g_split_n), static_cast<unsigned long long>(g_adopt_n), static_cast<unsigned long long>(g_static_n), static_cast<unsigned long long>(g_cam_n), static_cast<unsigned long long>(g_late_n), g_lat_ms, g_snap_frame ? " CUT" : "");
+                     static_cast<unsigned long long>(g_merge_n / 120u), static_cast<unsigned long long>(g_split_n), static_cast<unsigned long long>(g_adopt_n), static_cast<unsigned long long>(g_fix_n), static_cast<unsigned long long>(g_static_n), static_cast<unsigned long long>(g_cam_n), static_cast<unsigned long long>(g_late_n), g_lat_ms, g_snap_frame ? " CUT" : "");
         g_merge_n = 0;
         g_split_n = 0;
         g_adopt_n = 0;
+        g_fix_n = 0;
         g_static_n = 0;
         g_late_n = 0;
         g_cam_n = 0;
@@ -483,7 +744,18 @@ void blend(gxc::VertexShaderConstants& out, const gxc::VertexShaderConstants& a,
         else
             lerp_n(o, pa, pb, n, t);
     };
-    part(&out.posnormalmatrix[0][0], &a.posnormalmatrix[0][0], &b.posnormalmatrix[0][0], 6 * 4, false);
+    if (!matrices_only) {
+        part(&out.posnormalmatrix[0][0], &a.posnormalmatrix[0][0], &b.posnormalmatrix[0][0], 6 * 4, false);
+    } else {
+        // Borrowed from another piece of the object: its normal matrix (rows 3-5) may be a stale one
+        // (unlit pieces); blended only when close to this draw's own, else the latest stays.
+        part(&out.posnormalmatrix[0][0], &a.posnormalmatrix[0][0], &b.posnormalmatrix[0][0], 3 * 4, false);
+        bool close = true;
+        for (int k = 12; k < 24 && close; ++k)
+            close = std::fabs((&a.posnormalmatrix[0][0])[k] - (&b.posnormalmatrix[0][0])[k]) < 0.5f;
+        if (close)
+            part(&out.posnormalmatrix[3][0], &a.posnormalmatrix[3][0], &b.posnormalmatrix[3][0], 3 * 4, false);
+    }
     part(&out.projection[0][0], &a.projection[0][0], &b.projection[0][0], 4 * 4, false);
     if (matrices_only)
         return;
@@ -530,6 +802,11 @@ void blend_entry(gxc::VertexShaderConstants& out, const Entry& e, const gxc::Ver
         return;
     }
     blend(out, g_prev->e[blend_src(e)].plan.constants, latest, t, e.prev < 0);
+    if (e.mfix >= 0) {
+        std::memcpy(out.posnormalmatrix, latest.posnormalmatrix, sizeof out.posnormalmatrix);
+        std::memcpy(out.projection, latest.projection, sizeof out.projection);
+        blend(out, g_prev->e[e.mfix].plan.constants, latest, t, true);
+    }
 }
 
 // 3D draws are not merged by gxcore while interpolating (a grouping that changes from frame to
@@ -541,6 +818,8 @@ std::vector<float> g_mv;
 std::vector<std::uint16_t> g_mi;
 
 bool same_blend(const Entry& a, const Entry& b) {
+    if (a.mfix != b.mfix)
+        return false;
     if (a.prev < 0 || b.prev < 0)  // unpaired: the same borrowed matrices (or none)
         return a.prev < 0 && b.prev < 0 && a.mprev == b.mprev;
     const Entry& ea = g_prev->e[a.prev];
@@ -788,6 +1067,7 @@ void record_plan(const gxc::DrawPlan& plan) {
     e.key = e.blend ? draw_key(plan) : 0;  // before its vertices move
     e.prev = -1;
     e.mprev = -1;
+    e.mfix = -1;
     e.head = -1;
     // Take the plan's vertex/index vectors (the sink recycles them right after this call) and hand
     // it ours back, so nothing is copied and both keep their capacity.

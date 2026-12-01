@@ -267,6 +267,8 @@ void after_submit() {
   }
 }
 } // namespace burst
+// SH_INTERP_JLOG: index of the next burst frame, to find a logged event in a burst capture.
+extern "C" unsigned long long aurora_burst_frame() { return burst::g_frame; }
 // Seconds since the first presented frame (the SH_BURST clock; -1 before it). Test hooks.
 extern "C" double aurora_burst_elapsed() {
   if (!burst::g_init)
