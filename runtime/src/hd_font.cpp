@@ -994,13 +994,19 @@ bool HdFontAtlas(const uint8_t* lo, uint32_t w, uint32_t h, uint8_t* hd4x) {
     std::lock_guard lock(g_mutex);
     // gxcore asks twice per new atlas (test with hd4x null, then draw): the cell classification of
     // the test is kept and reused by the draw when the texels are the same (it was half the cost).
+    // The game fills the cells in reading order (21 per row) with the distinct letters of its text
+    // and leaves the rest of the buffer as it was: after a stage that is stale memory, coloured noise
+    // in hundreds of cells, never sampled ("Continue without saving" on leaving a stage, #90). A
+    // leading run of letters (empty cells allowed) is enough then; the noise after it is copied
+    // as it is, at 4x, without the smoothing.
     struct Cell {
         int16_t cx, cy, bw, bh;
         int code, x0, x1;
+        bool lead;  // inside the leading run of letters / empty cells
     };
     static std::vector<uint8_t> s_lo;
     static std::vector<Cell> s_cells;
-    static int s_letters = 0, s_count = 0;
+    static int s_letters = 0, s_count = 0, s_lead = 0;
     static bool s_strict = true;
     const size_t bytes = size_t(w) * h * 4;
     if (!(hd4x != nullptr && s_lo.size() == bytes && std::memcmp(s_lo.data(), lo, bytes) == 0)) {
@@ -1014,8 +1020,9 @@ bool HdFontAtlas(const uint8_t* lo, uint32_t w, uint32_t h, uint8_t* hd4x) {
         for (size_t i = 0; i < size_t(w) * h && strict; i += 7)
             strict = !coloured(&lo[i * 4]);
         s_cells.clear();
-        s_letters = s_count = 0;
+        s_letters = s_count = s_lead = 0;
         s_strict = strict;
+        bool run = true;  // still in the leading run
         uint8_t mask[kCell * kCell];
         for (int cy = 0; cy * kCell < kAtlas; ++cy)
             for (int cx = 0; cx * kCell < kAtlas; ++cx) {
@@ -1037,13 +1044,19 @@ bool HdFontAtlas(const uint8_t* lo, uint32_t w, uint32_t h, uint8_t* hd4x) {
                 if (any && !colour && bw == kCell && bh == kCell && cy < 21)
                     code = Classify(mask, x0, x1);
                 s_letters += code >= 0;
-                s_cells.push_back({int16_t(cx), int16_t(cy), int16_t(bw), int16_t(bh), code, x0, x1});
+                const bool grid = cx < 21 && cy < 21;  // the partial column / row hold no letters
+                if (grid && run && code < 0)
+                    run = false;
+                const bool lead = run && grid;
+                s_lead += lead && code >= 0;
+                s_cells.push_back({int16_t(cx), int16_t(cy), int16_t(bw), int16_t(bh), code, x0, x1, lead});
             }
         s_lo.assign(lo, lo + bytes);
     }
     const bool strict = s_strict;
-    const int letters = s_letters, cells = s_count;
-    const bool ok = strict ? letters > 0 : letters >= 4 && letters * 3 >= cells;
+    const int letters = s_letters, cells = s_count, lead = s_lead;
+    const bool mostly = strict || (letters >= 4 && letters * 3 >= cells);
+    const bool ok = strict ? letters > 0 : mostly || lead >= 3;
     if (hd4x != nullptr && ok) {
         // hd4x is filled whole: empty space transparent white, letters from Nunito, and only the
         // cells that are not letters smoothed from the original (the 2048x2048 smoothing of the
@@ -1052,7 +1065,17 @@ bool HdFontAtlas(const uint8_t* lo, uint32_t w, uint32_t h, uint8_t* hd4x) {
         std::fill_n(reinterpret_cast<uint32_t*>(hd4x), size_t(hw) * h * kScale, 0x00FFFFFFu);  // 255,255,255,0
         for (const Cell& c : s_cells) {
             if (c.code < 0) {
-                UpscaleBlock(lo, w, h, c.cx * kCell, c.cy * kCell, c.bw, c.bh, hd4x);
+                if (mostly || c.lead)
+                    UpscaleBlock(lo, w, h, c.cx * kCell, c.cy * kCell, c.bw, c.bh, hd4x);
+                else
+                    for (int y = 0; y < c.bh * kScale; ++y) {  // stale memory: plain 4x copy
+                        const uint32_t* src = reinterpret_cast<const uint32_t*>(
+                            &lo[((size_t(c.cy) * kCell + y / kScale) * w + size_t(c.cx) * kCell) * 4]);
+                        uint32_t* dst = reinterpret_cast<uint32_t*>(
+                            &hd4x[((size_t(c.cy) * kHd + y) * hw + size_t(c.cx) * kHd) * 4]);
+                        for (int x = 0; x < c.bw * kScale; ++x)
+                            dst[x] = src[x / kScale];
+                    }
                 continue;
             }
             const std::vector<uint8_t>& a = Draw(c.code, c.x0, c.x1);
@@ -1067,8 +1090,8 @@ bool HdFontAtlas(const uint8_t* lo, uint32_t w, uint32_t h, uint8_t* hd4x) {
     static int s_told = 0;
     if (!strict && hd4x == nullptr && s_told < 8) {
         ++s_told;
-        Log("hd font: atlas con celdas que no son letras (%d letras de %d celdas): %s", letters, cells,
-            ok ? "HD salvo esas celdas" : "se queda original");
+        Log("hd font: atlas con celdas que no son letras (%d letras de %d celdas, %d al principio): %s", letters,
+            cells, lead, !ok ? "se queda original" : mostly ? "HD salvo esas celdas" : "HD, resto memoria vieja");
     }
     return ok;
 }

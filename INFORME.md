@@ -582,3 +582,11 @@ Ayudas de prueba: `SH_FULL_BLAST=1` mantiene llena la barra de Team Blast (float
 - Bajadas de presents/s (100-135 a 144) vistas en el barrido eran por compilar Linux a la vez: medido solo, Lost Jungle y Egg Fleet a 144 fijos (solo baja la primera muestra, la carga).
 - Arranque con mando Bluetooth roto (#85): SDL arranca sin DirectInput; sonda DirectInput en hilo con límite de 3 s y reinicio de mandos solo si ve mandos que SDL no tiene. Ini `directinput = auto/on/off`. Ventana 42 s → 1,9 s con el DualSense del usuario.
 - Saltos de geometría: barrido extra con Dark, Rose y Chaotix (8 fases): 0 grietas.
+
+## Fuente HD en atlas con memoria vieja (#90, 2026-12-01)
+
+- Al salir de una fase, "Continuar sin guardar" se veía con la letra original.
+- Causa: el juego llena el atlas de texto 512x512 en orden de lectura solo con las letras que usa; el resto del
+  buffer queda con lo que hubiera (ruido de la fase). 11 letras de 483 celdas: no pasaba la regla de 1/3.
+- Arreglo: se acepta también una racha inicial de >= 3 letras; el ruido detrás se copia 4x sin suavizar (barato).
+- Prueba: debugHeroes `--team 0 --stage 2` + `SH_DBG_EXIT_FRAMES=300`, captura ~10 s.
