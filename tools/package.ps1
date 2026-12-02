@@ -65,6 +65,7 @@ Archivos que se crean junto al exe:
 - SonicHeroes.ini: opciones (se puede editar o usar F1 > Guardar).
 - saves\MemoryCardA.raw: tarjeta de memoria.
 - SonicHeroes.log: registro. Si algo falla, envia este archivo y di en que nivel y momento paso.
+- renderer_errors.log: errores graficos (solo aparece si los hay). Si existe, envialo tambien junto al SonicHeroes.log.
 
 Mods (carpeta mods\ junto al exe, una subcarpeta por mod, tal cual se descomprime de GameBanana):
 - Packs de texturas de Dolphin (archivos tex1_...dds/png, p. ej. Load\Textures\G9SE8P\...): se cargan solos.

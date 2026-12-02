@@ -101,6 +101,7 @@ Next to the executable:
 - `SonicHeroes.ini`: settings
 - `saves/`: memory card
 - `SonicHeroes.log`: log
+- `renderer_errors.log`: graphics errors (only created if there are any)
 
 Shader caches go to `%APPDATA%\Sonic Heroes\`.
 
@@ -111,7 +112,7 @@ Graphics pipelines are compiled the first time they are needed. The last frame i
 Mods that replace `main.dol` or `.rel` files, or Gecko codes that insert assembly, change machine code. That code is recompiled ahead of time, so these mods cannot apply. The log says which ones were skipped.
 
 ### How do I report a bug?
-Open an issue. Say where and when it happened, and attach `SonicHeroes.log`.
+Open an issue. Say where and when it happened, and attach `SonicHeroes.log`. If there is also a `renderer_errors.log` next to the executable, attach it too: it has the graphics errors that `SonicHeroes.log` does not.
 
 ## Known Issues
 
