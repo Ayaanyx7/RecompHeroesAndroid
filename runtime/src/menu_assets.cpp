@@ -50,6 +50,15 @@ void aurora_pcmenu_set_assets(const AuroraMenuAssets* assets);
 }
 
 namespace sh {
+namespace disc {  // options_hex.cpp
+std::vector<uint8_t> ReadAll(const std::filesystem::path& p);
+bool OneFile(const std::vector<uint8_t>& one, const char* name, std::vector<uint8_t>& out);
+struct Tex {
+    uint32_t w = 0, h = 0;
+    std::vector<uint8_t> rgba;
+};
+bool TxdTexture(const std::vector<uint8_t>& t, const char* name, Tex& out);
+}  // namespace disc
 namespace {
 
 struct Img {
@@ -275,6 +284,77 @@ bool MenuWord(int lang, const char* id, const char* utf8, std::vector<uint8_t>& 
     return MenuTitleWordCached(lang, id, utf8, rgba, w, h) || MenuTitleWordProvisional(lang, id, utf8, rgba, w, h);
 }
 
+// 4x larger with Catmull-Rom on premultiplied alpha: the 64x64 HUD faces are shown ~4x their size.
+std::vector<uint8_t> Upscale4(const std::vector<uint8_t>& src, uint32_t w, uint32_t h) {
+    const uint32_t W = w * 4, H = h * 4;
+    std::vector<float> pm(size_t(w) * h * 4);
+    for (size_t i = 0; i < size_t(w) * h; ++i) {
+        const float a = src[i * 4 + 3] / 255.f;
+        for (int c = 0; c < 3; ++c)
+            pm[i * 4 + c] = src[i * 4 + c] * a;
+        pm[i * 4 + 3] = src[i * 4 + 3];
+    }
+    auto wgt = [](float t) {
+        t = std::fabs(t);
+        return t < 1.f ? 1.5f * t * t * t - 2.5f * t * t + 1.f
+                       : t < 2.f ? -0.5f * t * t * t + 2.5f * t * t - 4.f * t + 2.f : 0.f;
+    };
+    std::vector<uint8_t> out(size_t(W) * H * 4);
+    for (uint32_t y = 0; y < H; ++y) {
+        const float sy = (float(y) + 0.5f) / 4.f - 0.5f;
+        const int y0 = int(std::floor(sy));
+        for (uint32_t x = 0; x < W; ++x) {
+            const float sx = (float(x) + 0.5f) / 4.f - 0.5f;
+            const int x0 = int(std::floor(sx));
+            float acc[4] = {0.f, 0.f, 0.f, 0.f};
+            for (int j = -1; j <= 2; ++j) {
+                const float wy = wgt(sy - float(y0 + j));
+                const int yy = std::clamp(y0 + j, 0, int(h) - 1);
+                for (int i = -1; i <= 2; ++i) {
+                    const float wv = wy * wgt(sx - float(x0 + i));
+                    const float* p = &pm[(size_t(yy) * w + size_t(std::clamp(x0 + i, 0, int(w) - 1))) * 4];
+                    for (int c = 0; c < 4; ++c)
+                        acc[c] += p[c] * wv;
+                }
+            }
+            uint8_t* o = &out[(size_t(y) * W + x) * 4];
+            const float a = std::clamp(acc[3], 0.f, 255.f);
+            o[3] = uint8_t(a + 0.5f);
+            for (int c = 0; c < 3; ++c)
+                o[c] = a > 0.f ? uint8_t(std::clamp(acc[c] * 255.f / a, 0.f, 255.f) + 0.5f) : 0;
+        }
+    }
+    return out;
+}
+
+// A texture of the stage HUD on the player's disc (game_disp<team>.one), 4x larger.
+bool LoadHud(int team, const char* name, Img& im) {
+    static const char* const kTeam[4] = {"", "D", "R", "C"};
+    const std::string t = kTeam[team];
+    const auto one = disc::ReadAll(g_game_dir / "files" / ("game_disp" + t + ".one"));
+    std::vector<uint8_t> txd;
+    disc::Tex tex;
+    if (one.empty() || !disc::OneFile(one, ("GAME_DISP" + t + ".TXD").c_str(), txd) ||
+        !disc::TxdTexture(txd, name, tex) || tex.w == 0 || tex.h == 0)
+        return false;
+    im.rgba = Upscale4(tex.rgba, tex.w, tex.h);
+    im.w = tex.w * 4, im.h = tex.h * 4;
+    return true;
+}
+
+// For the Custom Team menu. "face_<id>": a character's formation-change face (fchg_017 / 015 / 013
+// = speed / fly / power of its team's HUD); ids 0 so 1 kn 2 ta 3 sh 4 om 5 ro 6 am 7 bi 8 cr 9 es
+// 10 ve 11 be (team = id / 3). "frame_<slot>": the HUD's winged ring around the face, 0 speed
+// (blue, fchg_011), 1 fly (yellow, fchg_009), 2 power (red, fchg_007); the same in every team.
+bool LoadFace(int kind, Img& im) {
+    static const char* const kTex[3] = {"fchg_017", "fchg_013", "fchg_015"};  // by id % 3: speed, power, fly
+    return kind >= 0 && kind < 12 && LoadHud(kind / 3, kTex[kind % 3], im);
+}
+bool LoadFrame(int slot, Img& im) {
+    static const char* const kTex[3] = {"fchg_011", "fchg_009", "fchg_007"};
+    return slot >= 0 && slot < 3 && LoadHud(0, kTex[slot], im);
+}
+
 const char* FileOf(const std::string& name) {
     if (name == "title_card")
         return "title_card.png";
@@ -297,7 +377,11 @@ Img& GetImage(const std::string& name) {
     std::string file = FileOf(name) != nullptr ? FileOf(name) : "";
     if (file.empty() && name.rfind("btn_", 0) == 0)
         file = "buttons/" + name + ".png";
-    if (!file.empty()) {
+    if (name.rfind("face_", 0) == 0 || name.rfind("frame_", 0) == 0) {
+        im.ok = name[1] == 'a' ? LoadFace(std::atoi(name.c_str() + 5), im) : LoadFrame(std::atoi(name.c_str() + 6), im);
+        if (im.ok)
+            BleedFar(im.rgba, im.w, im.h, 4);
+    } else if (!file.empty()) {
         im.ok = CustomLoad("menu_assets/" + file, im.rgba, im.w, im.h) ||
                 PakLoad("menu/" + file, im.rgba, im.w, im.h);
         if (im.ok)

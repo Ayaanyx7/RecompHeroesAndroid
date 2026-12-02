@@ -74,10 +74,15 @@ void Track(unsigned frame, unsigned period) {
 uint16_t g_buttons = 0;  // pressed on pad 1 this frame (SkipIntroButtons)
 bool g_done = false;     // reached the main menu (or gave up): never again this run
 
+// The option (skip_intro, "Saltar logos") only skips the boot logos and stops at PRESS START; the
+// test variable SH_SKIP_INTRO also presses START and opens the first save (to the main menu).
+bool g_full = false;
 bool Wanted() {
     static const char* e = std::getenv("SH_SKIP_INTRO");
-    if (e != nullptr && *e)
-        return *e != '0';
+    if (e != nullptr && *e) {
+        g_full = *e != '0';
+        return g_full;
+    }
     return g_settings.skip_intro;
 }
 
@@ -88,6 +93,8 @@ void DriveTitle(const Task& t) {
     if (mode == 5 && next == 5) {
         Write32(t.obj + 0x2C, 6);  // logos over: what the game does when their timeline ends
         Log("skip_intro: logos skipped");
+        if (!g_full)
+            g_done = true;  // "Saltar logos": the player takes it from PRESS START
     } else if (mode == 6 && next == 6) {  // PRESS START (+0x80 = 1 once pressed)
         static unsigned n = 0;
         g_buttons = (n++ & 7u) < 4u ? 0x1000u : 0u;  // START, pressed and released
@@ -163,7 +170,7 @@ void SkipIntroFrame() {
         return;
     static unsigned frame = 0;
     ++frame;
-    if (StageLoaded()) {
+    if (StageLoaded() || MovieLoaded()) {  // past the title (a video: debug player, story)
         g_done = true;
         return;
     }

@@ -1351,6 +1351,8 @@ bool submit_draw_plan(const gxc::DrawPlan& plan) {
     }
   }
 
+  if (!frame_has_room(plan.vertices.size() * sizeof(float), plan.indices.size() * sizeof(uint16_t), 64 * 1024))
+    return false;
   const auto vertRange = push_verts(
       reinterpret_cast<const uint8_t*>(plan.vertices.data()),
       plan.vertices.size() * sizeof(float), 4);
@@ -1461,6 +1463,20 @@ void capture_replay(const Capture* c, const gxc::VertexShaderConstants* vs) {
       data.uniformRange = vsRange;
     push_draw_command(data);
   }
+}
+void capture_replay_verts(const Capture* c, const gxc::VertexShaderConstants* vs, const float* verts, size_t floats) {
+  if (c->draws.size() != 1u) {
+    capture_replay(c, vs);
+    return;
+  }
+  const CapturedDraw& d = c->draws.front();
+  DrawData data = d.data;
+  if (vs != nullptr)
+    data.uniformRange = push_uniform(reinterpret_cast<const uint8_t*>(vs), sizeof(*vs));
+  data.vertRange = push_verts(reinterpret_cast<const uint8_t*>(verts), floats * sizeof(float), 4);
+  set_viewport(d.viewport);
+  set_scissor(d.scissor);
+  push_draw_command(data);
 }
 
 } // namespace aurora::gfx::gxcore

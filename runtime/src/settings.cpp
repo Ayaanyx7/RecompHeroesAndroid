@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -24,6 +25,7 @@ void AuroraGetRenderSize(uint32_t* width, uint32_t* height);
 void aurora_set_fps_overlay(bool enabled);
 void dol_aurora_set_frame_rate(int hz);
 void aurora_set_side_bars(float fraction);
+void aurora_set_logo_counter(const volatile std::uint32_t* counter);
 void aurora_set_fullscreen(bool enabled);
 void aurora_enable_vsync(bool enabled);
 void dol_aurora_set_present_pacing(int on);
@@ -63,6 +65,8 @@ struct AuroraRecompMenu {
     int* frame_rate;
     bool* pad_led;
     bool* skip_intro;
+    int* custom_team;
+    bool* menus_4x3;
 };
 void aurora_set_recomp_menu(const AuroraRecompMenu* menu);
 }
@@ -71,12 +75,16 @@ extern float g_perspective_x_scale;
 extern float g_perspective_min_width;
 extern std::uint32_t g_world_draw_count;
 extern std::uint32_t g_movie_draw_count;
+extern std::uint32_t g_still_draw_count;
+extern std::uint32_t g_logo_draw_count;
 extern bool g_texgen_normal_source;
 extern int g_subtitle_bg;
 extern float g_subtitle_scale;
 extern bool g_hud_widescreen;
 extern bool g_texture_smooth;
 extern bool g_movie_pillarbox;
+extern bool g_menu_4x3;
+extern bool g_stage_active;
 extern bool g_ui_smooth;
 extern int g_ui_filter;
 extern unsigned g_texture_replace_generation;
@@ -105,6 +113,8 @@ const char kDefaultIni[] =
     "aspect = 4:3\n"
     "; pillarbox_2d: en 16:9/auto, muestra los videos en 4:3 (bandas laterales)\n"
     "pillarbox_2d = true\n"
+    "; menus_4_3: en 16:9/auto, muestra los menus en 4:3 (bandas laterales)\n"
+    "menus_4_3 = true\n"
     "; hd_font: textos del juego redibujados en HD con la fuente Nunito\n"
     "hd_font = false\n"
     "; subtitle_bg: fondo detras de los subtitulos: no (como el juego), translucent o black\n"
@@ -161,8 +171,14 @@ const char kDefaultIni[] =
     "; nitpick_ring_lod: los anillos lejanos mantienen el modelo completo\n"
     ";   (el juego los cambia por un modelo de pocos poligonos a partir de cierta distancia)\n"
     "nitpick_ring_lod = false\n"
-    "; skip_intro: al arrancar, sin logos ni pantalla de inicio: carga la partida y va al menu principal\n"
-    "skip_intro = false\n";
+    "; skip_intro: al arrancar, sin logos: directo a PULSA START\n"
+    "skip_intro = false\n"
+    "; custom_team_speed / _fly / _power: personaje de cada puesto del equipo en las fases\n"
+    ";   (default = el del equipo; speed: sonic shadow amy espio, fly: tails rouge cream charmy,\n"
+    ";   power: knuckles omega big vector)\n"
+    "custom_team_speed = default\n"
+    "custom_team_fly = default\n"
+    "custom_team_power = default\n";
 
 std::string Trim(std::string s) {
     while (!s.empty() && isspace((unsigned char)s.back()))
@@ -176,6 +192,21 @@ std::string Trim(std::string s) {
 bool ParseBool(const std::string& v) { return v == "true" || v == "1" || v == "yes" || v == "on"; }
 
 const char* const kLanguageCodes[] = {"en", "de", "fr", "es", "it"};
+
+// Custom team: ini names of the characters by id (0 so 1 kn 2 ta 3 sh 4 om 5 ro 6 am 7 bi 8 cr 9 es
+// 10 ve 11 be). Slot 0 speed, 1 fly, 2 power; a character only fits its own slot.
+const char* const kCustomSlot[3] = {"speed", "fly", "power"};
+const char* const kCharName[12] = {"sonic", "knuckles", "tails", "shadow", "omega", "rouge",
+                                   "amy",   "big",      "cream", "espio",  "vector", "charmy"};
+int SlotOf(int kind) { return kind % 3 == 0 ? 0 : kind % 3 == 2 ? 1 : 2; }
+int CustomKind(int slot, std::string v) {
+    std::transform(v.begin(), v.end(), v.begin(), ::tolower);
+    for (int k = 0; k < 12; ++k)
+        if (v == kCharName[k] && SlotOf(k) == slot)
+            return k;
+    return -1;
+}
+const char* CustomName(int kind) { return kind >= 0 && kind < 12 ? kCharName[kind] : "default"; }
 
 int SystemLanguage() {
 #ifdef _WIN32
@@ -272,6 +303,8 @@ void SettingsLoad(const std::filesystem::path& path) {
         s.hud_wide = ParseBool(it->second);
     if (auto it = kv.find("pillarbox_2d"); it != kv.end())
         s.pillarbox_2d = ParseBool(it->second);
+    if (auto it = kv.find("menus_4_3"); it != kv.end())
+        s.menus_4x3 = ParseBool(it->second);
     if (auto it = kv.find("hd_font"); it != kv.end())
         s.hd_font = ParseBool(it->second);
     if (auto it = kv.find("subtitle_bg"); it != kv.end())
@@ -286,6 +319,9 @@ void SettingsLoad(const std::filesystem::path& path) {
         s.skip_intro = ParseBool(it->second);
     if (auto it = kv.find("pad_led"); it != kv.end())
         s.pad_led = ParseBool(it->second);
+    for (int i = 0; i < 3; ++i)
+        if (auto it = kv.find(std::string("custom_team_") + kCustomSlot[i]); it != kv.end())
+            s.custom_team[i] = CustomKind(i, it->second);
     if (auto it = kv.find("clear_cache_on_exit"); it != kv.end())
         s.clear_cache_on_exit = ParseBool(it->second);
     if (auto it = kv.find("directinput"); it != kv.end())
@@ -357,6 +393,7 @@ void SettingsSave() {
         {"internal_resolution", res},
         {"fullscreen", s.fullscreen ? "true" : "false"},
         {"pillarbox_2d", s.pillarbox_2d ? "true" : "false"},
+        {"menus_4_3", s.menus_4x3 ? "true" : "false"},
         {"hd_font", s.hd_font ? "true" : "false"},
         {"subtitle_bg", s.subtitle_bg == 2 ? "black" : s.subtitle_bg == 1 ? "translucent" : "no"},
         {"subtitle_size", std::to_string(s.subtitle_size)},
@@ -384,6 +421,9 @@ void SettingsSave() {
         {"nitpick_ring_lod", s.nitpick_ring_lod ? "true" : "false"},
         {"skip_intro", s.skip_intro ? "true" : "false"},
         {"pad_led", s.pad_led ? "true" : "false"},
+        {"custom_team_speed", CustomName(s.custom_team[0])},
+        {"custom_team_fly", CustomName(s.custom_team[1])},
+        {"custom_team_power", CustomName(s.custom_team[2])},
     };
     std::vector<std::string> lines;
     std::map<std::string, bool> written;
@@ -422,10 +462,16 @@ static void MenuApply() {
 // More than 60 FPS (frame interpolation) only inside levels: the title, menus, team select and
 // videos stay at the game's own 60. Called on every REL link/unlink and settings change.
 void ApplyFrameRate() {
+#ifdef SH_DEBUG_TOOLS
     int hz = g_settings.frame_rate;
     if (const char* e = std::getenv("SH_INTERP"))  // tests: SH_INTERP=120
         hz = std::atoi(e);
-    if (!StageLoaded())
+#else
+    // Stable release: the game's own 60 only (interpolation above 60 stays in debugHeroes); the
+    // ini's frame_rate is kept, unused.
+    int hz = 60;
+#endif
+    if (!StageLoaded() || MovieLoaded())  // prerendered videos: never interpolated (#95)
         hz = 60;
     static int applied = -1;
     if (hz != applied) {
@@ -478,9 +524,16 @@ void SettingsApplyRenderer() {
                 &SettingsSave, &g_settings.mods, &ModsCount, &ModsName, &ModsDesc, &ModsGet, &ModsSet,
                 &ModsNeedRestart, &g_settings.hd_font, &g_settings.renderer,
                 &g_settings.nitpick_team_select, &g_settings.subtitle_bg, &g_settings.subtitle_size,
+#ifdef SH_DEBUG_TOOLS
                 &g_settings.nitpick_ring_lod, &g_settings.frame_rate, &g_settings.pad_led,
-                &g_settings.skip_intro};
+                &g_settings.skip_intro, g_settings.custom_team, &g_settings.menus_4x3};
+#else
+                // Stable release: no FPS and Custom Team options (null: the menu leaves them out).
+                &g_settings.nitpick_ring_lod, nullptr, &g_settings.pad_led,
+                &g_settings.skip_intro, nullptr, &g_settings.menus_4x3};
+#endif
         aurora_set_recomp_menu(&menu);
+        aurora_set_logo_counter(&gxruntime::gxcore::g_logo_draw_count);
         PcMenuInit();
         HdTextInit();
         HdFontInit();
@@ -511,14 +564,64 @@ void SettingsUpdateFrame() {
     gxruntime::gxcore::g_perspective_x_scale = xs;
     // Video playing (new FMV frames lately) in 4:3: black side bars over the EFB clear colour.
     static std::uint32_t s_movie_seen = 0;
+    // Off at the start: the boot logos' first frame gets its bars from aurora (aurora_set_logo_counter,
+    // #124); 30 frames on here covered the first second of PRESS START with skip_intro.
     static int s_movie_hold = 0;
-    if (gxruntime::gxcore::g_movie_draw_count != s_movie_seen) {
-        s_movie_seen = gxruntime::gxcore::g_movie_draw_count;
+    // Full-screen stills drawn in 4:3 count too (their texture is decoded once, then only drawn).
+    const std::uint32_t movie_or_still = gxruntime::gxcore::g_movie_draw_count + gxruntime::gxcore::g_still_draw_count;
+    static int s_full_recent = 0;  // a video frame or full-screen still in the last frames
+    if (movie_or_still != s_movie_seen) {
+        s_movie_seen = movie_or_still;
         s_movie_hold = 30;
-    } else if (s_movie_hold > 0) {
-        --s_movie_hold;
+        s_full_recent = 3;
+    } else {
+        if (s_movie_hold > 0)
+            --s_movie_hold;
+        if (s_full_recent > 0)
+            --s_full_recent;
     }
-    aurora_set_side_bars(g_settings.pillarbox_2d && s_movie_hold > 0 && xs < 1.f ? (1.f - xs) * 0.5f : 0.f);
+    // Also while the movie module is linked: an ending video stops before the module does (its last
+    // 14-41 s, the staff roll over black) and the bars went away there, showing the white EFB clear.
+    const bool bars = s_movie_hold > 0 || MovieLoaded();
+    // Menus (no level loaded) in 4:3 with the same bars; a video or still follows its own option.
+    const bool menu43 = g_settings.menus_4x3 && !gxruntime::gxcore::g_stage_active && xs < 1.f;
+    gxruntime::gxcore::g_menu_4x3 = menu43;
+    // Videos stretched (option off): no bars over a stretched frame; the logos drawn between them
+    // (Dolby) are menus and keep theirs, the EFB clear beside them is not black.
+    // Boot logos: always 4:3, their bars drawn by aurora in each frame that draws one
+    // (aurora_set_logo_counter): a hold here kept them over the first frames of the title.
+    const bool side = (bars && g_settings.pillarbox_2d) ||
+                      (menu43 && (g_settings.pillarbox_2d || s_full_recent == 0));
+    aurora_set_side_bars(side && xs < 1.f ? (1.f - xs) * 0.5f : 0.f);
+    // Videos (#95): while the movie module is linked, a second without a new frame is logged (a black
+    // video), and the total at the end. SH_MOVIE_LOG=1: every second.
+    static bool s_mv = false;
+    static std::uint32_t s_mv_c0 = 0, s_mv_sec_c = 0, s_mv_gaps = 0;
+    static std::chrono::steady_clock::time_point s_mv_t0, s_mv_sec;
+    const auto now = std::chrono::steady_clock::now();
+    const std::uint32_t mc = gxruntime::gxcore::g_movie_draw_count;
+    if (MovieLoaded()) {
+        if (!s_mv) {
+            s_mv = true;
+            s_mv_t0 = s_mv_sec = now;
+            s_mv_c0 = s_mv_sec_c = mc;
+            s_mv_gaps = 0;
+        } else if (now - s_mv_sec >= std::chrono::seconds(1)) {
+            static const bool verbose = std::getenv("SH_MOVIE_LOG") != nullptr;
+            const std::uint32_t n = mc - s_mv_sec_c;
+            const double t = std::chrono::duration<double>(now - s_mv_t0).count();
+            if (verbose || (n == 0 && mc != s_mv_c0))
+                Log("video: %u fotogramas en el segundo %.0f", n, t);
+            if (n == 0 && mc != s_mv_c0)
+                ++s_mv_gaps;
+            s_mv_sec = now;
+            s_mv_sec_c = mc;
+        }
+    } else if (s_mv) {
+        s_mv = false;
+        Log("video: fin, %u fotogramas en %.1f s, %u s sin fotogramas", mc - s_mv_c0,
+            std::chrono::duration<double>(now - s_mv_t0).count(), s_mv_gaps);
+    }
 }
 
 }  // namespace sh

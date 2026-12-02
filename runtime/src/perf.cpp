@@ -10,6 +10,13 @@
 #include <cstdio>
 #include <cstdlib>
 #include <mutex>
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#else
+#include <time.h>
+#endif
 
 struct AuroraStatsPerf { uint32_t queued, created, draws, merged, vert, uni, idx, stor, tex; };
 extern "C" const AuroraStatsPerf* aurora_get_stats();
@@ -21,6 +28,21 @@ extern "C" unsigned sh_uber_draws_take();  // draws drawn with the ubershader (h
 
 namespace sh {
 namespace {
+// CPU seconds used by the calling thread / the whole process (perf.log SH_PERF_AVG).
+void CpuSeconds(double& thread_s, double& process_s) {
+#ifdef _WIN32
+    FILETIME c, e, k, u;
+    auto sec = [](const FILETIME& f) { return ((uint64_t(f.dwHighDateTime) << 32) | f.dwLowDateTime) * 1e-7; };
+    thread_s = GetThreadTimes(GetCurrentThread(), &c, &e, &k, &u) ? sec(k) + sec(u) : 0.0;
+    process_s = GetProcessTimes(GetCurrentProcess(), &c, &e, &k, &u) ? sec(k) + sec(u) : 0.0;
+#else
+    timespec ts;
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts);
+    thread_s = ts.tv_sec + ts.tv_nsec * 1e-9;
+    clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &ts);
+    process_s = ts.tv_sec + ts.tv_nsec * 1e-9;
+#endif
+}
 using Clock = std::chrono::steady_clock;
 constexpr double kSpikeMs = 25.0;
 const Clock::time_point g_t0 = Clock::now();
@@ -159,8 +181,16 @@ void PerfGameFrame() {
             if (a_start == 0)
                 a_start = t;
             if (t - a_start >= 1.0) {
-                Line("%8.2f media  juego %u frames, ocupado %.2f ms (peor %.2f) | %s", t, a_n, a_busy / a_n, a_max,
-                     g_rel);
+                static double last_th = 0, last_pr = 0, last_t = 0;
+                double th, pr;
+                CpuSeconds(th, pr);
+                const double span = last_t ? t - last_t : 0.0;
+                Line("%8.2f media  juego %u frames, ocupado %.2f ms (peor %.2f) | cpu hilo %.0f%% proceso %.0f%% | %s", t,
+                     a_n, a_busy / a_n, a_max, span > 0 ? (th - last_th) * 100.0 / span : 0.0,
+                     span > 0 ? (pr - last_pr) * 100.0 / span : 0.0, g_rel);
+                last_th = th;
+                last_pr = pr;
+                last_t = t;
                 a_start = t;
                 a_busy = a_max = 0;
                 a_n = 0;

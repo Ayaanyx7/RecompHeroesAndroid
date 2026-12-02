@@ -43,7 +43,7 @@ Grep: `grep -n "STORYMANAGE" docs/re/funcs.txt`, address→unit: find `@unit a-b
   3 debug stage select @0x8042C458 (START handler fn_800C7E34), 5 movie.
 
 ## ACTION (the "manager" 0x8029C310, decomp src/game/action.cpp:166)
-- +0x0C mode: 1 load … 5 play, 6 pause, 7 freeze, 8 exit, 12 goal. +0x20 pauseDisabled. +0x2C stage.
+- +0x0C mode: 1 load … 5 play, 6 pause, 7 freeze, 8 exit, 12 goal. +0x20 pause allowed (1 = yes; 0 during events). +0x2C stage.
 - +0x3C stageConnect[] (queue). +0x23C teams[4] (u32; P1 0x8029C54C; -1 none; 0 Sonic 1 Dark 2 Rose 3 Chaotix).
 - InitStageAndTeamInfo 0x8001938C (r3=Action), SetStageConnect 0x8001936C (r3,idx,stage),
   SetTeam 0x8001934C (r3,player,team), SetPlayMode 0x800191F8 (r3,playMode,gameRule).
@@ -61,6 +61,20 @@ Grep: `grep -n "STORYMANAGE" docs/re/funcs.txt`, address→unit: find `@unit a-b
   fn_80111578(r3,id) = variant -1 (TMissionFailure 0x12B). Hint rings fn_3_6EF20 → fn_80111558, id = u16 ring+0x50,
   variant = byte+1 of 0x802AD0D0[char]. Voice table lbl_8025BA98 {s32 sound; s16 id; s16 sub} via fn_800CB368.
 - MESSAGE::DisplayMessage 800CE5F0 only draws. OnLangChange 800CE0CC. EventVoiceList 0x8023AAB0 not analysed.
+
+## In-engine story events (RE 2026-12-01)
+- Engine lives in each stage REL (EventManager/EventScript, "event%04d_scean%02d.one", "event%04d%s.scr"). REL prolog
+  stageInit fills DOL hook table 0x803E7F88: [0] InitEventManager (mgr *0x8042C6E4, script *0x8042C6E0) [1] End
+  [2] _loadEvent(n) (0 if no scean files) [3] _eventStart [4] _eventRewind. DOL "event%04d.scr" = CGI subtitles only.
+- Created by fn_8001CE7C (ACTION mode 1) only if story flag *(s8*)(ms+0x27); Action+0x258 = manager.
+- Trigger: ACTION::Exec 0x8001AB48 (block 0x8001ACB0), 3rd play frame (+0x25C started, +0x260 phase == 2): ExecTable
+  0x802895B8 {s32 team, event, stage, enabled} (16 B, ends event -1), match stage == Action+0x2C, team == Action+0x23C.
+  enabled 1 = intro at start; 0 = boss stages, played by the boss after defeat (story only). No "seen" flag.
+- While playing: ms+0x40 = event number (-1 none), Action+0x20 = 0. End: SetModeSwitch(0x32, -1), players restored.
+- 42 in-engine events (team: event/stage): 0: 3/4 5/6 7/8 13/12 15/14, post 2/16 6/18 8/19 14/21 16/22; 1: 101/2 103/4
+  105/6 107/8 113/12 115/14, post 102/16 106/18 108/19 114/21 116/22; 2: 203/4 ... post 202/16 ... (as team 0 +200);
+  3: 301/2 303/4 305/6 307/36 313/12 315/14, post 302/16 306/18 308/19 314/21 316/22. CGI (sfd) events: 0 4 9 12 17
+  (+100/200/300 per team), 400-404. debugHeroes `--event all|N` plays them (debug_tools.cpp EventPlayer).
 
 ## Runtime-side map (SonicHeroesNative)
 - Debug tools only in `debugHeroes.exe` (CMake target, `runtime/src/debug_tools.cpp` + `debug_picker.inc`):

@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -11,6 +12,7 @@
 #include <list>
 #include <map>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <cwctype>
@@ -272,6 +274,10 @@ bool DvdInit(const std::filesystem::path& game_dir) {
 }
 
 bool DvdRead(uint64_t offset, void* out, uint32_t length) {
+    // SH_DVD_DELAY_MS=<n> (tests): every read waits n ms first, a slow card / disc.
+    static const int s_delay_ms = [] { const char* v = std::getenv("SH_DVD_DELAY_MS"); return v ? std::atoi(v) : 0; }();
+    if (s_delay_ms > 0)
+        std::this_thread::sleep_for(std::chrono::milliseconds(s_delay_ms));
     uint8_t* dst = (uint8_t*)out;
     while (length) {
         auto it = std::upper_bound(g_files.begin(), g_files.end(), offset,

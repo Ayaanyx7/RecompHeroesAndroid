@@ -94,6 +94,8 @@ public:
   [[nodiscard]] uint8_t* data() noexcept { return m_data; }
   [[nodiscard]] const uint8_t* data() const noexcept { return m_data; }
   [[nodiscard]] size_t size() const noexcept { return m_length; }
+  [[nodiscard]] size_t capacity() const noexcept { return m_capacity; }
+  [[nodiscard]] bool owned() const noexcept { return m_owned; }
   [[nodiscard]] bool empty() const noexcept { return m_length == 0; }
 
   void append(const void* data, size_t size) {
@@ -296,6 +298,9 @@ struct ConvRequest;
 } // namespace tex_palette_conv
 void queue_palette_conv(tex_palette_conv::ConvRequest req);
 
+// Room left in this frame's (fixed, mapped) staging buffers for one more draw: a frame that would
+// overflow them skips the draw (logged once) instead of aborting the game.
+bool frame_has_room(size_t vertBytes, size_t indexBytes, size_t uniformBytes);
 Range push_verts(const uint8_t* data, size_t length, size_t alignment);
 template <typename T>
 static Range push_verts(ArrayRef<T> data, size_t alignment) {

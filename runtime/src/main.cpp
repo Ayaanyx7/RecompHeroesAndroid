@@ -3,6 +3,7 @@
 // Boots the recompiled main.dol against the game data exported from the user's own disc into
 // game/ (next to the executable), the way the console's IPL and apploader would.
 #include <algorithm>
+#include <atomic>
 #include <array>
 #include <unordered_map>
 #include <chrono>
@@ -49,6 +50,17 @@ extern "C" unsigned long dol_aurora_render_tid();
 extern "C" unsigned long dol_aurora_game_tid();
 
 namespace sh {
+// Game-thread beat (debug tools, each game frame): the render watchdog cannot see a game thread stuck
+// in a loop, since the render thread keeps beating while it waits for frames.
+std::atomic<unsigned long long> g_game_beat{0};
+std::atomic<unsigned long> g_game_tid{0};
+void NoteGameBeat() {
+#ifdef _WIN32
+    if (g_game_tid.load(std::memory_order_relaxed) == 0)
+        g_game_tid.store(GetCurrentThreadId(), std::memory_order_relaxed);
+#endif
+    g_game_beat.fetch_add(1, std::memory_order_relaxed);
+}
 extern "C" int aurora_get_backend(void);
 
 namespace {
@@ -404,6 +416,24 @@ void StartHangWatchdog() {
             dol_aurora_render_status(&beat, &phase);
             const auto now = Clock::now();
             const double secs = std::chrono::duration<double>(now - since).count();
+            {
+                static unsigned long long g_last = 0;
+                static auto g_since = now;
+                static bool g_told = false;
+                const unsigned long long gb = g_game_beat.load(std::memory_order_relaxed);
+                if (gb != g_last || gb == 0) {
+                    g_last = gb;
+                    g_since = now;
+                    g_told = false;
+                } else if (!g_told && std::chrono::duration<double>(now - g_since).count() >= 4.0) {
+                    g_told = true;
+                    Log("cuelgue: juego parado 4 s; juego en lr=%s r1=%08X", SymbolName(g_ctx.lr), g_ctx.r[1]);
+#ifdef _WIN32
+                    if (const unsigned long gt = g_game_tid.load(std::memory_order_relaxed))
+                        LogThreadStack(gt, "juego");
+#endif
+                }
+            }
             if (beat != last) {
                 if (reported)
                     Log("cuelgue: render reanudado tras %.1f s", secs);

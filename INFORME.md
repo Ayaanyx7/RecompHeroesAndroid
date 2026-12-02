@@ -19,7 +19,7 @@ Fecha: 2026-11-27 · Objetivo: G9SE8P (GameCube, USA)
 
 **Render (WebGPU, vía Aurora)**
 - `aspect = 4:3`: imagen original con bandas laterales.
-- `aspect = 16:9` o `auto`: panorámico real con campo de visión horizontal ampliado (hor+). El HUD conserva su proporción 4:3 en el centro. Vídeos y menús 2D se muestran en 4:3 (`pillarbox_2d`).
+- `aspect = 16:9` o `auto`: panorámico real con campo de visión horizontal ampliado (hor+). El HUD conserva su proporción 4:3 en el centro. Vídeos (`pillarbox_2d`) y menús (`menus_4_3`) en 4:3 con bandas, cada uno por separado; logos de arranque siempre 4:3.
 - Los samplers respetan el wrap (clamp, repeat o mirror) y el filtro de cada textura.
 - `internal_resolution`: `native` (píxeles de la ventana) o un múltiplo de 640×480 (1, 2, 3, 4…).
 - También se configuran `msaa`, `fullscreen`, tamaño de ventana y `vsync`.
@@ -605,3 +605,94 @@ Ayudas de prueba: `SH_FULL_BLAST=1` mantiene llena la barra de Team Blast (float
   mayoritario por vértices. Barrido de grietas sigue a 0.
 - #91 (equipo personalizado, en curso): `wrap_fn_8009319C` evita el crash del Team Blast con equipo mixto (no cambia
   nada en equipos normales). debugHeroes `SH_DBG_TEAMKINDS=a,b,c` cambia los 3 personajes del equipo elegido.
+
+## Equipo personalizado: caras del HUD (#91, 2026-12-01)
+- `custom_team.cpp` + wrap `fn_800C731C` (carga del HUD): las caras de formación, el retrato de vidas y las caras del HUD de jefes
+  de cada hueco con personaje de otro equipo se sobrescriben en memoria guest con las de su equipo (texturas leídas de los .one).
+  La caché de texturas va por contenido: se ve desde el siguiente dibujo. Probado en Seaside Hill y Egg Hawk.
+- Batallas contra equipo (17/20): dos veces el mismo personaje crasheaba la carga. El personaje que entra deja en su equipo
+  el miembro sustituido; el HUD del rival también cambia de caras.
+- debugHeroes: selector inicio / F9 con Speed / Fly / Power (debugHeroes.ini).
+- Opciones PC > Otros > "Custom Team": panel con SPEED / FLY / POWER, cara de cada personaje en el aro con ala del HUD
+  (texturas del disco). Ajuste `custom_team_speed/_fly/_power` en SonicHeroes.ini. Se aplica en el ctor de equipo
+  (`fn_8009DFE0`), tabla restaurada después; debugHeroes tiene prioridad. Fases 22/23/24 (jefes finales: el personaje ajeno no se crea, crash) quedan sin cambios.
+
+## 0.9.1: reportes de Steam Deck (2026-12-01)
+- Subtítulos revueltos a >60 FPS (#96). Las letras de subtítulos de escenas y pistas son quads planos a z=-3 con
+  z LEQUAL: no entraban en el detector HUD (pide ALWAYS) y la interpolación las mezclaba como 3D, emparejando letras
+  distintas. Ahora gxcore marca `DrawPlan::flat_text` (hoja de texto C4/C8 256/512, todos los vértices a la misma z
+  de vista, cerca de la cámara) y la banda de fondo; nunca se mezclan. Además el frame grabado se dibuja hasta un
+  frame después: las hojas de texto se copian al grabar (`snap_textures`) para no leer la frase siguiente.
+- Escenas desfasadas de la voz a >60 FPS con GPU lenta (#96): con interpolación, el hilo de render retenía al
+  juego (llvmpipe, 120 pedidos: juego ~30 fps, la voz a tiempo real). Guardia de ritmo (`pace_guard`,
+  aurora_interp.cpp): juego <54 fps 3 s seguidos sin tirones = interpolación desactivada hasta la siguiente fase;
+  presents <90 % de lo que pide la cadencia 2 s = tope al ritmo medido (pantallas cuyo refresco no se detecta).
+  Decisiones al log ("interpolacion ..."). `SH_INTERP_NOGUARD=1` la apaga para pruebas.
+- Fondo de subtítulos (translúcido/negro): la banda era copia del draw de la primera letra, con su textura y
+  paleta; resolverla así estropeaba la sombra de algunas letras (cajas oscuras tras "Destrucci", "¡") y las frases
+  de Omega salían revueltas, también a 60. Ahora la banda va sin textura ni profundidad. Matriz Linux (120 forzado,
+  cada present): es/en/de/fr/it, translúcido/negro, fuente normal/HD, limpia.
+- Pruebas con audio silencioso: los drivers `disk`/`dummy` de SDL consumen más lento que tiempo real y la espera
+  de `aurora_backend_audio_push` (cola >250 ms) frenaba todo el juego (vídeos a 10-20 fps). Con dispositivo real
+  (volumen 0): 30 fps estables, 0 esperas. `DOL_AUDIO_NOTHROTTLE=1` (solo pruebas) vacía la cola en vez de esperar.
+- Pipelines fallidos: antes quedaban nulos para siempre (draws saltados hasta reiniciar: posible vídeo negro con
+  sonido); ahora se reintentan hasta 3 veces.
+- Vídeos prerenderizados (#95): nunca interpolados (`MovieLoaded()`), dos formatos: 4:3 GameCube con bandas
+  (opción "Vídeos y menús en 4:3") o estirado a la ventana (antes: zoom con recorte). Log "video: ..." avisa de
+  segundos sin fotogramas nuevos y resume cada vídeo.
+- debugHeroes: reproductor de vídeos `--movie all|N|a,b` o `SH_DBG_MOVIE` (+ `SH_DBG_MOVIE_LOOPS`): sale del menú,
+  convierte cada cambio de modo (wrap `SetModeSwitch`) en modo 5 con el vídeo siguiente (`0x803EC344`), y cierra
+  al acabar. "all" = los 22 .sfd del disco (índices de `MOVIE_PLAY::MovieLists`).
+- Pruebas: tarjeta limpia `build/testdist/saves_clean`, historia de Shadow (Team Dark), Linux Xvfb (`dark.sh`),
+  cada present capturado y escaneado (`subscan.py`: máscara de texto blanco con sombra, transiciones).
+
+## 0.9.1: vídeos, finales, ojos y release estable a 60 (2026-12-01)
+- **Release estable solo a 60 FPS y sin Equipo personalizado** (decisión del usuario): `SonicHeroes.exe` fija 60
+  (`ApplyFrameRate`) y el menú no muestra FPS ni Custom Team (punteros nulos); `custom_team.cpp` ignora
+  `custom_team_*`. Todo con `#ifdef SH_DEBUG_TOOLS`: debugHeroes conserva >60 y equipos. El ini guarda los valores.
+- **Vídeos negros / bandas blancas / texturas viejas (#108-#112)**: `g_texHashHold` (reutilizar hashes entre
+  presents de un mismo frame) quedaba activo al apagar la interpolación; las texturas reescritas en el sitio
+  (vídeos, CGI del final) no se volvían a decodificar. Se limpia en `interp::set_active`.
+- **Cuelgue al final de historia en cadena de eventos (#108)**: malloc del búfer de vídeo fallaba por
+  fragmentación (solo en orden artificial de pruebas); el reproductor de eventos sale del modo historia al acabar.
+- **Imagen fija "Try another story!" estirada (#113)**: 1024x512 C8 orto en 4:3 con bandas; contador
+  `g_still_draw_count` mantiene las bandas negras. Bandas también en la cola de créditos (#115) y desde el arranque
+  (logo SEGA, #124).
+- **Velocidad de créditos** medida correcta (tabla del juego); el vídeo de créditos no lleva nombres (normal).
+- **>60 FPS (solo debugHeroes)**: pupila gemela comparte pareja (ojos blancos al correr, mispairs 15 -> 0),
+  desempate por vértices entre copias en el mismo sitio, `reshaped` (3/4 de vértices saltando) para rayos, luz del
+  walkie (`rsnap`), y la guardia de ritmo reintenta tras 10-160 s (antes quedaba a 60 todo el nivel tras un tirón).
+- debugHeroes Windows lee `SH_DBG_TEAM`/`SH_DBG_STAGE` del entorno además de `--team/--stage`.
+- **Ritmo a 60 más estable** (aurora_gx_thread.cpp `pace_wait`): un retrace perdido suelto ya no apaga el pacing 1 s (solo 2 frames); 3 en 60 frames sí (carga). PC cargado: frames con pacing 38 -> mayoría; con 18 procesos quemando CPU: 0 -> 364 de 1079, desviación 7,2 -> 4,7 ms. Medido con `SH_PACE_LOG` (paceana.py).
+
+- **Vídeos y menús en 4:3 por separado**: opción `pillarbox_2d` ("Vídeos en 4:3") y nueva `menus_4_3` ("Menús en 4:3"), las dos sí por defecto.
+  - Menús 4:3 (sin nivel cargado): todo el 2D uniforme y centrado, 3D hor+ tapado por bandas negras; niveles, carga y cinemáticas siguen 16:9.
+  - Logos de arranque (640x480) siempre 4:3 con bandas; vídeos y "Try another story!" siguen la opción.
+  - Con vídeos estirados y menús 4:3 no hay bandas sobre el vídeo; el logo Dolby (no es imagen fija) conserva las suyas (antes salían blancas).
+  - Bandas de logos dibujadas por aurora en el mismo fotograma que el logo (`aurora_set_logo_counter`), sin retención: volver a los logos desde el menú (B) ya no enseña bordes blancos y Press Start ya no arranca con bandas.
+  - Quitados los 30 fotogramas de bandas forzadas al arrancar (arreglo antiguo #124): con skip_intro tapaban el primer segundo de PRESS START.
+- **Saltar logos** (`skip_intro`): la opción solo salta los logos y se queda en PULSA START. Ya no pulsa START ni carga la partida; eso queda solo para pruebas con `SH_SKIP_INTRO`.
+- **Ritmo 60 FPS**: revertida la pausa corta (2 fotogramas) tras un retrace perdido; medía mejor con el PC cargado pero en juego se notaba peor. Vuelve la pausa de 1 s.
+- **Análisis de latencia a 60 (Seaside Hill, equipo por defecto)**: fotogramas 16,67 ms ±0,2, ninguno >20 ms. Ciclo del juego: retrace → 2-3,3 ms de trabajo → GXCopyDisp (presentación) → tokens de dibujo → ~7 ms espera al siguiente retrace. Render listo 0,15 ms tras la entrega; en pantalla ~5 ms tras el retrace. Hilo del juego ~6,5 ms ocupado por fotograma (18 % bucle ocioso SelectThread, ~25 % girando en tokens de RenderWare, ~8 % audio DSP). Trazas nuevas: `SH_FRAME_TRACE=<s>` (frametrace.log) y columna `handed` en pace.log. Adelantar tokens tras la presentación (`SH_EARLY_FENCES=1`) no mejora nada medible: desactivado por defecto.
+- **CPU para PCs flojos (1)**: el hilo del juego ya no gira esperando los tokens de dibujo de RenderWare (`fn_801B2894` envuelta, `sh::IdleForGpu`): duerme hasta que el render completa la valla (máx. 0,25 ms, nunca pasado el siguiente evento de dispositivo). El bucle ocioso cede la CPU cuando el siguiente evento está a <0,2 ms. Seaside Hill, equipo por defecto: hilo del juego 6,9 → 4,2 ms por fotograma (−39 %); presentación 5,3 → 4,9 ms tras el retrace. `SH_GPU_SPIN=1` vuelve a girar.
+- **CPU para PCs flojos (2)**: el hilo de render decodificaba los vértices GX vértice a vértice, con un `switch` de tipo y formato por cada componente (30-37 % del hilo de render). Ahora decodifica atributo a atributo: cada atributo está en el mismo sitio de cada vértice, así que se recorre una vez por todos los vértices con el formato fijado en compilación (`decode_fixed<F>`, `dispatch_format`). Resultado idéntico bit a bit (`SH_VERTEX_DECODE=2` compara ambos: 5 M draws, 0 diferencias). En Seaside Hill: muestras de decodificación −46 %, muestras del hilo de render −20 %. `SH_VERTEX_DECODE=1` vuelve al decodificador antiguo.
+- Descartado: dormir también en los huecos cortos antes de un bloque de audio. Los temporizadores de alta resolución de Windows despiertan ~0,4 ms tarde (máx. 1,3 ms), así que no se nota ganancia. Bajar el umbral de sueño para todo atrasa el retrace y empeora la regularidad (sd 0,15 → 0,9 ms).
+- perf.log (`SH_PERF_AVG=1`) añade la CPU real del hilo del juego y del proceso por segundo (`cpu hilo X% proceso Y%`).
+
+- **Cargas**: `memcpy` y `memset` del juego (MSL) van nativos (`[wrap]`, `hle.cpp`) cuando ambos rangos están en MEM1; si no, la rutina original. Eran ~7 % del hilo del juego al cargar una fase. Story → Seaside Hill: suma de tirones de la carga 182 → 151 ms (media de 3). El tirón que queda (~85 ms) es el fotograma en que se enlaza el módulo de la fase, con la pantalla aún en negro tras el vídeo; la pantalla de carga va a 58-60 fps. `SH_GUEST_MEMCPY=1` usa las rutinas del juego.
+
+- **Fuente HD en "Save successful" y selección de partida**: con memoria vieja en el atlas (28 letras de 483 celdas), la regla exigía que todas las letras estuvieran en la racha inicial, así que el atlas entero se quedaba con la letra original aunque `hd_font = true`. Ahora basta con que empiece por >= 3 letras. Las celdas no reconocidas hasta la última letra se suavizan; las de detrás (memoria vieja que el juego no muestrea) se copian 4x.
+
+- Linux (WSL, Xvfb, Vulkan por software lavapipe: no hay ICD de GPU en WSL): Seaside Hill funciona con los cambios; decodificador nuevo vs viejo: hilo del juego 4,17 → 3,97 ms, 40,5 → 42,1 fps (limitado por el render por software, 1 pasada). No representa Linux real con GPU.
+
+- Linux en WSL2 con GPU real: Mesa 24.3.4 compilado solo con dzn (Vulkan sobre D3D12, `/opt/mesa-dzn`, x11+wayland). Parche local: `fullDrawIndexUint32 = true` y `maxDrawIndexedIndexValue = UINT32_MAX` (Dawn exige índices de 32 bits completos; D3D12 los tiene). Arranque: `VK_ICD_FILENAMES=/opt/mesa-dzn/share/vulkan/icd.d/dzn_icd.x86_64.json LD_LIBRARY_PATH=/usr/lib/wsl/lib SDL_VIDEO_DRIVER=wayland`. Con X11 (XWayland) presentar cuesta mucho (20-36 fps); con Wayland 53-58 fps en ventana 1280x960 en WSLg. Sin pantalla (Xvfb) el juego da 60 estables: hilo del juego 3,2 ms, render 6 ms.
+
+## Super Sonic en vivo con L1 (#129, 2026-12-01)
+
+- debugHeroes: L1 / F2 en fase transforman Sonic <-> Super Sonic sin recargar.
+- Super se construye una vez en segundo plano con el constructor del juego (fase 24 fingida) desde el disco del jugador; nada empaquetado.
+- Cada cambio intercambia modelo, texturas, clump, jerarquías, huesos, aura y tabla de animaciones; los clumps se sacan/meten del RpWorld (`sub_8003CB38`/`sub_8003CB98`).
+- Al volver a Sonic se mata el efecto Super `+0xA90`.
+- Verificado con capturas contra equipo Super real: malla, pose, vuelo con Tails, power, 28 cambios sin crash. Windows + Linux.
+- Arreglado cuelgue al transformarse (truco aéreo tras homing, o tras ~60 cambios): la caché de animaciones se libera bien y las mezclas se reinician.
+- Super usa las piruetas de anillo arcoíris de Sonic (`sn_jump_tric_a/b/c`) adaptada a su esqueleto en tiempo real; claves en ARAM solo-host. Nada empaquetado.

@@ -101,6 +101,8 @@ void ApplySetAt(const std::string& changes) {
             g.show_fps = i != 0;
         else if (k == "pillar")
             g.pillarbox_2d = i != 0;
+        else if (k == "menu43")
+            g.menus_4x3 = i != 0;
         else if (k == "btn")
             g.button_style = i;
         else if (k == "nitteam")

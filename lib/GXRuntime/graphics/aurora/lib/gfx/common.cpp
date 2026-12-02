@@ -1799,6 +1799,19 @@ static Range map(ByteBuffer& target, size_t length, size_t alignment) {
   return {static_cast<uint32_t>(begin), static_cast<uint32_t>(length)};
 }
 
+bool frame_has_room(size_t vertBytes, size_t indexBytes, size_t uniformBytes) {
+  const FramePacket& f = current_frame_packet();
+  const auto fits = [](const ByteBuffer& b, size_t n) { return b.owned() || b.size() + n + 256 <= b.capacity(); };
+  if (fits(f.verts, vertBytes) && fits(f.indices, indexBytes) && fits(f.uniforms, uniformBytes) &&
+      fits(f.storage, uniformBytes))
+    return true;
+  static uint32_t s_skipped = 0;
+  if (s_skipped++ % 1000 == 0)
+    Log.warn("frame staging buffers full (verts {} idx {} uni {} storage {}): draw skipped ({} so far)",
+             f.verts.size(), f.indices.size(), f.uniforms.size(), f.storage.size(), s_skipped);
+  return false;
+}
+
 Range push_verts(const uint8_t* data, size_t length, size_t alignment) {
   ZoneScoped;
   return push(current_frame_packet().verts, data, length, alignment);

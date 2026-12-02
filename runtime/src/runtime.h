@@ -35,6 +35,7 @@ uint64_t HostTicksToTimebase(uint64_t host_ticks);
 void MachineInit();
 void RaiseIrq();  // something became pending: check at the next safe point
 void WakeIdle();  // RaiseIrq from another host thread, also ending the guest idle wait now
+void IdleForGpu();  // game thread waiting on the render thread (draw-sync token): sleep, not spin
 // Deliver an exception (4 external, 8 decrementer) through the guest OS handler table.
 void DeliverException(PPCContext& ctx, uint32_t exc, uint32_t resume_pc);
 void FuncTableInit();
@@ -71,6 +72,14 @@ void ApplyFrameRate();  // settings.cpp: frame_rate (interpolation) inside level
 void ApplyRingLod();
 // pad_led.cpp: controller light bar colour (pad_led), every frame.
 void PadLedFrame();
+// custom_team.cpp: HUD faces of the characters in a custom team (after the HUD loads, then per frame).
+void CustomTeamHudLoaded();
+void CustomTeamFrame();
+// custom_team.cpp: debugHeroes' Speed / Fly / Power pick (ids, -1 = the team's own); wins over the
+// Otros > Custom Team setting while any is set.
+void CustomTeamOverride(const int kinds[3]);
+// custom_team.cpp: debugHeroes' Super team (L1): Sonic / Tails / Knuckles built as on stage 24.
+extern bool g_dbg_super;
 void SkipIntroFrame();  // skip_intro.cpp: boot to the main menu (option / SH_SKIP_INTRO), every frame
 uint16_t SkipIntroButtons();  // skip_intro.cpp: pad-1 buttons it presses (devices.cpp)
 void PadLedNoteStory(uint32_t task);  // story select task (ADV_STORY) ran this frame  // machine.cpp: ring low-poly distance of the linked stage REL (nitpick_ring_lod)
@@ -100,6 +109,8 @@ bool DvdRead(uint64_t disc_offset, void* out, uint32_t length);
 
 // ---- dsp.cpp ----
 void DspInit();
+constexpr uint32_t kAramHostBase = 0x01000000u;  // host-only ARAM above the real 16 MB
+uint8_t* AramPtr(uint32_t addr, uint32_t len);
 uint16_t DspRead16(uint32_t offset);
 void DspWrite16(uint32_t offset, uint16_t value);
 void DspUpdate(uint64_t now_tb);
@@ -128,7 +139,8 @@ struct Settings {
     int sfx_volume = 100;
     int voice_volume = 100;
     int volume = 100;          // master volume 0..100     // 16:9: anchor HUD elements to the window edges
-    bool pillarbox_2d = true;  // 16:9: show 2D-only frames as 4:3
+    bool pillarbox_2d = true;  // 16:9: videos and full-screen stills as 4:3
+    bool menus_4x3 = true;     // 16:9: menus (no level loaded) as 4:3 with side bars
     std::string directinput = "auto";  // Windows pads via DirectInput: auto / on / off (#85)
     bool clear_cache_on_exit = false;  // delete the shader caches on exit (and at start): fresh runs
     bool update_check = true;  // look for a newer release on GitHub at startup (updater.cpp)
@@ -143,6 +155,8 @@ struct Settings {
     bool show_fps = true;      // FPS counter, top-left
     int frame_rate = 60;       // presents per second: 60 original, more = frame interpolation
     bool pad_led = true;       // controller light bar: team leader's colour in stages, team in story select
+    // Custom team (Otros): speed / fly / power character in stages (0 so .. 11 be), -1 = the team's own.
+    int custom_team[3] = {-1, -1, -1};
     int hud_filter = 1;         // HUD/menu art: 0 original, 1 bilinear, 2 scale2x 4x upscale
     bool texture_smooth = true;  // bilinear/trilinear instead of the game's point sampling
     unsigned anisotropy = 8;
@@ -170,6 +184,9 @@ int UpdateWindow(const std::string& version, const std::string& page_url, Update
 void SyncGameLanguage();
 // Debug test tools (debug_tools.cpp, only with -DSH_DEBUG_TOOLS=ON); called every frame.
 void DebugToolsFrame(PPCContext& ctx);
+void NoteGameBeat();
+// MODESWITCH::SetModeSwitch wrap: the movie player turns a mode change into the next video (#95).
+void DebugModeSwitch(PPCContext& ctx);
 // debugHeroes F10 (or SH_DBG_HIDE_UI=1): the game's 2D (HUD, stage title card) and the FPS counter hidden.
 extern bool g_dbg_hide_ui;
 // debugHeroes.exe start: --team N --stage N on the command line, else the picker window.

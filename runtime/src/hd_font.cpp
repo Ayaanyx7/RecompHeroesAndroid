@@ -1059,19 +1059,26 @@ bool HdFontAtlas(const uint8_t* lo, uint32_t w, uint32_t h, uint8_t* hd4x) {
     const bool strict = s_strict;
     const int letters = s_letters, cells = s_count, lead = s_lead;
     const bool mostly = strict || (letters >= 4 && letters * 3 >= cells);
-    // The leading run counts only when it holds every letter found: letters after a cell that is
-    // not one mean a real text atlas with odd cells ("Save successful" in Options), not stale memory.
-    // It must also start at the first cell, where the game puts the first letter.
-    const bool ok = strict ? letters > 0 : mostly || (s_lead0 && lead >= 3 && lead == letters);
+    // Otherwise the atlas must start with a run of letters at the first cell, where the game puts
+    // the first one. Letters after a cell that is not one are still a real text atlas with odd
+    // cells ("Save successful" in Options, file select): it used to stay original whole. Cells up
+    // to the last letter found are smoothed, the rest (stale memory the game does not sample)
+    // copied 4x.
+    const bool ok = strict ? letters > 0 : mostly || (s_lead0 && lead >= 3);
+    size_t last_letter = 0;
+    for (size_t i = 0; i < s_cells.size(); ++i)
+        if (s_cells[i].code >= 0)
+            last_letter = i;
     if (hd4x != nullptr && ok) {
         // hd4x is filled whole: empty space transparent white, letters from Nunito, and only the
         // cells that are not letters smoothed from the original (the 2048x2048 smoothing of the
         // whole atlas cost 80-200 ms per text screen).
         const uint32_t hw = w * kScale;
         std::fill_n(reinterpret_cast<uint32_t*>(hd4x), size_t(hw) * h * kScale, 0x00FFFFFFu);  // 255,255,255,0
-        for (const Cell& c : s_cells) {
+        for (size_t ci = 0; ci < s_cells.size(); ++ci) {
+            const Cell& c = s_cells[ci];
             if (c.code < 0) {
-                if (mostly || c.lead)
+                if (mostly || c.lead || ci < last_letter)
                     UpscaleBlock(lo, w, h, c.cx * kCell, c.cy * kCell, c.bw, c.bh, hd4x);
                 else
                     for (int y = 0; y < c.bh * kScale; ++y) {  // stale memory: plain 4x copy

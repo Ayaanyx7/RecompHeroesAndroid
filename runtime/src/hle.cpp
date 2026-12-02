@@ -252,13 +252,18 @@ void hook_fn_80199E98(PPCContext& ctx, uint8_t* base) {
 
 // GXCopyDisp: everything drawn for this frame is in the EFB; show it before the copy/clear.
 uint32_t g_present_count = 0;
+void FrameTrace(const char* what, unsigned arg);
 void hook_GXCopyDisp(PPCContext& ctx, uint8_t* base) {
+    FrameTrace("copydisp", 0);
     sh::PerfGameFrame();
     sh::NoteFrameDrawn();
     sh::SyncGameLanguage();
     sh::ApplyHudMode();  // every frame: the goal / results screen switches the HUD to plain 4:3
     sh::PadLedFrame();
     sh::SkipIntroFrame();
+    sh::CustomTeamFrame();
+    if (const char* note = dol_aurora_interp_note())  // pace guard decisions (#96)
+        Log("%s", note);
 #ifdef SH_DEBUG_TOOLS
     sh::DebugToolsFrame(ctx);
 #endif
@@ -300,16 +305,81 @@ void hook_GXCopyDisp(PPCContext& ctx, uint8_t* base) {
 // Threaded GX: like the real GP, PE "finish"/token fire once the render thread has consumed
 // every command written so far (the game then reuses that memory). The game thread is not
 // blocked meanwhile: other guest threads (audio, streaming) keep running, as on hardware.
+// SH_FRAME_TRACE=<from_s>: frametrace.log, 10 s of frame events (ms after the frame's VI retrace):
+// where the game spends the time between the retrace and its GXCopyDisp (present).
+void FrameTrace(const char* what, unsigned arg) {
+    static const char* e = std::getenv("SH_FRAME_TRACE");
+    if (e == nullptr)
+        return;
+    static const auto t0 = std::chrono::steady_clock::now();
+    const auto now = std::chrono::steady_clock::now();
+    const double t = std::chrono::duration<double>(now - t0).count();
+    const double from = std::atof(e);
+    if (t < from || t > from + 10.0)
+        return;
+    static FILE* f = std::fopen("frametrace.log", "w");
+    if (f == nullptr)
+        return;
+    const long long ns = std::chrono::duration_cast<std::chrono::nanoseconds>(now.time_since_epoch()).count();
+    std::fprintf(f, "%.3f %s %u r%lld\n", double(ns - LastRetraceSteadyNs()) * 1e-6, what, arg,
+                 LastRetraceSteadyNs() / 1000000);
+}
+
 void hook_GXDrawDone(PPCContext&, uint8_t*) {
+    FrameTrace("drawdone", 0);
     dol_aurora_gx_fence([](unsigned) { GpuFenceDone(false, 0); }, 0);
 }
 
 void hook_GXSetDrawSync(PPCContext& ctx, uint8_t*) {
+    FrameTrace("setsync", ctx.r[3] & 0xFFFFu);
     dol_aurora_gx_fence([](unsigned token) { GpuFenceDone(true, (uint16_t)token); }, ctx.r[3] & 0xFFFFu);
 }
 
 // RealMode(fn): runs a BAT/memory-config routine with translation off. Native memory needs none.
 void hle_RealMode(PPCContext&, uint8_t*) {}
+
+// MSL memcpy(dst, src, n) / memset(dst, c, n) (config/recomp.ini [wrap]): native when both ranges
+// are in MEM1, the recompiled routine otherwise. MSL's memcpy copies backwards when dst > src, so it
+// behaves like memmove. Both return dst (r3 is left untouched). SH_GUEST_MEMCPY=1: always the guest
+// routines.
+static bool GuestMemRoutines() {
+    static const bool on = std::getenv("SH_GUEST_MEMCPY") != nullptr;
+    return on;
+}
+PPC_EXTERN_FUNC(sub_800031E8_orig);
+void wrap_memcpy(PPCContext& ctx, uint8_t* base) {
+    const uint32_t n = ctx.r[5];
+    if (n != 0 && !GuestMemRoutines()) {
+        uint8_t* d = sh::GuestPtr(ctx.r[3], n);
+        const uint8_t* s = sh::GuestPtr(ctx.r[4], n);
+        if (d != nullptr && s != nullptr) {
+            std::memmove(d, s, n);
+            return;
+        }
+    }
+    sub_800031E8_orig(ctx, base);
+}
+PPC_EXTERN_FUNC(sub_80003100_orig);
+void wrap_memset(PPCContext& ctx, uint8_t* base) {
+    const uint32_t n = ctx.r[5];
+    if (n != 0 && !GuestMemRoutines()) {
+        if (uint8_t* d = sh::GuestPtr(ctx.r[3], n)) {
+            std::memset(d, static_cast<int>(ctx.r[4] & 0xFFu), n);
+            return;
+        }
+    }
+    sub_80003100_orig(ctx, base);
+}
+
+// RenderWare draw-sync check (fn_801B2894(token) -> 1 once GXReadDrawSync has passed the token): its
+// callers spin on it before reusing memory the GPU may still read. Not passed yet: wait for the
+// render thread (IdleForGpu) before the caller asks again.
+PPC_EXTERN_FUNC(sub_801B2894_orig);
+void wrap_fn_801B2894(PPCContext& ctx, uint8_t* base) {
+    sub_801B2894_orig(ctx, base);
+    if (ctx.r[3] == 0 && dol_aurora_gx_threaded())
+        sh::IdleForGpu();
+}
 
 // Team member by role (fn_8009319C(team, role) -> member index or -1): the game looks the member up
 // by the character its team type should have there (table 0x8024EE9C, 3 kinds per team type) and
@@ -341,6 +411,22 @@ void wrap_fn_8009319C(PPCContext& ctx, uint8_t* base) {
             return;
         }
     }
+}
+
+// MODESWITCH::SetModeSwitch (config/recomp.ini [wrap]): debugHeroes' movie player (#95).
+PPC_EXTERN_FUNC(sub_8001F4E8_orig);
+void wrap_SetModeSwitch__10MODESWITCHF15MODESWITCH_ENUMi(PPCContext& ctx, uint8_t* base) {
+#ifdef SH_DEBUG_TOOLS
+    sh::DebugModeSwitch(ctx);
+#endif
+    sub_8001F4E8_orig(ctx, base);
+}
+
+// Stage HUD load (game_disp<team><language>.one, config/recomp.ini [wrap]): a custom team's faces.
+PPC_EXTERN_FUNC(sub_800C731C_orig);
+void wrap_fn_800C731C(PPCContext& ctx, uint8_t* base) {
+    sub_800C731C_orig(ctx, base);
+    sh::CustomTeamHudLoaded();
 }
 
 // Playable character display (speed / flying / power type, config/recomp.ini [wrap]): everything
@@ -418,10 +504,14 @@ void sh::NoteFrameDrawn() {
 // select froze 4-6 frames (~66-85 ms). A tick that follows an undrawn frame makes the next
 // retrace fire at once; drawn frames keep the real 60 Hz. (Also speeding CRI's file server,
 // adxm_fs_proc, measured worse.) SH_REAL_LOAD_PACING=1 keeps the console pacing.
+void FrameTrace(const char* what, unsigned arg);
 static void FastUndrawnFrame(PPCContext& ctx) {
     static const bool off = std::getenv("SH_REAL_LOAD_PACING") != nullptr;
     constexpr uint32_t kRetraceQueue = 0x8042CC84u;  // VI retrace queue (VIWaitForRetrace)
     constexpr uint32_t kFrameTickRet = 0x8001D738u;  // fn_8001D718 -> VIWaitForRetrace return address
+    // Not in movie mode (movieD): a 30 fps video leaves every other game frame undrawn, and the
+    // ending's staff roll scrolls per game frame (y -= speed): early retraces ran the credits
+    // several times too fast while Sofdec kept the video at real time.
     if (off || ctx.r[3] != kRetraceQueue)
         return;
     const uint32_t vi_frame = Read32(ctx.r[1]);  // VIWaitForRetrace's frame -> its caller's return address
@@ -430,8 +520,23 @@ static void FastUndrawnFrame(PPCContext& ctx) {
     const uint32_t caller = Read32(vi_frame + 4u);
     bool fast = false;
     if (caller == kFrameTickRet) {
+        FrameTrace("tickwait", 0);
         fast = !g_drawn_since_tick;
         g_drawn_since_tick = false;
+        // SH_TICK_LOG=1: game ticks per second and how many followed an undrawn frame.
+        static const bool s_log = std::getenv("SH_TICK_LOG") != nullptr;
+        static uint64_t s_t0 = 0;
+        static unsigned s_ticks = 0, s_undrawn = 0;
+        if (s_log) {
+            const uint64_t now = sh::TimebaseNow();
+            ++s_ticks, s_undrawn += fast ? 1u : 0u;
+            if (now - s_t0 >= kTimebaseHz) {
+                Log("ticks: %u/s, %u after an undrawn frame%s", s_ticks, s_undrawn, sh::MovieLoaded() ? " (movie)" : "");
+                s_t0 = now, s_ticks = s_undrawn = 0;
+            }
+        }
+        if (sh::MovieLoaded())
+            fast = false;
     }
     static unsigned s_run = 0;  // consecutive early retraces, bounded
     if (fast && s_run < 600u) {

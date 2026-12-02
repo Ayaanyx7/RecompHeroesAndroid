@@ -31,10 +31,22 @@ constexpr StageEntry kStages[] = {
     {33, L"33 Special Stage 5"},    {34, L"34 Special Stage 6"},   {35, L"35 Special Stage 7"},
 };
 constexpr const wchar_t* kTeams[] = {L"Team Sonic", L"Team Dark", L"Team Rose", L"Team Chaotix"};
+// Members by slot (custom team, #91): Default (the team's own), then the 4 characters of that type.
+struct KindEntry {
+    int id;
+    const wchar_t* name;
+};
+constexpr const wchar_t* kSlotNames[3] = {L"Speed", L"Fly", L"Power"};
+constexpr const wchar_t* kSlotKeys[3] = {L"speed", L"fly", L"power"};
+constexpr KindEntry kSlotKinds[3][5] = {
+    {{-1, L"Default"}, {0, L"Sonic"}, {3, L"Shadow"}, {6, L"Amy"}, {9, L"Espio"}},
+    {{-1, L"Default"}, {2, L"Tails"}, {5, L"Rouge"}, {8, L"Cream"}, {11, L"Charmy"}},
+    {{-1, L"Default"}, {1, L"Knuckles"}, {4, L"Omega"}, {7, L"Big"}, {10, L"Vector"}},
+};
 
 struct PickerState {
-    HWND team = nullptr, stage = nullptr;
-    int teamSel = 0, stageSel = 0;
+    HWND team = nullptr, stage = nullptr, kind[3] = {};
+    int teamSel = 0, stageSel = 0, kindSel[3] = {};
     bool go = false;
 };
 
@@ -51,6 +63,8 @@ LRESULT CALLBACK PickerProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             if (LOWORD(wp) == IDOK || (HIWORD(wp) == LBN_DBLCLK && LOWORD(wp) == 101)) {
                 st->teamSel = int(SendMessageW(st->team, LB_GETCURSEL, 0, 0));
                 st->stageSel = int(SendMessageW(st->stage, LB_GETCURSEL, 0, 0));
+                for (int i = 0; i < 3; ++i)
+                    st->kindSel[i] = int(SendMessageW(st->kind[i], CB_GETCURSEL, 0, 0));
                 st->go = st->teamSel >= 0 && st->stageSel >= 0;
                 DestroyWindow(w);
             } else if (LOWORD(wp) == IDCANCEL) {
@@ -70,6 +84,9 @@ bool DebugPicker(int* team, int* stage) {
     const std::filesystem::path ini = PickerIni();
     *team = GetPrivateProfileIntW(L"debug", L"team", 0, ini.c_str());
     *stage = GetPrivateProfileIntW(L"debug", L"stage", 2, ini.c_str());
+    int kinds[3];
+    for (int i = 0; i < 3; ++i)
+        kinds[i] = int(GetPrivateProfileIntW(L"debug", kSlotKeys[i], -1, ini.c_str()));
 
     INITCOMMONCONTROLSEX icc{sizeof(icc), ICC_STANDARD_CLASSES};
     InitCommonControlsEx(&icc);
@@ -103,7 +120,20 @@ bool DebugPicker(int* team, int* stage) {
     };
     make(L"STATIC", L"Equipo", 0, 12, 10, 150, 18, 0);
     make(L"STATIC", L"Mapa (cualquier equipo en cualquier mapa)", 0, 180, 10, 300, 18, 0);
-    st.team = make(L"LISTBOX", L"", WS_VSCROLL | LBS_NOTIFY | WS_TABSTOP, 12, 30, 155, 330, 100);
+    st.team = make(L"LISTBOX", L"", WS_VSCROLL | LBS_NOTIFY | WS_TABSTOP, 12, 30, 155, 76, 100);
+    make(L"STATIC", L"Miembros (solo en la fase)", 0, 12, 118, 160, 18, 0);
+    for (int i = 0; i < 3; ++i) {
+        make(L"STATIC", kSlotNames[i], 0, 12, 144 + i * 50, 155, 18, 0);
+        st.kind[i] = make(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP, 12, 162 + i * 50, 155, 200,
+                          110 + i);
+        int ksel = 0;
+        for (int k = 0; k < 5; ++k) {
+            SendMessageW(st.kind[i], CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(kSlotKinds[i][k].name));
+            if (kSlotKinds[i][k].id == kinds[i])
+                ksel = k;
+        }
+        SendMessageW(st.kind[i], CB_SETCURSEL, ksel, 0);
+    }
     st.stage = make(L"LISTBOX", L"", WS_VSCROLL | LBS_NOTIFY | WS_TABSTOP, 180, 30, 315, 330, 101);
     make(L"BUTTON", L"Jugar", BS_DEFPUSHBUTTON | WS_TABSTOP, 300, 375, 95, 30, IDOK);
     make(L"BUTTON", L"Salir", WS_TABSTOP, 400, 375, 95, 30, IDCANCEL);
@@ -132,6 +162,10 @@ bool DebugPicker(int* team, int* stage) {
         return false;
     *team = st.teamSel;
     *stage = kStages[st.stageSel].id;
+    for (int i = 0; i < 3; ++i) {
+        g_dbg_kinds[i] = st.kindSel[i] >= 0 && st.kindSel[i] < 5 ? kSlotKinds[i][st.kindSel[i]].id : -1;
+        WritePrivateProfileStringW(L"debug", kSlotKeys[i], std::to_wstring(g_dbg_kinds[i]).c_str(), ini.c_str());
+    }
     WritePrivateProfileStringW(L"debug", L"team", std::to_wstring(*team).c_str(), ini.c_str());
     WritePrivateProfileStringW(L"debug", L"stage", std::to_wstring(*stage).c_str(), ini.c_str());
     return true;

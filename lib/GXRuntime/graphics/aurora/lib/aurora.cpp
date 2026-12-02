@@ -356,6 +356,10 @@ constexpr std::array<AuroraBackend, 0> PreferredBackendOrder{};
 bool g_initialFrame = false;
 bool g_fpsOverlay = false;
 float g_sideBars = 0.f;  // black bars, fraction of the window width per side (videos in 4:3)
+// Boot-logo draws (gxcore g_logo_draw_count): a frame that drew one gets the 4:3 side bars at once;
+// g_sideBars comes from the game thread a few frames late (white EFB clear beside the first logo
+// frames when the logos come back from the main menu).
+const volatile std::uint32_t* g_logoCounter = nullptr;
 
 AuroraInfo initialize(int argc, char* argv[], const AuroraConfig& config) noexcept {
   g_config = config;
@@ -559,6 +563,27 @@ void end_frame() noexcept {
 #ifdef AURORA_ENABLE_GX
   gx::fifo::drain();
   gfx::finish();
+  if (g_logoCounter != nullptr) {
+    static std::uint32_t s_logoSeen = 0;
+    static int s_logoHold = 0;  // frames the bars stay after the last logo draw
+    static const int s_logoHoldMax = [] {
+      const char* e = std::getenv("SH_LOGO_HOLD");
+      return e != nullptr ? std::atoi(e) : 0;
+    }();
+    const std::uint32_t logos = *g_logoCounter;
+    if (logos != s_logoSeen)
+      s_logoSeen = logos, s_logoHold = s_logoHoldMax + 1;
+    if (s_logoHold > 0) {
+      --s_logoHold;
+      const ImVec2 ds = ImGui::GetIO().DisplaySize;
+      if (g_sideBars <= 0.f && ds.y > 0.f && ds.x * 3.f > ds.y * 4.f) {
+        const float bw = std::ceil(0.5f * (ds.x - ds.y * 4.f / 3.f));
+        ImDrawList* bg = ImGui::GetBackgroundDrawList();
+        bg->AddRectFilled(ImVec2(0.f, 0.f), ImVec2(bw, ds.y), IM_COL32(0, 0, 0, 255));
+        bg->AddRectFilled(ImVec2(ds.x - bw, 0.f), ImVec2(ds.x, ds.y), IM_COL32(0, 0, 0, 255));
+      }
+    }
+  }
   auto imguiDrawData = imgui::freeze();
 
   const auto& presentSource = webgpu::present_source();
@@ -782,6 +807,7 @@ void aurora_set_resampler(AuroraSampler sampler) {
 
 extern "C" void aurora_set_fps_overlay(bool enabled) { aurora::g_fpsOverlay = enabled; }
 extern "C" void aurora_set_side_bars(float fraction) { aurora::g_sideBars = fraction; }
+extern "C" void aurora_set_logo_counter(const volatile std::uint32_t* counter) { aurora::g_logoCounter = counter; }
 extern "C" void aurora_set_fullscreen(bool enabled) {
   if (aurora::window::get_fullscreen() != enabled)
     aurora::window::set_fullscreen(enabled);

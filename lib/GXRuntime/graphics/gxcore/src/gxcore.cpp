@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <chrono>
 #include <limits>
+#include <type_traits>
 #include <utility>
 #include <unordered_map>
 #include <vector>
@@ -136,6 +137,10 @@ float g_perspective_min_width = 600.f;
 bool g_hud_widescreen = false;
 std::uint32_t g_world_draw_count = 0;
 std::uint32_t g_movie_draw_count = 0;
+std::uint32_t g_still_draw_count = 0;
+std::uint32_t g_logo_draw_count = 0;
+bool g_sub_watch = false;
+std::uint32_t g_sub_changes = 0;
 std::uint64_t g_total_draws = 0;
 std::uint64_t g_total_vertices = 0;
 bool g_texgen_normal_source = true;
@@ -143,6 +148,10 @@ int g_subtitle_bg = 0;
 float g_subtitle_scale = 1.f;
 bool g_texture_smooth = true;
 bool g_movie_pillarbox = true;
+// Menus in 4:3 (option menus_4_3, set per frame outside levels): every 2D element keeps the 4:3
+// layout, centred (no anchoring or stretching to the window edges); the 3D view stays hor+ and the
+// black side bars cover what lies outside the 4:3 area.
+bool g_menu_4x3 = false;
 unsigned g_texture_anisotropy = 8;
 TextureReplaceFn g_texture_replace = nullptr;
 HdTextCellsFn g_hd_text_cells = nullptr;
@@ -551,6 +560,41 @@ inline float decode_component_scaled(const std::uint8_t* p, std::uint32_t format
   }
   default:
     return 0.f;
+  }
+}
+
+// decode_component_scaled with the format fixed at compile time (F 5 = unknown -> 0), for the
+// attribute-major vertex decode: one format switch per attribute instead of per component.
+template <unsigned F>
+inline float decode_fixed(const std::uint8_t* p, float scale) {
+  if constexpr (F == 0u)
+    return static_cast<float>(p[0]) * scale;
+  else if constexpr (F == 1u)
+    return static_cast<float>(static_cast<std::int8_t>(p[0])) * scale;
+  else if constexpr (F == 2u)
+    return static_cast<float>((static_cast<std::uint32_t>(p[0]) << 8) | p[1]) * scale;
+  else if constexpr (F == 3u)
+    return static_cast<float>(static_cast<std::int16_t>(
+               (static_cast<std::uint32_t>(p[0]) << 8) | p[1])) * scale;
+  else if constexpr (F == 4u) {
+    const std::uint32_t v = (static_cast<std::uint32_t>(p[0]) << 24) |
+                            (static_cast<std::uint32_t>(p[1]) << 16) |
+                            (static_cast<std::uint32_t>(p[2]) << 8) | p[3];
+    float f;
+    std::memcpy(&f, &v, sizeof f);
+    return f;
+  } else
+    return 0.f;
+}
+template <class Fn>
+inline void dispatch_format(std::uint32_t format, Fn&& fn) {
+  switch (format) {
+  case 0u: fn(std::integral_constant<unsigned, 0u>{}); break;
+  case 1u: fn(std::integral_constant<unsigned, 1u>{}); break;
+  case 2u: fn(std::integral_constant<unsigned, 2u>{}); break;
+  case 3u: fn(std::integral_constant<unsigned, 3u>{}); break;
+  case 4u: fn(std::integral_constant<unsigned, 4u>{}); break;
+  default: fn(std::integral_constant<unsigned, 5u>{}); break;
   }
 }
 
@@ -1017,7 +1061,7 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
     // passes, a shadow (blend dst * (1 - src colour), src colour = letter; drawn offset) and the
     // letters (src * src alpha + dst * (1 - src colour)). Both are tagged: the sink holds them back
     // and draws a band under them first (GxCoreSink::flush_held_sub).
-    if ((g_subtitle_bg > 0 || g_subtitle_scale < 0.999f) && draw.texture.width == 256u &&
+    if ((g_subtitle_bg > 0 || g_subtitle_scale < 0.999f || g_sub_watch) && draw.texture.width == 256u &&
         draw.texture.height == 256u && draw.texture.format == 9u) {
       const std::uint32_t cm = bp_valid_[0x41] ? bp_regs_[0x41] : 0u;
       if (bits(cm, 1, 0) != 0u && bits(cm, 1, 11) == 0u && bits(cm, 3, 5) == 3u)
@@ -1091,125 +1135,315 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
     pr.stride = array->stride;
     pr.avail = array->host_available;
   }
-  for (std::uint32_t v = 0; v < draw.vertex_count; ++v) {
-    float* out_vertex = plan.vertices.data() +
-                        static_cast<std::size_t>(v) * kVertexFloats;
-    // Defaults: color0/1 white, uv 0, posmtx = current matrix's first row.
-    out_vertex[4] = out_vertex[5] = out_vertex[6] = out_vertex[7] = 1.f;
-    out_vertex[8] = out_vertex[9] = out_vertex[10] = out_vertex[11] = 1.f;
-    // NBT part ordinal for index3 (three separate normal/binormal/tangent
-    // entries); a single 9-component entry decodes all three at once.
-    std::uint32_t normal_part = 0;
-    std::uint32_t posmtx_row = draw.current_pn_matrix * 3u;
-    std::uint32_t texmtxidx_packed = 0; // one byte per texgen (item-5 TEXMTXIDX)
-    std::size_t offset =
-        static_cast<std::size_t>(v) * walk.vertex_size;
-    for (std::uint32_t e = 0; e < walk.entry_count; ++e) {
-      const WalkEntry& entry = walk.entries[e];
-      if (offset >= payload_size) {
+  // SH_VERTEX_DECODE: 0 (default) attribute-major decode, 1 the per-vertex decode it replaced,
+  // 2 both, compared (stderr counts mismatching draws).
+  static const int s_decode_mode = [] {
+    const char* e = std::getenv("SH_VERTEX_DECODE");
+    return e != nullptr ? std::atoi(e) : 0;
+  }();
+  thread_local std::vector<float> t_decode_check;
+  if (s_decode_mode != 0) {
+    for (std::uint32_t v = 0; v < draw.vertex_count; ++v) {
+      float* out_vertex = plan.vertices.data() +
+                          static_cast<std::size_t>(v) * kVertexFloats;
+      // Defaults: color0/1 white, uv 0, posmtx = current matrix's first row.
+      out_vertex[4] = out_vertex[5] = out_vertex[6] = out_vertex[7] = 1.f;
+      out_vertex[8] = out_vertex[9] = out_vertex[10] = out_vertex[11] = 1.f;
+      // NBT part ordinal for index3 (three separate normal/binormal/tangent
+      // entries); a single 9-component entry decodes all three at once.
+      std::uint32_t normal_part = 0;
+      std::uint32_t posmtx_row = draw.current_pn_matrix * 3u;
+      std::uint32_t texmtxidx_packed = 0; // one byte per texgen (item-5 TEXMTXIDX)
+      std::size_t offset =
+          static_cast<std::size_t>(v) * walk.vertex_size;
+      for (std::uint32_t e = 0; e < walk.entry_count; ++e) {
+        const WalkEntry& entry = walk.entries[e];
+        if (offset >= payload_size) {
+          ++counters.vertex_decode_failures;
+          return skip("payload overrun");
+        }
+        const std::uint8_t* p = payload + offset;
+        const std::uint8_t* element = nullptr;
+        std::uint32_t advance = 0;
+        if (entry.kind == WalkEntry::kPosMtxIdx) {
+          posmtx_row = p[0];
+          offset += 1;
+          continue;
+        }
+        if (entry.kind == WalkEntry::kTexMtxIdx) {
+          // GX per-vertex TEXMTXIDX: the byte is a matrix-memory row index (GX
+          // pre-multiplies by 3, same convention as PNMTXIDX). Pack one byte per
+          // texgen so the VS can select transformmatrices[row] per vertex.
+          if (entry.out_slot < 4u)
+            texmtxidx_packed |= static_cast<std::uint32_t>(p[0])
+                                << (8u * entry.out_slot);
+          offset += 1;
+          continue;
+        }
+        if (entry.vcd_type == 1u) {
+          element = p;
+          advance = entry.element_size;
+        } else {
+          const std::uint32_t idx_size = entry.vcd_type == 2u ? 1u : 2u;
+          const std::uint32_t index =
+              idx_size == 1u ? p[0] : (static_cast<std::uint32_t>(p[0]) << 8) | p[1];
+          advance = idx_size;
+          const EntryPrep& pr = prep[e];
+          const std::uint64_t element_offset =
+              static_cast<std::uint64_t>(index) * pr.stride;
+          if (element_offset + entry.element_size > pr.avail) {
+            ++counters.vertex_decode_failures;
+            return skip("indexed element outside resolved array");
+          }
+          element = pr.base + element_offset;
+        }
+        offset += advance;
+        const std::uint32_t scalar = prep[e].scalar;
+        const float scale = prep[e].scale;
+
+        switch (entry.kind) {
+        case WalkEntry::kPos: {
+          for (std::uint32_t c = 0; c < entry.count && c < 3u; ++c)
+            out_vertex[c] =
+                decode_component_scaled(element + c * scalar, entry.format, scale);
+          if (entry.count == 2u)
+            out_vertex[2] = 0.f;
+          break;
+        }
+        case WalkEntry::kColor: {
+          float rgba[4];
+          decode_color(element, entry.format, rgba);
+          float* dst = out_vertex + (entry.out_slot == 0u ? 4u : 8u);
+          for (int c = 0; c < 4; ++c)
+            dst[c] = rgba[c];
+          break;
+        }
+        case WalkEntry::kTex: {
+          if (entry.out_slot < kMaxRawTex) {
+            float* dst = out_vertex + 12u + 2u * entry.out_slot;
+            dst[0] = decode_component_scaled(element, entry.format, scale);
+            dst[1] = entry.count == 2u
+                         ? decode_component_scaled(element + scalar, entry.format,
+                                                   scale)
+                         : 0.f;
+          }
+          break;
+        }
+        case WalkEntry::kNormal: {
+          // Normal (+ NBT binormal/tangent for emboss texgens). A single 9-part
+          // entry (direct or non-index3 indexed) holds N,B,T contiguously; index3
+          // arrives as three count==3 entries routed by normal_part.
+          auto decode3 = [&](const std::uint8_t* src, std::uint32_t dst_off) {
+            float* dst = out_vertex + dst_off / 4u;
+            for (std::uint32_t c = 0; c < 3u; ++c)
+              dst[c] = decode_component_scaled(src + c * scalar, entry.format, scale);
+          };
+          if (entry.count >= 9u) {
+            decode3(element, kVertexNormalOffset);
+            decode3(element + 3u * scalar, kVertexBinormalOffset);
+            decode3(element + 6u * scalar, kVertexTangentOffset);
+            normal_part = 3;
+          } else if (normal_part == 0u) {
+            decode3(element, kVertexNormalOffset);
+            normal_part = 1;
+          } else if (normal_part == 1u) {
+            decode3(element, kVertexBinormalOffset);
+            normal_part = 2;
+          } else if (normal_part == 2u) {
+            decode3(element, kVertexTangentOffset);
+            normal_part = 3;
+          }
+          break;
+        }
+        default:
+          break;
+        }
+      }
+      std::memcpy(out_vertex + 3, &posmtx_row, sizeof posmtx_row);
+      std::memcpy(out_vertex + kVertexTexMtxIdxOffset / 4u, &texmtxidx_packed,
+                  sizeof texmtxidx_packed);
+    }
+    if (s_decode_mode == 2) {
+      t_decode_check = plan.vertices;
+      std::fill(plan.vertices.begin(), plan.vertices.end(), 0.f);
+    }
+  }
+  if (s_decode_mode != 1) {
+    // Attribute-major: every entry sits at the same offset in each vertex, so each attribute is
+    // decoded for all vertices in one loop with its format fixed (dispatch_format), instead of
+    // switching on kind and format for every component of every vertex.
+    const std::uint32_t n = draw.vertex_count;
+    const std::size_t vsize = walk.vertex_size;
+    std::uint32_t eoff[24];
+    std::uint8_t nbt_dst[24];  // normal entry target: 0 N, 1 B, 2 T, 3 all three, 255 none
+    {
+      std::uint32_t off = 0, part = 0;
+      for (std::uint32_t e = 0; e < walk.entry_count; ++e) {
+        const WalkEntry& entry = walk.entries[e];
+        eoff[e] = off;
+        if (entry.kind == WalkEntry::kPosMtxIdx || entry.kind == WalkEntry::kTexMtxIdx)
+          off += 1u;
+        else
+          off += entry.vcd_type == 1u ? entry.element_size : entry.vcd_type == 2u ? 1u : 2u;
+        nbt_dst[e] = 255u;
+        if (entry.kind == WalkEntry::kNormal) {
+          if (entry.count >= 9u) {
+            nbt_dst[e] = 3u;
+            part = 3u;
+          } else if (part < 3u) {
+            nbt_dst[e] = static_cast<std::uint8_t>(part++);
+          }
+        }
+      }
+      if (n != 0u && walk.entry_count != 0u &&
+          static_cast<std::size_t>(n - 1u) * vsize + eoff[walk.entry_count - 1u] >= payload_size) {
         ++counters.vertex_decode_failures;
         return skip("payload overrun");
       }
-      const std::uint8_t* p = payload + offset;
-      const std::uint8_t* element = nullptr;
-      std::uint32_t advance = 0;
+    }
+    float* const vbase = plan.vertices.data();
+    const std::uint32_t pn_row0 = draw.current_pn_matrix * 3u;
+    for (std::uint32_t v = 0; v < n; ++v) {
+      float* o = vbase + static_cast<std::size_t>(v) * kVertexFloats;
+      o[4] = o[5] = o[6] = o[7] = 1.f;
+      o[8] = o[9] = o[10] = o[11] = 1.f;
+      std::memcpy(o + 3, &pn_row0, sizeof pn_row0);
+    }
+    for (std::uint32_t e = 0; e < walk.entry_count; ++e) {
+      const WalkEntry& entry = walk.entries[e];
+      const std::uint8_t* src = payload + eoff[e];
       if (entry.kind == WalkEntry::kPosMtxIdx) {
-        posmtx_row = p[0];
-        offset += 1;
+        for (std::uint32_t v = 0; v < n; ++v) {
+          const std::uint32_t row = src[static_cast<std::size_t>(v) * vsize];
+          std::memcpy(vbase + static_cast<std::size_t>(v) * kVertexFloats + 3, &row, sizeof row);
+        }
         continue;
       }
       if (entry.kind == WalkEntry::kTexMtxIdx) {
-        // GX per-vertex TEXMTXIDX: the byte is a matrix-memory row index (GX
-        // pre-multiplies by 3, same convention as PNMTXIDX). Pack one byte per
-        // texgen so the VS can select transformmatrices[row] per vertex.
-        if (entry.out_slot < 4u)
-          texmtxidx_packed |= static_cast<std::uint32_t>(p[0])
-                              << (8u * entry.out_slot);
-        offset += 1;
+        if (entry.out_slot < 4u) {
+          for (std::uint32_t v = 0; v < n; ++v) {
+            float* slot = vbase + static_cast<std::size_t>(v) * kVertexFloats + kVertexTexMtxIdxOffset / 4u;
+            std::uint32_t packed;
+            std::memcpy(&packed, slot, sizeof packed);
+            packed |= static_cast<std::uint32_t>(src[static_cast<std::size_t>(v) * vsize]) << (8u * entry.out_slot);
+            std::memcpy(slot, &packed, sizeof packed);
+          }
+        }
         continue;
       }
-      if (entry.vcd_type == 1u) {
-        element = p;
-        advance = entry.element_size;
-      } else {
-        const std::uint32_t idx_size = entry.vcd_type == 2u ? 1u : 2u;
-        const std::uint32_t index =
-            idx_size == 1u ? p[0] : (static_cast<std::uint32_t>(p[0]) << 8) | p[1];
-        advance = idx_size;
-        const EntryPrep& pr = prep[e];
-        const std::uint64_t element_offset =
-            static_cast<std::uint64_t>(index) * pr.stride;
-        if (element_offset + entry.element_size > pr.avail) {
-          ++counters.vertex_decode_failures;
-          return skip("indexed element outside resolved array");
+      const EntryPrep& pr = prep[e];
+      const std::uint32_t vt = entry.vcd_type;
+      const std::uint32_t scalar = pr.scalar;
+      const float scale = pr.scale;
+      bool bad = false;
+      // Source element of vertex v (nullptr: index outside the resolved array).
+      auto element_of = [&](std::uint32_t v) -> const std::uint8_t* {
+        const std::uint8_t* p = src + static_cast<std::size_t>(v) * vsize;
+        if (vt == 1u)
+          return p;
+        const std::uint32_t index = vt == 2u ? p[0] : (static_cast<std::uint32_t>(p[0]) << 8) | p[1];
+        const std::uint64_t element_offset = static_cast<std::uint64_t>(index) * pr.stride;
+        if (element_offset + entry.element_size > pr.avail)
+          return nullptr;
+        return pr.base + element_offset;
+      };
+      // Runs body(out_vertex, element) for every vertex; stops at a bad index.
+      auto each = [&](auto&& body) {
+        for (std::uint32_t v = 0; v < n; ++v) {
+          const std::uint8_t* element = element_of(v);
+          if (element == nullptr) {
+            bad = true;
+            return;
+          }
+          body(vbase + static_cast<std::size_t>(v) * kVertexFloats, element);
         }
-        element = pr.base + element_offset;
-      }
-      offset += advance;
-      const std::uint32_t scalar = prep[e].scalar;
-      const float scale = prep[e].scale;
-
+      };
       switch (entry.kind) {
       case WalkEntry::kPos: {
-        for (std::uint32_t c = 0; c < entry.count && c < 3u; ++c)
-          out_vertex[c] =
-              decode_component_scaled(element + c * scalar, entry.format, scale);
-        if (entry.count == 2u)
-          out_vertex[2] = 0.f;
+        const std::uint32_t cnt = entry.count < 3u ? entry.count : 3u;
+        dispatch_format(entry.format, [&](auto f) {
+          constexpr unsigned F = decltype(f)::value;
+          if (cnt == 3u)
+            each([&](float* o, const std::uint8_t* el) {
+              o[0] = decode_fixed<F>(el, scale);
+              o[1] = decode_fixed<F>(el + scalar, scale);
+              o[2] = decode_fixed<F>(el + 2u * scalar, scale);
+            });
+          else
+            each([&](float* o, const std::uint8_t* el) {
+              for (std::uint32_t c = 0; c < cnt; ++c)
+                o[c] = decode_fixed<F>(el + c * scalar, scale);
+              if (cnt == 2u)
+                o[2] = 0.f;
+            });
+        });
         break;
       }
       case WalkEntry::kColor: {
-        float rgba[4];
-        decode_color(element, entry.format, rgba);
-        float* dst = out_vertex + (entry.out_slot == 0u ? 4u : 8u);
-        for (int c = 0; c < 4; ++c)
-          dst[c] = rgba[c];
+        const std::uint32_t dst = entry.out_slot == 0u ? 4u : 8u;
+        const std::uint32_t format = entry.format;
+        each([&](float* o, const std::uint8_t* el) { decode_color(el, format, o + dst); });
         break;
       }
       case WalkEntry::kTex: {
-        if (entry.out_slot < kMaxRawTex) {
-          float* dst = out_vertex + 12u + 2u * entry.out_slot;
-          dst[0] = decode_component_scaled(element, entry.format, scale);
-          dst[1] = entry.count == 2u
-                       ? decode_component_scaled(element + scalar, entry.format,
-                                                 scale)
-                       : 0.f;
+        if (entry.out_slot >= kMaxRawTex) {
+          each([](float*, const std::uint8_t*) {});
+          break;
         }
+        const std::uint32_t dst = 12u + 2u * entry.out_slot;
+        const bool two = entry.count == 2u;
+        dispatch_format(entry.format, [&](auto f) {
+          constexpr unsigned F = decltype(f)::value;
+          each([&](float* o, const std::uint8_t* el) {
+            o[dst] = decode_fixed<F>(el, scale);
+            o[dst + 1u] = two ? decode_fixed<F>(el + scalar, scale) : 0.f;
+          });
+        });
         break;
       }
       case WalkEntry::kNormal: {
-        // Normal (+ NBT binormal/tangent for emboss texgens). A single 9-part
-        // entry (direct or non-index3 indexed) holds N,B,T contiguously; index3
-        // arrives as three count==3 entries routed by normal_part.
-        auto decode3 = [&](const std::uint8_t* src, std::uint32_t dst_off) {
-          float* dst = out_vertex + dst_off / 4u;
-          for (std::uint32_t c = 0; c < 3u; ++c)
-            dst[c] = decode_component_scaled(src + c * scalar, entry.format, scale);
-        };
-        if (entry.count >= 9u) {
-          decode3(element, kVertexNormalOffset);
-          decode3(element + 3u * scalar, kVertexBinormalOffset);
-          decode3(element + 6u * scalar, kVertexTangentOffset);
-          normal_part = 3;
-        } else if (normal_part == 0u) {
-          decode3(element, kVertexNormalOffset);
-          normal_part = 1;
-        } else if (normal_part == 1u) {
-          decode3(element, kVertexBinormalOffset);
-          normal_part = 2;
-        } else if (normal_part == 2u) {
-          decode3(element, kVertexTangentOffset);
-          normal_part = 3;
-        }
+        const std::uint32_t target = nbt_dst[e];
+        dispatch_format(entry.format, [&](auto f) {
+          constexpr unsigned F = decltype(f)::value;
+          auto decode3 = [&](const std::uint8_t* s, float* dst) {
+            dst[0] = decode_fixed<F>(s, scale);
+            dst[1] = decode_fixed<F>(s + scalar, scale);
+            dst[2] = decode_fixed<F>(s + 2u * scalar, scale);
+          };
+          if (target == 3u)
+            each([&](float* o, const std::uint8_t* el) {
+              decode3(el, o + kVertexNormalOffset / 4u);
+              decode3(el + 3u * scalar, o + kVertexBinormalOffset / 4u);
+              decode3(el + 6u * scalar, o + kVertexTangentOffset / 4u);
+            });
+          else if (target < 3u) {
+            const std::uint32_t off = (target == 0u   ? kVertexNormalOffset
+                                       : target == 1u ? kVertexBinormalOffset
+                                                      : kVertexTangentOffset) / 4u;
+            each([&](float* o, const std::uint8_t* el) { decode3(el, o + off); });
+          } else
+            each([](float*, const std::uint8_t*) {});
+        });
         break;
       }
       default:
+        each([](float*, const std::uint8_t*) {});
         break;
       }
+      if (bad) {
+        ++counters.vertex_decode_failures;
+        return skip("indexed element outside resolved array");
+      }
     }
-    std::memcpy(out_vertex + 3, &posmtx_row, sizeof posmtx_row);
-    std::memcpy(out_vertex + kVertexTexMtxIdxOffset / 4u, &texmtxidx_packed,
-                sizeof texmtxidx_packed);
+    if (s_decode_mode == 2) {
+      static unsigned s_draws = 0, s_bad = 0;
+      ++s_draws;
+      if (t_decode_check.size() != plan.vertices.size() ||
+          std::memcmp(t_decode_check.data(), plan.vertices.data(), plan.vertices.size() * sizeof(float)) != 0)
+        ++s_bad;
+      if ((s_draws & 0xFFFFu) == 0u)
+        std::fprintf(stderr, "[vertex decode] %u draws compared, %u differ\n", s_draws, s_bad);
+    }
   }
 
   // Uniforms.
@@ -1467,11 +1701,26 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
         wide_2d_map(g_perspective_x_scale, ndc_min, ndc_max, &oa, &ob);
       else
         oa = g_perspective_x_scale;
-      if ((picture_tex || still_tex) && ndc_min <= -0.98f && ndc_max >= 0.98f) {
-        if (picture_tex && g_movie_pillarbox)
-          oa = g_perspective_x_scale * kMovieOverscan, ob = 0.f;  // video in 4:3 with side bars
-        else
-          yz = 1.f / g_perspective_x_scale;
+      // "Try another story!" after the credits: a 1024x512 C8 art drawn over the whole 4:3 screen.
+      const bool ortho_still = still_tex || (draw.texture.width == 1024u && draw.texture.height == 512u &&
+                                             draw.texture.format == 9u);
+      if ((picture_tex || ortho_still) && ndc_min <= -0.98f && ndc_max >= 0.98f) {
+        // Prerendered videos (#95) and full-screen 640x480 stills ("Try another story!" after the
+        // credits): two formats only, GameCube 4:3 with side bars or stretched to the window. The
+        // still used to be zoomed to the window width (sides of the art cut off, top/bottom too).
+        // The boot logos (640x480 stills) always keep 4:3 with side bars; videos and the other
+        // stills follow the option.
+        if (still_tex)
+          ++g_logo_draw_count;  // black side bars (SettingsUpdateFrame)
+        else if (ortho_still)
+          ++g_still_draw_count;
+        if (g_movie_pillarbox || still_tex) {
+          oa = g_perspective_x_scale * kMovieOverscan, ob = 0.f;  // 4:3 with side bars
+        } else {
+          oa = 1.f, ob = 0.f;  // stretched over the whole window
+        }
+      } else if (g_menu_4x3) {
+        oa = g_perspective_x_scale, ob = 0.f;  // menus in 4:3: uniform, centred
       }
     }
     c.projection[0][0] = pr[0] * oa;
@@ -1495,6 +1744,24 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
     // close to the camera (all vertices at one view z, z func ALWAYS): mapped like 2D above.
     // With g_hud_widescreen (in levels), elements in the left/right third that do not touch
     // an edge are anchored to the window edges instead of the 4:3 area.
+    // Text sheet glyphs (C4/C8 square 256/512) on one flat plane close to the camera: the subtitles
+    // of the in-engine cutscenes and the hints use z LEQUAL (the HUD path below needs ALWAYS) and were
+    // blended as 3D by frame interpolation, their letters jumbled in the in-between images (#96).
+    if ((draw.texture.format == 8u || draw.texture.format == 9u) && draw.texture.width == draw.texture.height &&
+        (draw.texture.width == 256u || draw.texture.width == 512u) && plan.vertex_count <= 64u) {
+      float z0 = 1e9f, z1 = -1e9f;
+      for (std::uint32_t v = 0; v < plan.vertex_count; ++v) {
+        const float* vx = plan.vertices.data() + static_cast<std::size_t>(v) * kVertexFloats;
+        std::uint32_t row = 0;
+        std::memcpy(&row, vx + 3, sizeof row);
+        if (row > 60u)
+          continue;
+        const float* m2 = c.transformmatrices[row + 2u];
+        const float pz = m2[0] * vx[0] + m2[1] * vx[1] + m2[2] * vx[2] + m2[3];
+        z0 = std::min(z0, pz), z1 = std::max(z1, pz);
+      }
+      plan.flat_text = z0 <= z1 && z1 - z0 < 1e-3f && z1 > -16.f;
+    }
     float x_shift = 0.f;
     float ui_scale = 1.f, ui_shift = 0.f, hud_ndc[4] = {0.f, 0.f, 0.f, 0.f};
     int edge_fill = 0;  // -1 / +1 / 2: extend this quad to the left / right / both window edges
@@ -1554,9 +1821,11 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
         const bool touch_l = ndc_min <= -touch_edge, touch_r = ndc_max >= touch_edge;
         const bool touches = touch_l || touch_r;
         const bool still_full = still_tex && ndc_min <= -0.98f && ndc_max >= 0.98f;
-        const bool movie_box = picture_tex && g_movie_pillarbox && ndc_min <= -0.98f && ndc_max >= 0.98f;
-        if (picture_tex && !movie_box && ndc_min <= -0.98f && ndc_max >= 0.98f)
-          yz = 1.f / xs;
+        const bool movie_full = picture_tex && ndc_min <= -0.98f && ndc_max >= 0.98f;
+        // Prerendered videos (#95): GameCube 4:3 with side bars, or (option off) stretched to the
+        // window; no zoom / crop any more.
+        const bool movie_box = movie_full && g_movie_pillarbox;
+        const bool movie_stretch = movie_full && !g_movie_pillarbox;
         const float center = 0.5f * (ndc_min + ndc_max);
         // Title screen: its backdrop (1024x512 CMPR, wider than the 4:3 area) comes first in each
         // of its frames. The big character art below is only for that screen: the main menu's
@@ -1667,12 +1936,17 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
           // goal / results screen: plain 4:3, nothing anchored, shifted or stretched (its box
           // grows from a thin bar whose halves would otherwise drift apart)
         } else if (movie_box) {
-          // video frame in 4:3, centred, side bars (option "Vídeos y menús en 4:3")
+          // video frame in 4:3, centred, side bars (option "Vídeos en 4:3")
           xs *= kMovieOverscan;
+        } else if (movie_stretch) {
+          xs = 1.f;  // video stretched over the whole window width
         } else if (still_full) {
-          // 640x480 still (boot logos): uniform, centred 4:3, edge columns continued to the
-          // window edges (the side bars would otherwise show the white EFB clear).
-          edge_fill = 2;
+          // 640x480 still (boot logos): 4:3 centred with black side bars, whatever the video
+          // option says.
+          ++g_logo_draw_count;
+          xs *= kMovieOverscan;  // boot logos: always 4:3, edge column under the bars
+        } else if (g_menu_4x3) {
+          // menus in 4:3 (option menus_4_3): uniform, centred, under the side bars
         } else if (loading_screen && touch_l != touch_r) {
           edge_fill = touch_l ? -1 : 1;  // uniform mapping (xs, no shift) + edge strip below
         } else if (loading_screen && !touches) {
@@ -2934,6 +3208,12 @@ bool build_sub_band(const std::vector<DrawPlan>& held, DrawPlan& band) {
   }
   band = *tpl;
   band.sub_pass = 0u;
+  band.flat_text = true;  // screen-space band: never blended by frame interpolation
+  // Untextured: the band must not resolve (and cache) the glyph sheet with the letters' palette.
+  band.has_texture = false, band.tex_data = nullptr, band.tex_available = 0u;
+  band.has_tlut = false, band.tlut_data = nullptr, band.tlut_available = 0u;
+  band.texmap_mask = 0u;
+  band.pipeline.shader.textured = 0u;
   band.vertices.resize(std::size_t(n) * 4u * kVertexFloats);
   band.indices.clear();
   // The band is in NDC already: identity position matrix and projection (depth: the first
@@ -2990,6 +3270,9 @@ bool build_sub_band(const std::vector<DrawPlan>& held, DrawPlan& band) {
   pipe.blend_enable = 1u, pipe.blend_subtract = 0u;
   pipe.src_factor = 4u, pipe.dst_factor = 5u;  // src alpha, 1 - src alpha
   pipe.color_update = 1u;
+  // The band never touches depth: written at the first letter's depth it could hide letters
+  // a line draws at a different depth (Omega's lines in Team Dark's opening).
+  pipe.depth_test = 0u, pipe.depth_update = 0u;
   return true;
 }
 // Subtitle size (option < 100%): every pass of the run is scaled in NDC about the screen's centre
@@ -3046,6 +3329,26 @@ void scale_sub_run(std::vector<DrawPlan>& held) {
 void GxCoreSink::flush_held_sub() {
   if (held_sub_.empty())
     return;
+  if (g_sub_watch) {  // debugHeroes: signature of this frame's subtitle runs (glyphs and placement)
+    static std::uint32_t s_frame = ~0u, s_acc = 0u, s_prev = 0u;
+    if (s_frame != g_hud_frame) {
+      if (s_acc != s_prev)
+        s_prev = s_acc, ++g_sub_changes;
+      s_acc = 0u, s_frame = g_hud_frame;
+    }
+    std::uint32_t h = 2166136261u;
+    auto mix = [&h](const void* data, std::size_t n) {
+      const auto* b = static_cast<const std::uint8_t*>(data);
+      for (std::size_t i = 0; i < n; ++i)
+        h = (h ^ b[i]) * 16777619u;
+    };
+    for (const DrawPlan& p : held_sub_) {
+      mix(&p.tex_address, sizeof p.tex_address);
+      mix(p.vertices.data(), p.vertices.size() * sizeof(float));
+      mix(p.constants.transformmatrices, sizeof(float) * 4u * 3u);
+    }
+    s_acc = s_acc * 131u + h;
+  }
   if (plan_observer_ != nullptr) {
     if (g_subtitle_scale < 0.999f)
       scale_sub_run(held_sub_);

@@ -24,6 +24,12 @@ extern float g_perspective_min_width;
 extern std::uint32_t g_world_draw_count;
 // New 512x512 RGBA8 texture uploads (each FMV frame is one); the runtime pillarboxes videos.
 extern std::uint32_t g_movie_draw_count;
+extern std::uint32_t g_still_draw_count;  // full-screen 1024x512 C8 stills ("Try another story!")
+extern std::uint32_t g_logo_draw_count;   // full-screen 640x480 stills (boot logos): always 4:3
+// debugHeroes event player: g_sub_watch on = g_sub_changes counts frames whose subtitle runs differ
+// from the previous frame's (a new line on screen).
+extern bool g_sub_watch;
+extern std::uint32_t g_sub_changes;
 // Running totals of consumed draws / vertices (render thread writes; readers sample).
 extern std::uint64_t g_total_draws;
 extern std::uint64_t g_total_vertices;
@@ -86,6 +92,7 @@ void set_opt_texture_mipped(unsigned slot, std::uint32_t w, std::uint32_t h, con
 extern bool g_texture_smooth;
 // Full-screen videos in 4:3 with side bars (else zoomed to fill a wider window).
 extern bool g_movie_pillarbox;
+extern bool g_menu_4x3;
 extern unsigned g_texture_anisotropy;
 // Texture substitution (e.g. controller button icons). Called once per newly decoded texture
 // with its content hash and decoded RGBA8 level 0. Return true after filling out (RGBA8,

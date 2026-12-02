@@ -1,4 +1,5 @@
 // CPU-side machine state: timebase, decrementer, SPRs, MSR, exception delivery, indirect calls.
+#include <thread>
 #include "runtime.h"
 
 #include "ppc_symbols.h"
@@ -432,9 +433,34 @@ void ppc_interrupt_check(PPCContext& ctx, uint8_t*, uint32_t resume_pc) {
             const uint64_t slept = TimebaseNow() - t;
             g_idle_tb += slept;
             g_idle_total_tb.fetch_add(slept, std::memory_order_relaxed);
+        } else {
+            // the next event is close: give the CPU to the render thread meanwhile (few-core CPUs)
+            std::this_thread::yield();
         }
         RaiseIrq();
     }
+}
+
+// The game thread spins on GPU progress (RenderWare's draw-sync token check, fn_801B2894): sleep
+// until the render thread completes a fence (GpuFenceDone -> WakeIdle) instead, at most 0.25 ms and
+// never past the next device / decrementer event. Spinning took ~25% of the game thread in levels and
+// competed with the render thread on CPUs with few cores. SH_GPU_SPIN=1: spin as before.
+void sh::IdleForGpu() {
+    static const bool spin = std::getenv("SH_GPU_SPIN") != nullptr;
+    if (spin)
+        return;
+    const uint64_t t = TimebaseNow();
+    uint64_t deadline = NextDeviceDeadline();
+    if (g_dec_armed && g_dec_deadline < deadline)
+        deadline = g_dec_deadline;
+    if (deadline <= t + kTimebaseHz / 20000)  // under 50 us away: just go on
+        return;
+    const uint64_t wait_tb = std::min<uint64_t>(deadline - t, kTimebaseHz / 4000);
+    plat::IdleWait(wait_tb * 1000000000ull / kTimebaseHz);
+    const uint64_t slept = TimebaseNow() - t;
+    g_idle_tb += slept;
+    g_idle_total_tb.fetch_add(slept, std::memory_order_relaxed);
+    RaiseIrq();  // the caller's loop runs ppc_interrupt_check: PE token, devices
 }
 
 void ppc_mtmsr(PPCContext& ctx, uint8_t* base, uint32_t value, uint32_t next_pc) {

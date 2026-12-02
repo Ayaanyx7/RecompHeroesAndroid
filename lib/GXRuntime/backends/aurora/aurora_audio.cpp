@@ -2,6 +2,8 @@
 #include "aurora_backend_private.h"
 #include <SDL3/SDL_audio.h>
 #include <SDL3/SDL_timer.h>
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #ifndef _WIN32
 #include <atomic>
@@ -93,20 +95,29 @@ void aurora_backend_audio_push(const s16* samples, u32 frames) {
     gx_aurora::g_audio_push_count++;
 
     int queued = SDL_GetAudioStreamQueued(gx_aurora::g_audio_stream);
-    unsigned waited_ms = 0;
-    while (queued > max_queued_bytes && waited_ms < 20u) {
+    // The DSP makes samples on the real-time clock (DspUpdate); the device runs on its own clock.
+    // Dynamic rate control keeps the queue near the middle of [prebuffer, max]: up to 0.5 % faster
+    // or slower playback (inaudible), so clock drift never empties or overfills it.
+    {
+        const int target = (prebuffer_bytes + max_queued_bytes) / 2;
+        const int span = std::max(max_queued_bytes - target, 1);
+        const float err = std::clamp(static_cast<float>(queued - target) / static_cast<float>(span), -1.f, 1.f);
+        const float ratio = 1.f + 0.005f * err;
+        static float s_ratio = 1.f;
+        if (std::fabs(ratio - s_ratio) > 0.0005f && SDL_SetAudioStreamFrequencyRatio(gx_aurora::g_audio_stream, ratio))
+            s_ratio = ratio;
+    }
+    // Last resort, the queue past its limit anyway (SDL's silent disk/dummy drivers, a stalled
+    // device): the block is dropped. The game never waits on audio (waiting here paced the whole
+    // game to the device: videos at 10-20 fps).
+    if (queued > max_queued_bytes) {
         gx_aurora::g_audio_throttle_count++;
         if (gx_aurora::g_audio_queue_log &&
-            (gx_aurora::g_audio_throttle_count <= 8 ||
-             (gx_aurora::g_audio_throttle_count % 100) == 0))
-            std::fprintf(stderr,
-                         "[audio-queue] throttle push=%llu waits=%llu queued=%d "
-                         "max=%d\n",
+            (gx_aurora::g_audio_throttle_count <= 8 || (gx_aurora::g_audio_throttle_count % 100) == 0))
+            std::fprintf(stderr, "[audio-queue] drop push=%llu drops=%llu queued=%d max=%d\n",
                          gx_aurora::g_audio_push_count, gx_aurora::g_audio_throttle_count, queued,
                          max_queued_bytes);
-        SDL_Delay(1);
-        waited_ms++;
-        queued = SDL_GetAudioStreamQueued(gx_aurora::g_audio_stream);
+        return;
     }
 
     const bool low_queue =

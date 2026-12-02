@@ -40,6 +40,7 @@ struct GxEvent {
     std::uint64_t sync_id;
     void (*fence_cb)(std::uint32_t) = nullptr;
     std::int64_t issued_ns = 0;  // Fence: steady_clock time the game issued it (perf.log latency)
+    bool early = false;          // Fence completed ahead of its chunk (early_fences)
 };
 
 struct GxChunk {
@@ -129,7 +130,7 @@ void feed_piece(const std::uint8_t* p, std::size_t n);
 // holding a busy game slowed it down (a load spike once held every frame ~14 ms for 20 s).
 double pace_wait(std::int64_t retrace_ns, std::int64_t now_ns, double* lat_out);
 
-void pace_present(std::int64_t retrace_ns) {
+void pace_present(std::int64_t retrace_ns, std::int64_t handed_ns) {
     if (!g_pace_presents.load(std::memory_order_relaxed) || retrace_ns == 0 || interp::active() || g_should_quit)
         return;
     using namespace std::chrono;
@@ -147,9 +148,65 @@ void pace_present(std::int64_t retrace_ns) {
             static FILE* f = std::fopen("pace.log", "w");
             const std::int64_t p = duration_cast<nanoseconds>(steady_clock::now().time_since_epoch()).count();
             if (f != nullptr)
-                std::fprintf(f, "r %lld p %lld ready %.3f lat %.3f\n", static_cast<long long>(retrace_ns),
-                             static_cast<long long>(p), ready, lat);
+                std::fprintf(f, "r %lld p %lld ready %.3f lat %.3f handed %.3f\n", static_cast<long long>(retrace_ns),
+                             static_cast<long long>(p), ready, lat,
+                             static_cast<double>(handed_ns - retrace_ns) * 1e-6);
         }
+    }
+}
+
+void complete_fence(GxEvent& ev);
+// Fences queued behind the present being paced: the game waits on them (RenderWare sets a draw-sync
+// token right after GXCopyDisp and spins on it) while this thread sleeps until the pacing point, so
+// the game stood still 1.3-4.3 ms a frame. A fence only promises that the commands before it have
+// read guest memory; when everything before it in the queued chunks just sets registers (NOP, CP,
+// direct XF, BP, vertex-cache invalidate: nothing read from guest memory), it is completed now.
+// Caller holds g_mutex.
+bool fifo_registers_only(const std::vector<std::uint8_t>& f, std::size_t from, std::size_t to) {
+    std::size_t i = from;
+    while (i < to) {
+        const std::uint8_t op = f[i];
+        std::size_t len;
+        if (op == 0x00u || op == 0x48u)
+            len = 1;
+        else if (op == 0x08u)
+            len = 6;
+        else if (op == 0x61u) {
+            // BP 0x52: EFB copy. To a texture it writes guest memory; to the XFB (bit 14, the
+            // display copy of GXCopyDisp right after the present) it does not.
+            if (i + 4 < to && f[i + 1] == 0x52u && (f[i + 3] & 0x40u) == 0u)
+                return false;
+            len = 5;
+        }
+        else if (op == 0x10u) {
+            if (i + 5 > to)
+                return false;
+            const std::uint32_t hdr = (std::uint32_t(f[i + 1]) << 24) | (std::uint32_t(f[i + 2]) << 16) |
+                                      (std::uint32_t(f[i + 3]) << 8) | std::uint32_t(f[i + 4]);
+            len = 5 + ((hdr >> 16) + 1u) * 4u;
+        } else
+            return false;
+        if (i + len > to)
+            return false;
+        i += len;
+    }
+    return true;
+}
+void early_fences_locked() {
+    for (auto& cp : g_ready) {
+        GxChunk& c = *cp;
+        std::size_t pos = 0;
+        for (GxEvent& ev : c.events) {
+            if (ev.type != GxEventType::Fence || !fifo_registers_only(c.fifo, pos, ev.fifo_offset))
+                return;
+            pos = ev.fifo_offset;
+            if (!ev.early) {
+                complete_fence(ev);
+                ev.early = true;
+            }
+        }
+        if (!fifo_registers_only(c.fifo, pos, c.fifo.size()))
+            return;
     }
 }
 
@@ -161,7 +218,9 @@ double pace_wait(std::int64_t retrace_ns, std::int64_t now_ns, double* lat_out) 
     static int s_pause = 0;  // frames left without pacing
     const std::int64_t gap = retrace_ns - s_last_retrace;
     s_last_retrace = retrace_ns;
-    if (gap > 17500000 || gap < 15800000)  // missed (or an early) retrace: the game is busy / loading
+    // A missed (or early) retrace: no pacing for a second. (Pausing only 2 frames on a lone miss
+    // measured smoother on a loaded PC but felt worse in play: reverted.)
+    if (gap > 17500000 || gap < 15800000)
         s_pause = 60;
     if (ready < 0.0 || ready > 33.0)  // no usable retrace (a stall)
         return ready;
@@ -195,12 +254,27 @@ double pace_wait(std::int64_t retrace_ns, std::int64_t now_ns, double* lat_out) 
     *lat_out = s_lat;
     const auto target = steady_clock::time_point(
         duration_cast<steady_clock::duration>(nanoseconds(retrace_ns + static_cast<std::int64_t>(s_lat * 1e6))));
+    static const bool s_early = [] {
+        // Off by default: measured no gain (the fence after the present completes early, but the
+        // next one has draws before it and still waits; the game's wait falls in its idle time).
+        const char* e = std::getenv("SH_EARLY_FENCES");
+        return e != nullptr && *e == '1';
+    }();
     for (;;) {
         const auto now = steady_clock::now();
         if (now >= target || g_should_quit)
             break;
         const auto left = target - now;
-        if (left > microseconds(1500))
+        if (s_early) {
+            std::unique_lock lk(g_mutex);
+            early_fences_locked();
+            if (left > microseconds(1500))  // woken by the next chunk the game publishes
+                g_ready_cv.wait_for(lk, left - microseconds(1200));
+            else {
+                lk.unlock();
+                std::this_thread::yield();
+            }
+        } else if (left > microseconds(1500))
             std::this_thread::sleep_for(left - microseconds(1200));
         else
             std::this_thread::yield();
@@ -235,6 +309,21 @@ void feed_piece(const std::uint8_t* p, std::size_t n) {
 using PerfClock = std::chrono::steady_clock;
 double ms_since(PerfClock::time_point t) { return std::chrono::duration<double, std::milli>(PerfClock::now() - t).count(); }
 
+void complete_fence(GxEvent& ev) {
+    g_fences_pending.fetch_sub(1, std::memory_order_relaxed);
+    if (ev.fence_cb)
+        ev.fence_cb(static_cast<std::uint32_t>(ev.sync_id));
+    const auto now = PerfClock::now().time_since_epoch();
+    const std::uint64_t us =
+        static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(now).count() -
+                                   ev.issued_ns) / 1000u;
+    g_fence_count.fetch_add(1, std::memory_order_relaxed);
+    g_fence_total_us.fetch_add(us, std::memory_order_relaxed);
+    std::uint64_t prev = g_fence_max_us.load(std::memory_order_relaxed);
+    while (us > prev && !g_fence_max_us.compare_exchange_weak(prev, us, std::memory_order_relaxed)) {
+    }
+}
+
 void process(GxChunk& c) {
     std::size_t pos = 0;
     for (const GxEvent& ev : c.events) {
@@ -246,7 +335,7 @@ void process(GxChunk& c) {
         pos = ev.fifo_offset;
         switch (ev.type) {
         case GxEventType::Present: {
-            pace_present(ev.issued_ns);
+            pace_present(ev.issued_ns, static_cast<std::int64_t>(ev.sync_id));
             interp::note_retrace(ev.issued_ns);
             const auto t = PerfClock::now();
             aurora_backend_present_impl();
@@ -264,21 +353,10 @@ void process(GxChunk& c) {
             shadow_frontend_call_display_list(c.data.data() + ev.data_offset,
                                               static_cast<u32>(ev.data_size));
             break;
-        case GxEventType::Fence: {
-            g_fences_pending.fetch_sub(1, std::memory_order_relaxed);
-            if (ev.fence_cb)
-                ev.fence_cb(static_cast<std::uint32_t>(ev.sync_id));
-            const auto now = PerfClock::now().time_since_epoch();
-            const std::uint64_t us =
-                static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(now).count() -
-                                           ev.issued_ns) / 1000u;
-            g_fence_count.fetch_add(1, std::memory_order_relaxed);
-            g_fence_total_us.fetch_add(us, std::memory_order_relaxed);
-            std::uint64_t prev = g_fence_max_us.load(std::memory_order_relaxed);
-            while (us > prev && !g_fence_max_us.compare_exchange_weak(prev, us, std::memory_order_relaxed)) {
-            }
+        case GxEventType::Fence:
+            if (!ev.early)
+                complete_fence(const_cast<GxEvent&>(ev));
             break;
-        }
         case GxEventType::Sync:
             {
                 std::lock_guard lk(g_mutex);
@@ -325,6 +403,10 @@ void gx_thread_display_list(const void* data, u32 size) {
 void gx_thread_present() {
     GxEvent ev{g_cur->fifo.size(), GxEventType::Present, 0, 0, 0};
     ev.issued_ns = g_retrace_source != nullptr ? g_retrace_source() : 0;  // Present: its retrace
+    // pace.log: when the game handed this frame over (ready - handed = render-thread lag)
+    ev.sync_id = static_cast<std::uint64_t>(
+        std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch())
+            .count());
     g_cur->events.push_back(ev);
     {
         std::lock_guard lk(g_mutex);

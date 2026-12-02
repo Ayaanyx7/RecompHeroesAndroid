@@ -23,6 +23,8 @@ extern "C" {
 
 #include "platform.h"
 
+void FrameTrace(const char* what, unsigned arg);  // hle.cpp: SH_FRAME_TRACE
+
 namespace sh {
 namespace {
 
@@ -850,6 +852,7 @@ std::atomic<uint32_t> g_pe_async{0};  // bit 0 finish, bit 1 token
 std::atomic<uint32_t> g_pe_async_token{0};
 
 void GpuFenceDone(bool is_token, uint16_t token) {  // any thread
+    ::FrameTrace(is_token ? "tokendone" : "finishdone", token);
     if (is_token) {
         g_pe_async_token.store(token);
         g_pe_async.fetch_or(2u);

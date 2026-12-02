@@ -480,7 +480,9 @@ void AramDma() {
     if (ram) {
         for (uint32_t i = 0; i < len; i++) {
             const uint32_t addr = ar + i;
-            if (addr >= 0x01000000u) {  // no expansion ARAM
+            // No expansion ARAM for the game (its size probe sees none): above 16 MB writes are
+            // dropped and reads see the host-only area (zero until the runtime fills it).
+            if (addr >= kAramHostBase && (!to_mram || addr >= g_aram.size())) {
                 if (to_mram)
                     ram[i] = 0;
                 continue;
@@ -532,8 +534,14 @@ void AiStartBlock(uint64_t now) {
 
 }  // namespace
 
+// 16 MB of ARAM plus 1 MB the game never allocates (it sizes ARAM itself): the runtime keeps data
+// it builds for the game's DMA loaders there (retargeted animations).
+uint8_t* AramPtr(uint32_t addr, uint32_t len) {
+    return addr <= g_aram.size() && len <= g_aram.size() - addr ? g_aram.data() + addr : nullptr;
+}
+
 void DspInit() {
-    g_aram.assign(0x01000000u, 0);
+    g_aram.assign(kAramHostBase + 0x00100000u, 0);
     std::memset(g_regs, 0, sizeof(g_regs));
     g_csr = 0;
     g_state = DspState::Reset;

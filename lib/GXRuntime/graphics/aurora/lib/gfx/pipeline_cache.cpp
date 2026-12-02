@@ -1036,10 +1036,16 @@ static void finish_pending_pipeline(PipelineRef hash, uint32_t firstFrameUsed, w
                                     bool async) {
   {
     std::lock_guard lock{g_pipelineMutex};
-    g_pipelines.try_emplace(hash, CachedPipeline{
-                                      .pipeline = std::move(result),
-                                      .firstFrameUsed = firstFrameUsed,
-                                  });
+    // A failed compile left a null pipeline for good: its draws were skipped until the game was
+    // restarted (a prerendered video black with sound, #95). Not cached: the next draw that needs
+    // it queues it again, up to 3 tries.
+    static absl::flat_hash_map<PipelineRef, uint8_t> s_failed;
+    const bool retry = !result && ++s_failed[hash] <= 3u;
+    if (!retry)
+      g_pipelines.try_emplace(hash, CachedPipeline{
+                                        .pipeline = std::move(result),
+                                        .firstFrameUsed = firstFrameUsed,
+                                    });
     g_pendingPipelines.erase(hash);
     if (async) {
       --g_asyncInFlight;

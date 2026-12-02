@@ -80,6 +80,9 @@ void capture_end();
 bool capture_empty(const Capture* c);
 // vs: other vertex constants for these draws (null: the recorded ones).
 void capture_replay(const Capture* c, const gxruntime::gxcore::VertexShaderConstants* vs);
+// The same with other vertex bytes (same layout and count): meshes the game skins on the CPU.
+void capture_replay_verts(const Capture* c, const gxruntime::gxcore::VertexShaderConstants* vs, const float* verts,
+                          size_t floats);
 // Drop the texture cache + reset its stats (start of a replay run).
 void reset_texture_cache();
 

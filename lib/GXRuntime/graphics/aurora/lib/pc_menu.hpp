@@ -39,6 +39,8 @@ extern "C" struct AuroraRecompMenu {
   int* frame_rate;            // presents per second: 60 original, more = frame interpolation
   bool* pad_led;              // controller light bar in the team's colours
   bool* skip_intro;           // Otros: boot past the logos and PRESS START, the save loaded, to the main menu
+  int* custom_team;           // Otros: [3] speed / fly / power character (0 so .. 11 be), -1 = the team's own
+  bool* menus_4x3;            // 16:9: menus (outside levels) in 4:3 with side bars; pillarbox_2d = videos
 };
 
 // Art of the PC menu, provided by the game runtime (runtime/src/menu_assets.cpp; layout shared with
