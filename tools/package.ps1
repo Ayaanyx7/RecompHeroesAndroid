@@ -86,6 +86,8 @@ Para cambiarlo, pon un PNG con el mismo nombre en la carpeta custom\ junto al ex
 - pc_settings_title.png / pc_settings_title_hd.png: titulo "PC Settings" (el HD con un pack de texturas activo).
 - buttons\xbox_<hash>.png / playstation_<hash>.png: iconos de botones.
 - Cualquier tamano; se usa al reiniciar. Borralo de custom\ para volver al del recomp.
+- custom\ es solo tuyo: el juego nunca escribe ahi. Lo que genera desde tu disco va a cache\
+  y se rehace solo al actualizar. Para editar algo de cache\, copialo a custom\.
 
 Arte del launcher (carpeta launcher\ junto al exe):
 - Por defecto van en Launcher.pak (junto al exe, no lo borres). Un archivo en launcher\ manda sobre el .pak.

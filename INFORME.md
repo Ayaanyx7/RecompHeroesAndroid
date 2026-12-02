@@ -687,6 +687,11 @@ Ayudas de prueba: `SH_FULL_BLAST=1` mantiene llena la barra de Team Blast (float
 
 - Linux en WSL2 con GPU real: Mesa 24.3.4 compilado solo con dzn (Vulkan sobre D3D12, `/opt/mesa-dzn`, x11+wayland). Parche local: `fullDrawIndexUint32 = true` y `maxDrawIndexedIndexValue = UINT32_MAX` (Dawn exige índices de 32 bits completos; D3D12 los tiene). Arranque: `VK_ICD_FILENAMES=/opt/mesa-dzn/share/vulkan/icd.d/dzn_icd.x86_64.json LD_LIBRARY_PATH=/usr/lib/wsl/lib SDL_VIDEO_DRIVER=wayland`. Con X11 (XWayland) presentar cuesta mucho (20-36 fps); con Wayland 53-58 fps en ventana 1280x960 en WSLg. Sin pantalla (Xvfb) el juego da 60 estables: hilo del juego 3,2 ms, render 6 ms.
 
+## v0.9.1 (2026-12-02, publicada)
+- CPU para PCs flojos (espera a GPU sin girar, decodificación de vértices, memcpy/memset nativos), vídeos y menús 4:3 por separado, logos siempre 4:3, "Saltar logos" solo logos, sin bordes blancos/negros al volver a la intro, ritmo 60 FPS de 0.9.0, fuente HD en "Save successful" y selección de partida. Commit a82f4a0, tag v0.9.1, paquetes en dist\pkg091 y dist-linux.
+
+- Instalaciones limpias al actualizar (override 0.9.1): el juego ya no escribe en custom\ (solo del jugador). Lo generado desde el disco (menu_text, acentos HD, botones/iconos) va a cache\ junto al exe; cache\version.txt guarda la versión y si no coincide cache\ se borra entera y se rehace. Orden de carga: custom\ -> pak -> cache\. Lo que versiones anteriores generaron en custom\ (hd_font_accents.png, menu_text\) se mueve una vez a custom\_generado_antiguo\ (se renombra, nada se borra). Paks y programa los reemplaza el actualizador.
+
 ## Super Sonic en vivo con L1 (#129, 2026-12-01)
 
 - debugHeroes: L1 / F2 en fase transforman Sonic <-> Super Sonic sin recargar.

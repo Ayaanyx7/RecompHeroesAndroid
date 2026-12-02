@@ -32,11 +32,59 @@ std::filesystem::path CustomDir() {
     return dir;
 }
 
-// SH_NO_CUSTOM=1 (automated tests): ignore custom\ (read the pak / generate, write nothing there).
+// SH_NO_CUSTOM=1 (automated tests): ignore custom\ and cache\ (read the pak / generate, write nothing).
 bool IgnoreCustom() {
     static const bool ignore = plat::HasEnv("SH_NO_CUSTOM");
     return ignore;
 }
+
+#ifndef SH_VERSION
+#define SH_VERSION "dev"
+#endif
+
+// Files earlier versions generated into custom\ (pure caches, never meant to be edited): moved once
+// to custom\_generado_antiguo\ (not deleted) so they can't hide newer art or carry old bugs.
+void MoveOldGenerated() {
+    std::error_code ec;
+    const auto old = CustomDir() / "_generado_antiguo";
+    for (const char* name : {"hd_font_accents.png", "menu_text"}) {
+        const auto src = CustomDir() / name;
+        if (!std::filesystem::exists(src, ec))
+            continue;
+        std::filesystem::create_directories(old, ec);
+        auto dst = old / name;
+        for (int i = 2; std::filesystem::exists(dst, ec); ++i)
+            dst = old / (std::string(name) + "." + std::to_string(i));
+        std::filesystem::rename(src, dst, ec);
+        Log("custom: %s generado por una version anterior -> _generado_antiguo%s", name, ec ? " (fallo)" : "");
+    }
+}
+
+// cache\ next to the exe: what the game builds from the player's disc (menu text, accents, button
+// art the pak lacks). custom\ is only for the player's own files. The cache is rebuilt whenever the
+// version changes: an update never keeps files made by an older build.
+std::filesystem::path CacheDir() {
+    static const std::filesystem::path dir = [] {
+        const auto c = plat::ExeDir() / "cache";
+        const auto stamp = c / "version.txt";
+        std::string have;
+        {
+            std::ifstream f(stamp);
+            std::getline(f, have);
+        }
+        if (have != SH_VERSION && !IgnoreCustom()) {
+            std::error_code ec;
+            std::filesystem::remove_all(c, ec);  // only ever holds generated files
+            std::filesystem::create_directories(c, ec);
+            std::ofstream(stamp) << SH_VERSION << "\n";
+            MoveOldGenerated();
+            Log("cache: nueva version %s, cache rehecha", SH_VERSION);
+        }
+        return c;
+    }();
+    return dir;
+}
+
 
 #ifndef _WIN32
 // PNG decode through SDL (Linux: the pak and custom/ hold PNG; JPEG is only in the Windows launcher).
@@ -136,14 +184,22 @@ bool DecodePng(const std::vector<uint8_t>& png, std::vector<uint8_t>& rgba, uint
 
 }  // namespace
 
+bool LoadFileRgba(const std::filesystem::path& path, std::vector<uint8_t>& rgba, uint32_t& w, uint32_t& h);
+
+// The player's custom\ file, else the pak's, else one the game generated earlier (cache\).
 bool CustomLoad(const std::string& name, std::vector<uint8_t>& rgba, uint32_t& w, uint32_t& h) {
-    const auto path = CustomDir() / name;
     std::error_code ec;
-    if (IgnoreCustom() || !std::filesystem::is_regular_file(path, ec)) {
-        const auto& pak = Pak();
-        const auto it = pak.find(name);
-        return it != pak.end() && DecodePng(it->second, rgba, w, h);
-    }
+    if (!IgnoreCustom() && std::filesystem::is_regular_file(CustomDir() / name, ec))
+        return LoadFileRgba(CustomDir() / name, rgba, w, h);
+    const auto& pak = Pak();
+    if (const auto it = pak.find(name); it != pak.end())
+        return DecodePng(it->second, rgba, w, h);
+    if (!IgnoreCustom() && std::filesystem::is_regular_file(CacheDir() / name, ec))
+        return LoadFileRgba(CacheDir() / name, rgba, w, h);
+    return false;
+}
+
+bool LoadFileRgba(const std::filesystem::path& path, std::vector<uint8_t>& rgba, uint32_t& w, uint32_t& h) {
 #ifndef _WIN32
     std::ifstream f(path, std::ios::binary);
     const std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
@@ -178,14 +234,14 @@ bool CustomLoad(const std::string& name, std::vector<uint8_t>& rgba, uint32_t& w
 void CustomSave(const std::string& name, const std::vector<uint8_t>& rgba, uint32_t w, uint32_t h) {
     if (w == 0 || h == 0 || rgba.size() < size_t(w) * h * 4 || IgnoreCustom())
         return;
-    const auto path = CustomDir() / name;
+    const auto path = CacheDir() / name;  // generated: cache\, never custom\ (the player's)
     std::error_code ec;
     std::filesystem::create_directories(path.parent_path(), ec);
     if (std::filesystem::exists(path, ec))
-        return;  // never overwrite the player's edits
+        return;
 #ifndef _WIN32
     if (SavePng(path, rgba, w, h))
-        Log("custom: %s creado (editable)", name.c_str());
+        Log("cache: %s generado (copialo a custom\\ para editarlo)", name.c_str());
 #else
     EnsureGdiplus();
     Gdiplus::Bitmap bmp((INT)w, (INT)h, PixelFormat32bppARGB);
@@ -206,7 +262,7 @@ void CustomSave(const std::string& name, const std::vector<uint8_t>& rgba, uint3
     bmp.UnlockBits(&bd);
     static const CLSID kPng = {0x557cf406, 0x1a04, 0x11d3, {0x9a, 0x73, 0x00, 0x00, 0xf8, 0x1e, 0xf3, 0x2e}};
     if (bmp.Save(path.c_str(), &kPng, nullptr) == Gdiplus::Ok)
-        Log("custom: %s creado (editable)", name.c_str());
+        Log("cache: %s generado (copialo a custom\\ para editarlo)", name.c_str());
 #endif
 }
 
@@ -237,7 +293,7 @@ void CustomReplace(const std::string& name, const std::vector<uint8_t>& rgba, ui
     if (IgnoreCustom())
         return;
     std::error_code ec;
-    std::filesystem::remove(CustomDir() / name, ec);
+    std::filesystem::remove(CacheDir() / name, ec);
     CustomSave(name, rgba, w, h);
 }
 
