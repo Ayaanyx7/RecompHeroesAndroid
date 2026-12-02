@@ -366,8 +366,11 @@ void test_vertex_texmtxidx_and_nbt() {
   std::uint32_t ti = 0;
   std::memcpy(&ti, vtx + gxc::kVertexTexMtxIdxOffset / 4u, sizeof ti);
   CHECK(ti == 33u);
-  CHECK(vtx[gxc::kVertexBinormalOffset / 4u + 1u] == 2.f);
-  CHECK(vtx[gxc::kVertexTangentOffset / 4u + 2u] == 3.f);
+  float bn[3], tg[3];
+  gxc::load_half3(vtx + gxc::kVertexBinormalOffset / 4u, bn);
+  gxc::load_half3(vtx + gxc::kVertexTangentOffset / 4u, tg);
+  CHECK(bn[1] == 2.f);
+  CHECK(tg[2] == 3.f);
 }
 
 // Item 5: Color0/Color1 texgens drive the texcoord from a lit color channel

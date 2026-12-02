@@ -144,8 +144,8 @@ std::uint32_t g_sub_changes = 0;
 std::uint64_t g_total_draws = 0;
 std::uint64_t g_total_vertices = 0;
 bool g_prof_on = std::getenv("SH_DECODE_PROF") != nullptr;
-static std::uint64_t g_prof_ns[8];
-void prof_add(unsigned slot, std::uint64_t ns) { g_prof_ns[slot & 7u] += ns; }
+static std::uint64_t g_prof_ns[9];
+void prof_add(unsigned slot, std::uint64_t ns) { g_prof_ns[slot < 9u ? slot : 8u] += ns; }
 std::uint64_t prof_now() {
   return std::uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(
                            std::chrono::steady_clock::now().time_since_epoch())
@@ -179,9 +179,9 @@ static void prof_frame() {
     std::fclose(f);
   }
   if (FILE* f = std::fopen("decodeprof.txt", "a")) {
-    std::fprintf(f, "  entradas: payload %.2f MB, spans %.2f MB (unicos %.2f MB) por frame%c",
+    std::fprintf(f, "  entradas: payload %.2f MB, spans %.2f MB (unicos %.2f MB) por frame, draws NBT %.1f%c",
                  g_prof_payload / double(s_frames) / 1048576.0, g_prof_span / double(s_frames) / 1048576.0,
-                 g_prof_span_uniq / double(s_frames) / 1048576.0, 10);
+                 g_prof_span_uniq / double(s_frames) / 1048576.0, g_prof_ns[8] / double(s_frames), 10);
     std::fclose(f);
   }
   g_prof_span = g_prof_span_uniq = g_prof_payload = 0;
@@ -902,6 +902,8 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
   key.has_vertex_normal = walk.has_normal ? 1u : 0u;
   key.has_vertex_binormal = walk.has_nbt ? 1u : 0u;
   key.has_vertex_tangent = walk.has_nbt ? 1u : 0u;
+  if (g_prof_on && walk.has_nbt)
+    prof_add(8, 1);
 
   // Lighting key (S15). LitChannel bitfields (XFMemory.h): matsource@0,
   // enablelighting@1, lightMask0_3@2, ambsource@6, diffusefunc@7, attnfunc@9,
@@ -1286,9 +1288,14 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
           // entry (direct or non-index3 indexed) holds N,B,T contiguously; index3
           // arrives as three count==3 entries routed by normal_part.
           auto decode3 = [&](const std::uint8_t* src, std::uint32_t dst_off) {
-            float* dst = out_vertex + dst_off / 4u;
+            float v[3];
             for (std::uint32_t c = 0; c < 3u; ++c)
-              dst[c] = decode_component_scaled(src + c * scalar, entry.format, scale);
+              v[c] = decode_component_scaled(src + c * scalar, entry.format, scale);
+            float* dst = out_vertex + dst_off / 4u;
+            if (dst_off == kVertexNormalOffset)
+              std::memcpy(dst, v, sizeof v);
+            else
+              store_half3(v, dst);  // binormal / tangent
           };
           if (entry.count >= 9u) {
             decode3(element, kVertexNormalOffset);
@@ -1461,17 +1468,22 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
             dst[1] = decode_fixed<F>(s + scalar, scale);
             dst[2] = decode_fixed<F>(s + 2u * scalar, scale);
           };
+          auto decode3h = [&](const std::uint8_t* s, float* dst) {  // binormal / tangent: halves
+            float v[3];
+            decode3(s, v);
+            store_half3(v, dst);
+          };
           if (target == 3u)
             each([&](float* o, const std::uint8_t* el) {
               decode3(el, o + kVertexNormalOffset / 4u);
-              decode3(el + 3u * scalar, o + kVertexBinormalOffset / 4u);
-              decode3(el + 6u * scalar, o + kVertexTangentOffset / 4u);
+              decode3h(el + 3u * scalar, o + kVertexBinormalOffset / 4u);
+              decode3h(el + 6u * scalar, o + kVertexTangentOffset / 4u);
             });
+          else if (target == 0u)
+            each([&](float* o, const std::uint8_t* el) { decode3(el, o + kVertexNormalOffset / 4u); });
           else if (target < 3u) {
-            const std::uint32_t off = (target == 0u   ? kVertexNormalOffset
-                                       : target == 1u ? kVertexBinormalOffset
-                                                      : kVertexTangentOffset) / 4u;
-            each([&](float* o, const std::uint8_t* el) { decode3(el, o + off); });
+            const std::uint32_t off = (target == 1u ? kVertexBinormalOffset : kVertexTangentOffset) / 4u;
+            each([&](float* o, const std::uint8_t* el) { decode3h(el, o + off); });
           } else
             each([](float*, const std::uint8_t*) {});
         });
@@ -2645,10 +2657,8 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
         for (std::uint32_t k = 0; k < 3u; ++k)
           cached->normal[k] = last[kVertexNormalOffset / 4u + k];
       if (walk.has_nbt) {
-        for (std::uint32_t k = 0; k < 3u; ++k) {
-          cached->binormal[k] = last[kVertexBinormalOffset / 4u + k];
-          cached->tangent[k] = last[kVertexTangentOffset / 4u + k];
-        }
+        load_half3(last + kVertexBinormalOffset / 4u, cached->binormal);
+        load_half3(last + kVertexTangentOffset / 4u, cached->tangent);
       }
     }
   }

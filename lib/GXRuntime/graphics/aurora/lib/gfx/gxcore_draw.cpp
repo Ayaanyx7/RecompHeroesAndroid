@@ -398,14 +398,14 @@ auto build_pipeline(const PipelineConfig& config, Finish&& finish) {
   }
   if (uber || ((has_emboss || gxc::shader_texgen_uses_row(key.shader, 4u)) && key.shader.has_vertex_binormal != 0)) {
     attributes.push_back(wgpu::VertexAttribute{
-        .format = wgpu::VertexFormat::Float32x3,
+        .format = wgpu::VertexFormat::Float16x4,
         .offset = gxc::kVertexBinormalOffset,
         .shaderLocation = 10,
     });
   }
   if (uber || ((has_emboss || gxc::shader_texgen_uses_row(key.shader, 3u)) && key.shader.has_vertex_tangent != 0)) {
     attributes.push_back(wgpu::VertexAttribute{
-        .format = wgpu::VertexFormat::Float32x3,
+        .format = wgpu::VertexFormat::Float16x4,
         .offset = gxc::kVertexTangentOffset,
         .shaderLocation = 11,
     });

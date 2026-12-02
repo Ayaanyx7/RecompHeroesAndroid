@@ -12,6 +12,7 @@
 // include this file.
 
 #include <cstdint>
+#include <cstring>
 #include <string>
 #include <type_traits>
 #include <vector>
@@ -340,8 +341,10 @@ static_assert(sizeof(PixelShaderConstants) == (4 + 4 + 1 + 1 + 1 + 1 + 3 + 6 + 8
 // colors never carry more than 8 bits per channel, so this is lossless and the vertex is 96 bytes
 // instead of 120 (special stages push ~100k vertices a frame through the staging buffer, #1).
 // The word is kept in a float slot: copy it bitwise (memcpy / vector copy), never do math on it.
+// Binormal / tangent (emboss inputs only, unused by the game's draws seen so far) are four
+// half floats each (x, y, z, 0; read as float16x4): 88 bytes per vertex instead of 96.
 inline constexpr std::uint32_t kVertexFloats =
-    3 + 1 + 1 + 1 + 2 * kMaxRawTex + 3 + 1 + 3 + 3;
+    3 + 1 + 1 + 1 + 2 * kMaxRawTex + 3 + 1 + 2 + 2;
 inline constexpr std::uint32_t kVertexStrideBytes = kVertexFloats * 4;
 inline constexpr std::uint32_t kVertexPosOffset = 0;
 inline constexpr std::uint32_t kVertexPosMtxOffset = 12;
@@ -351,7 +354,62 @@ inline constexpr std::uint32_t kVertexUvOffset = 24; // + 8*i
 inline constexpr std::uint32_t kVertexNormalOffset = kVertexUvOffset + 8 * kMaxRawTex;
 inline constexpr std::uint32_t kVertexTexMtxIdxOffset = kVertexNormalOffset + 12;
 inline constexpr std::uint32_t kVertexBinormalOffset = kVertexTexMtxIdxOffset + 4;
-inline constexpr std::uint32_t kVertexTangentOffset = kVertexBinormalOffset + 12;
+inline constexpr std::uint32_t kVertexTangentOffset = kVertexBinormalOffset + 8;
+static_assert(kVertexTangentOffset + 8 == kVertexStrideBytes);
+
+// Half-float packing of the binormal / tangent slots (2 float slots = 4 halves).
+inline std::uint16_t float_to_half(float f) {
+  std::uint32_t x;
+  std::memcpy(&x, &f, sizeof x);
+  const std::uint32_t sign = (x >> 16) & 0x8000u;
+  const std::uint32_t absx = x & 0x7FFFFFFFu;
+  if (absx >= 0x7F800000u)  // inf / nan
+    return static_cast<std::uint16_t>(sign | 0x7C00u | (absx > 0x7F800000u ? 0x200u : 0u));
+  if (absx >= 0x477FF000u)  // rounds past the largest half: inf
+    return static_cast<std::uint16_t>(sign | 0x7C00u);
+  if (absx < 0x38800000u) {  // half subnormal or zero
+    if (absx < 0x33000000u)
+      return static_cast<std::uint16_t>(sign);
+    const std::uint32_t mant = (absx & 0x7FFFFFu) | 0x800000u;
+    const std::uint32_t shift = 126u - (absx >> 23);  // value = mant * 2^(exp-150) = h * 2^-24
+    std::uint32_t h = mant >> shift;
+    const std::uint32_t rem = mant & ((1u << shift) - 1u), half = 1u << (shift - 1u);
+    if (rem > half || (rem == half && (h & 1u)))
+      ++h;
+    return static_cast<std::uint16_t>(sign | h);
+  }
+  std::uint32_t h = ((absx - 0x38000000u) >> 13);
+  const std::uint32_t rem = absx & 0x1FFFu;
+  if (rem > 0x1000u || (rem == 0x1000u && (h & 1u)))
+    ++h;
+  return static_cast<std::uint16_t>(sign | h);
+}
+inline float half_to_float(std::uint16_t h) {
+  const std::uint32_t sign = std::uint32_t(h & 0x8000u) << 16;
+  const std::uint32_t e = (h >> 10) & 0x1Fu, m = h & 0x3FFu;
+  float f;
+  if (e == 0u) {
+    f = static_cast<float>(m) * (1.0f / 16777216.0f);  // m * 2^-24
+    std::uint32_t x;
+    std::memcpy(&x, &f, sizeof x);
+    x |= sign;
+    std::memcpy(&f, &x, sizeof x);
+    return f;
+  }
+  const std::uint32_t x = sign | (e == 31u ? 0x7F800000u | (m << 13) : ((e + 112u) << 23) | (m << 13));
+  std::memcpy(&f, &x, sizeof x);
+  return f;
+}
+inline void store_half3(const float v[3], float* slot) {
+  const std::uint16_t h[4] = {float_to_half(v[0]), float_to_half(v[1]), float_to_half(v[2]), 0};
+  std::memcpy(slot, h, sizeof h);
+}
+inline void load_half3(const float* slot, float v[3]) {
+  std::uint16_t h[4];
+  std::memcpy(h, slot, sizeof h);
+  for (int c = 0; c < 3; ++c)
+    v[c] = half_to_float(h[c]);
+}
 
 // --- Draw plan ---------------------------------------------------------------
 
