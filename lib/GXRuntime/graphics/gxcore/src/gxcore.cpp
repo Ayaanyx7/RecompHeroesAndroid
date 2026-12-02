@@ -143,6 +143,36 @@ bool g_sub_watch = false;
 std::uint32_t g_sub_changes = 0;
 std::uint64_t g_total_draws = 0;
 std::uint64_t g_total_vertices = 0;
+bool g_prof_on = std::getenv("SH_DECODE_PROF") != nullptr;
+static std::uint64_t g_prof_ns[8];
+void prof_add(unsigned slot, std::uint64_t ns) { g_prof_ns[slot & 7u] += ns; }
+std::uint64_t prof_now() {
+  return std::uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                           std::chrono::steady_clock::now().time_since_epoch())
+                           .count());
+}
+static void prof_frame() {
+  static std::uint64_t s_last = 0, s_frames = 0, s_draws0 = 0, s_verts0 = 0;
+  const std::uint64_t now = prof_now();
+  if (s_last != 0)
+    g_prof_ns[3] += now - s_last;
+  s_last = now;
+  if (++s_frames < 120)
+    return;
+  if (FILE* f = std::fopen("decodeprof.txt", "a")) {
+    const double k = 1e-6 / double(s_frames);
+    std::fprintf(f, "draw %.2f build %.2f (decode %.2f) submit %.2f frame %.2f ms | %llu draws %llu verts per frame\n",
+                 g_prof_ns[0] * k, g_prof_ns[1] * k, g_prof_ns[4] * k, g_prof_ns[2] * k, g_prof_ns[3] * k,
+                 (unsigned long long)((g_total_draws - s_draws0) / s_frames),
+                 (unsigned long long)((g_total_vertices - s_verts0) / s_frames));
+    std::fclose(f);
+  }
+  s_draws0 = g_total_draws;
+  s_verts0 = g_total_vertices;
+  s_frames = 0;
+  for (auto& v : g_prof_ns)
+    v = 0;
+}
 bool g_texgen_normal_source = true;
 int g_subtitle_bg = 0;
 float g_subtitle_scale = 1.f;
@@ -1110,6 +1140,7 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
   }
 
   // Vertex decode to the fixed layout.
+  const std::uint64_t prof_dec0 = g_prof_on ? prof_now() : 0;
   plan.vertex_count = draw.vertex_count;
   plan.vertices.assign(
       static_cast<std::size_t>(draw.vertex_count) * kVertexFloats, 0.f);
@@ -1448,6 +1479,8 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
     }
   }
 
+  if (g_prof_on)
+    prof_add(4, prof_now() - prof_dec0);
   // Uniforms.
   VertexShaderConstants& c = plan.constants;
   const std::uint32_t pn_row = draw.current_pn_matrix * 3u;
@@ -2983,7 +3016,17 @@ void GxCoreSink::on_consumed_draw(const ar::ConsumedDraw& draw,
   if (s_no_draw)
     return;
   DrawPlan& plan = self->scratch_;
+  const std::uint64_t prof_t0 = g_prof_on ? prof_now() : 0;
   self->pending_state_.build_draw_plan_into(plan, draw, self->counters_, &self->cached_attrs_);
+  if (g_prof_on)
+    prof_add(1, prof_now() - prof_t0);
+  struct ProfDraw {
+    std::uint64_t t0;
+    ~ProfDraw() {
+      if (g_prof_on)
+        prof_add(0, prof_now() - t0);
+    }
+  } prof_draw{prof_t0};
   // Off by default: in story select consecutive strips almost always change constants (skinning
   // matrices), 6443 -> 6240 draws for +1.2 ms of compares. SH_MERGE=1 to try it.
   static const bool s_no_merge = std::getenv("SH_NO_MERGE") != nullptr;
@@ -3440,6 +3483,8 @@ void GxCoreSink::flush_frame() {
   flush_merge();
   flush_held_sub();
   ++g_hud_frame;
+  if (g_prof_on)
+    prof_frame();
 }
 
 } // namespace gxruntime::gxcore

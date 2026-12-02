@@ -692,6 +692,16 @@ Ayudas de prueba: `SH_FULL_BLAST=1` mantiene llena la barra de Team Blast (float
 
 - Instalaciones limpias al actualizar (override 0.9.1): el juego ya no escribe en custom\ (solo del jugador). Lo generado desde el disco (menu_text, acentos HD, botones/iconos) va a cache\ junto al exe; cache\version.txt guarda la versión y si no coincide cache\ se borra entera y se rehace. Orden de carga: custom\ -> pak -> cache\. Lo que versiones anteriores generaron en custom\ (hd_font_accents.png, menu_text\) se mueve una vez a custom\_generado_antiguo\ (se renombra, nada se borra). Paks y programa los reemplaza el actualizador.
 
+## Caché de geometría persistente (2026-12-02, sin publicar)
+
+El buffer de vértices podía llenarse porque el renderer subía a la GPU, cada frame, todos los vértices decodificados (96 B cada uno) aunque fueran geometría estática. Ahora cada draw cuyos bytes finales (vértices + índices) se repiten frame a frame se sube una sola vez a un buffer persistente y se dibuja desde ahí.
+
+- Clave: hash XXH3 del contenido exacto: un acierto dibuja exactamente lo mismo que una subida. El movimiento va en las matrices (uniforms), que se siguen subiendo cada frame.
+- ~90 % de los draws se repiten. Special stage: de 6-9 MB subidos por frame a 0,2-1 MB. Etapa 10: de 3 MB a 0,14-1 MB.
+- Copias a la caché al final del frame en el hilo del render worker; dos generaciones en dos mitades (48 MB vértices + 12 MB índices de VRAM).
+- `SH_GEOM_CACHE=0` la desactiva para comparar. `SH_DECODE_PROF=1` escribe decodeprof.txt (tiempos del hilo de render) y cacheprof.txt (aciertos, MB subidos/evitados).
+- Probado Windows y Linux, a 60 y con interp 180, etapas normales y special stages: imagen igual, 0 avisos, 0 crash.
+
 ## Issue #1: special stages, buffers de staging (2026-12-02, sin publicar)
 
 - Crash del jugador (Linux, 0.9.0 con interpolación a 180): `abort()` en `ByteBuffer::resize` (buffer de staging mapeado, no crece) desde `gfx::push` ← `submit_draw_plan` ← `interp::pump`. Simbolizado con `addr2line` sobre el binario de la release 0.9.0 (`strip --strip-debug` deja la tabla de símbolos). 0.9.1 a 60 lo confirma el jugador como arreglado.

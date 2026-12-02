@@ -639,8 +639,10 @@ void render(const DrawData& data, const wgpu::RenderPassEncoder& pass) {
     const std::array psOffsets{data.uberUniformRange.offset};
     pass.SetBindGroup(2, g_uniformBindGroup, psOffsets.size(), psOffsets.data());
     pass.SetBindGroup(3, tex);
-    pass.SetVertexBuffer(0, g_vertexBuffer, data.vertRange.offset, data.vertRange.size);
-    pass.SetIndexBuffer(g_indexBuffer, wgpu::IndexFormat::Uint16, data.idxRange.offset, data.idxRange.size);
+    pass.SetVertexBuffer(0, data.vCached ? g_geomVertexBuffer : g_vertexBuffer, data.vertRange.offset,
+                         data.vertRange.size);
+    pass.SetIndexBuffer(data.iCached ? g_geomIndexBuffer : g_indexBuffer, wgpu::IndexFormat::Uint16,
+                        data.idxRange.offset, data.idxRange.size);
     pass.DrawIndexed(data.indexCount);
     return;
   }
@@ -667,9 +669,9 @@ void render(const DrawData& data, const wgpu::RenderPassEncoder& pass) {
   } else if (tex) {
     pass.SetBindGroup(2, tex);
   }
-  pass.SetVertexBuffer(0, g_vertexBuffer, data.vertRange.offset,
+  pass.SetVertexBuffer(0, data.vCached ? g_geomVertexBuffer : g_vertexBuffer, data.vertRange.offset,
                        data.vertRange.size);
-  pass.SetIndexBuffer(g_indexBuffer, wgpu::IndexFormat::Uint16,
+  pass.SetIndexBuffer(data.iCached ? g_geomIndexBuffer : g_indexBuffer, wgpu::IndexFormat::Uint16,
                       data.idxRange.offset, data.idxRange.size);
   pass.DrawIndexed(data.indexCount);
 }
@@ -818,7 +820,189 @@ static void draw_top_note(const gxc::DrawPlan& plan) {
                      plan.ui_2d});
 }
 
+// Persistent geometry cache. ~90% of a frame's draws carry the same final vertex/index bytes as a
+// draw of the previous frame (static level geometry: only the matrices, separate uniforms, move).
+// Such a draw is uploaded once and then drawn from g_geomVertexBuffer/g_geomIndexBuffer: the
+// per-frame staging traffic drops to the bytes that really changed. Keyed by the exact bytes, so a
+// hit draws precisely what an upload would have. Entries go in only on their second consecutive
+// frame (one-off and CPU-skinned geometry stays out). The buffers are two halves used as
+// generations: entries of the current and the previous generation are valid; when the current
+// half fills, the next frame starts a new generation over the oldest half (its entries die; live
+// previous-generation hits are copied forward). Cache copies are encoded at frame end, after the
+// frame's passes, so a region is never rewritten under a draw of the frame that reads it.
+// SH_GEOM_CACHE=0 turns it off.
+namespace {
+struct GeomEntry {
+  uint32_t v, i;          // absolute offsets in the cache buffers
+  uint32_t vsize, isize;  // exact byte sizes
+  uint32_t gen;
+  uint64_t frame;  // frame that queued its copy: not drawable before that frame ends
+};
+struct GeomCacheState {
+  absl::flat_hash_map<uint64_t, GeomEntry> map;
+  absl::flat_hash_set<uint64_t> seenPrev, seenCur;
+  uint64_t frame = ~0ull;
+  uint32_t epoch = ~0u;
+  uint32_t gen = 2;
+  uint32_t vtop = 0, itop = 0;  // bump offsets inside the current half
+  bool full = false;
+};
+GeomCacheState g_geom;
+uint64_t g_geomHits = 0, g_geomInserts = 0, g_geomMisses = 0, g_geomHitBytes = 0, g_geomMissBytes = 0;
+
+const bool g_geomOn = [] {
+  const char* e = std::getenv("SH_GEOM_CACHE");
+  return e == nullptr || std::atoi(e) != 0;
+}();
+
+void geom_new_frame() {
+  auto& g = g_geom;
+  if (g.epoch != g_geomCacheEpoch) {  // cache buffers (re)created: nothing in them is ours
+    g.epoch = g_geomCacheEpoch;
+    g.map.clear();
+    g.seenPrev.clear();
+    g.seenCur.clear();
+    g.gen += 2;
+    g.vtop = g.itop = 0;
+    g.full = false;
+  }
+  g.frame = g_frameCounter;
+  std::swap(g.seenPrev, g.seenCur);
+  g.seenCur.clear();
+  if (g.full) {
+    ++g.gen;
+    g.vtop = g.itop = 0;
+    g.full = false;
+    for (auto it = g.map.begin(); it != g.map.end();) {
+      if (it->second.gen + 1u < g.gen)
+        g.map.erase(it++);
+      else
+        ++it;
+    }
+  }
+}
+
+// vertRange/idxRange from the cache (cached = true) or from this frame's staging push (which may
+// also be copied into the cache). False: staging full, the draw is dropped.
+bool geom_place(const gxc::DrawPlan& plan, Range& vertRange, Range& idxRange, bool& cached) {
+  cached = false;
+  const uint32_t vBytes = static_cast<uint32_t>(plan.vertices.size() * sizeof(float));
+  const uint32_t iBytes = static_cast<uint32_t>(plan.indices.size() * sizeof(uint16_t));
+  if (!g_geomOn) {
+    if (!frame_has_room(vBytes, iBytes, 64 * 1024))
+      return false;
+    vertRange = push_verts(reinterpret_cast<const uint8_t*>(plan.vertices.data()), vBytes, 4);
+    idxRange = push_indices(reinterpret_cast<const uint8_t*>(plan.indices.data()), iBytes, 4);
+    return true;
+  }
+  auto& g = g_geom;
+  if (g.frame != g_frameCounter || g.epoch != g_geomCacheEpoch)
+    geom_new_frame();
+  const uint64_t h = XXH3_64bits_withSeed(plan.indices.data(), iBytes,
+                                          XXH3_64bits(plan.vertices.data(), vBytes) ^
+                                              (uint64_t(vBytes) << 32 | iBytes));
+  constexpr uint32_t kHalfV = static_cast<uint32_t>(GeomCacheVertexSize / 2);
+  constexpr uint32_t kHalfI = static_cast<uint32_t>(GeomCacheIndexSize / 2);
+  // SH_GEOM_CACHE_MB=<n>: debug cap on the vertex bytes a generation uses (exercises switches).
+  static const uint32_t s_capV = [] {
+    const char* e = std::getenv("SH_GEOM_CACHE_MB");
+    const uint64_t mb = e != nullptr ? std::strtoull(e, nullptr, 10) : 0;
+    return mb != 0 && (mb << 20) < kHalfV ? static_cast<uint32_t>(mb << 20) : kHalfV;
+  }();
+  auto it = g.map.find(h);
+  bool promote = false;
+  if (it != g.map.end() && it->second.vsize == vBytes && it->second.isize == iBytes &&
+      it->second.frame != g.frame && (it->second.gen == g.gen || it->second.gen + 1u == g.gen)) {
+    vertRange = {it->second.v, vBytes};
+    idxRange = {it->second.i, iBytes};
+    cached = true;
+    ++g_geomHits;
+    g_geomHitBytes += vBytes + iBytes;
+    g.seenCur.insert(h);
+    // Previous generation: its half is rewritten at the next switch; copy it forward.
+    promote = it->second.gen != g.gen;
+    if (!promote || g.full)
+      return true;
+  }
+  // Not twice in one frame (a second identical draw this frame finds the entry just queued).
+  const bool insert = (promote || g.seenPrev.contains(h)) &&
+                      (it == g.map.end() || it->second.frame != g.frame);
+  g.seenCur.insert(h);
+  if (!frame_has_room(vBytes, iBytes, 64 * 1024))
+    return cached;  // a cached hit still draws; a miss is dropped
+  const Range sv = push_verts(reinterpret_cast<const uint8_t*>(plan.vertices.data()), vBytes, 4);
+  const Range si = push_indices(reinterpret_cast<const uint8_t*>(plan.indices.data()), iBytes, 4);
+  if (!cached) {
+    vertRange = sv;
+    idxRange = si;
+    ++g_geomMisses;
+    g_geomMissBytes += vBytes + iBytes;
+  }
+  if (!insert || g.full)
+    return true;
+  const uint32_t va = AURORA_ALIGN(vBytes, 4), ia = AURORA_ALIGN(iBytes, 4);
+  if (g.vtop + va > s_capV || g.itop + ia > kHalfI) {
+    g.full = true;  // new generation from the next frame
+    return true;
+  }
+  const uint32_t half = g.gen & 1u;
+  const uint32_t vdst = half * kHalfV + g.vtop, idst = half * kHalfI + g.itop;
+  if (!queue_geom_cache_copy(sv, vdst, si, idst))
+    return true;
+  g.vtop += va;
+  g.itop += ia;
+  g.map[h] = GeomEntry{vdst, idst, vBytes, iBytes, g.gen, g.frame};
+  ++g_geomInserts;
+  return true;
+}
+} // namespace
+
+static bool submit_draw_plan_impl(const gxc::DrawPlan& plan);
 bool submit_draw_plan(const gxc::DrawPlan& plan) {
+  if (!gxc::g_prof_on)
+    return submit_draw_plan_impl(plan);
+  const std::uint64_t t0 = gxc::prof_now();
+  {
+    // Repeat rate: draws whose final vertices+indices equal a draw of the previous frame.
+    static absl::flat_hash_set<uint64_t> s_prev, s_cur;
+    static uint64_t s_frame = 0, s_frames = 0, s_n = 0, s_hit = 0, s_bytes = 0, s_hitBytes = 0, s_hashNs = 0;
+    if (s_frame != g_frameCounter) {
+      s_frame = g_frameCounter;
+      std::swap(s_prev, s_cur);
+      s_cur.clear();
+      if (++s_frames == 120) {
+        if (FILE* f = std::fopen("cacheprof.txt", "a")) {
+          std::fprintf(f, "repetidos %.1f%% draws %.1f%% bytes | %.2f MB/frame | hash %.2f ms/frame\n",
+                       s_n ? 100.0 * s_hit / s_n : 0.0, s_bytes ? 100.0 * s_hitBytes / s_bytes : 0.0,
+                       s_bytes / 120.0 / 1048576.0, s_hashNs / 120.0 / 1e6);
+          std::fprintf(f, "  cache: aciertos %.0f fallos %.0f nuevas %.0f por frame | subido %.2f MB evitado %.2f MB por frame | gen %u lleno v%u%% i%u%%%c",
+                       g_geomHits / 120.0, g_geomMisses / 120.0, g_geomInserts / 120.0,
+                       g_geomMissBytes / 120.0 / 1048576.0, g_geomHitBytes / 120.0 / 1048576.0, g_geom.gen,
+                       unsigned(g_geom.vtop * 200ull / GeomCacheVertexSize), unsigned(g_geom.itop * 200ull / GeomCacheIndexSize), 10);
+          g_geomHits = g_geomMisses = g_geomInserts = g_geomHitBytes = g_geomMissBytes = 0;
+          std::fclose(f);
+        }
+        s_frames = s_n = s_hit = s_bytes = s_hitBytes = s_hashNs = 0;
+      }
+    }
+    const uint64_t h0 = gxc::prof_now();
+    const size_t vb = plan.vertices.size() * sizeof(float), ib = plan.indices.size() * sizeof(uint16_t);
+    const uint64_t h = XXH3_64bits_withSeed(plan.indices.data(), ib, XXH3_64bits(plan.vertices.data(), vb));
+    s_hashNs += gxc::prof_now() - h0;
+    ++s_n;
+    s_bytes += vb + ib;
+    if (s_prev.contains(h)) {
+      ++s_hit;
+      s_hitBytes += vb + ib;
+    }
+    s_cur.insert(h);
+  }
+  const bool ok = submit_draw_plan_impl(plan);
+  gxc::prof_add(2, gxc::prof_now() - t0);
+  return ok;
+}
+
+static bool submit_draw_plan_impl(const gxc::DrawPlan& plan) {
   if (!plan.ok || plan.vertex_count == 0 || plan.indices.empty() || !gfx::frame_open()) {
     return false;
   }
@@ -1389,14 +1573,10 @@ bool submit_draw_plan(const gxc::DrawPlan& plan) {
     }
   }
 
-  if (!frame_has_room(plan.vertices.size() * sizeof(float), plan.indices.size() * sizeof(uint16_t), 64 * 1024))
+  Range vertRange{}, idxRange{};
+  bool geomCached = false;
+  if (!geom_place(plan, vertRange, idxRange, geomCached))
     return false;
-  const auto vertRange = push_verts(
-      reinterpret_cast<const uint8_t*>(plan.vertices.data()),
-      plan.vertices.size() * sizeof(float), 4);
-  const auto idxRange = push_indices(
-      reinterpret_cast<const uint8_t*>(plan.indices.data()),
-      plan.indices.size() * sizeof(uint16_t), 4);
   // Consecutive draws of one model mostly share their constants: reuse the last
   // uploaded range when the bytes match (per frame; ranges are frame-local).
   // Consecutive draws of one model mostly share their constants: reuse the last
@@ -1471,6 +1651,8 @@ bool submit_draw_plan(const gxc::DrawPlan& plan) {
       .uberPipeline = wantUber ? uberRef : 0,
       .uberUniformRange = uberUniformRange,
       .uberTextureBindGroup = uberTextureBindGroup,
+      .vCached = geomCached,
+      .iCached = geomCached,
   };
   push_draw_command(drawData);
   if (g_capture != nullptr)
@@ -1512,6 +1694,7 @@ void capture_replay_verts(const Capture* c, const gxc::VertexShaderConstants* vs
   if (vs != nullptr)
     data.uniformRange = push_uniform(reinterpret_cast<const uint8_t*>(vs), sizeof(*vs));
   data.vertRange = push_verts(reinterpret_cast<const uint8_t*>(verts), floats * sizeof(float), 4);
+  data.vCached = false;
   set_viewport(d.viewport);
   set_scissor(d.scissor);
   push_draw_command(data);

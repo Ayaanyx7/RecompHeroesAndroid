@@ -30,6 +30,10 @@ struct DrawData {
   PipelineRef uberPipeline = 0;
   Range uberUniformRange{};
   BindGroupRef uberTextureBindGroup = 0;
+  // vertRange / idxRange are offsets into the persistent geometry cache instead of the shared
+  // per-frame buffers.
+  bool vCached = false;
+  bool iCached = false;
 };
 
 // Bump when generate_wgsl output or the DrawData/vertex layout changes: the

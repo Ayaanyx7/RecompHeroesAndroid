@@ -33,6 +33,11 @@ extern std::uint32_t g_sub_changes;
 // Running totals of consumed draws / vertices (render thread writes; readers sample).
 extern std::uint64_t g_total_draws;
 extern std::uint64_t g_total_vertices;
+// SH_DECODE_PROF=1: render-thread time per slot (0 consumed draw, 1 plan build, 2 submit, 3 frame),
+// averaged per frame into decodeprof.txt every 120 frames.
+extern bool g_prof_on;
+void prof_add(unsigned slot, std::uint64_t ns);
+std::uint64_t prof_now();
 // "Model shine": false removes the env-map reflection of the playable characters' draws (tagged
 // by the runtime in XF 0x104F); everything else keeps it.
 extern bool g_texgen_normal_source;

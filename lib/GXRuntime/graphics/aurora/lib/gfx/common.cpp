@@ -142,6 +142,9 @@ wgpu::Buffer g_vertexBuffer;
 static wgpu::Buffer g_vertexStorageBuffer;  // == g_vertexBuffer except on GL backends
 wgpu::Buffer g_uniformBuffer;
 wgpu::Buffer g_indexBuffer;
+wgpu::Buffer g_geomVertexBuffer;
+wgpu::Buffer g_geomIndexBuffer;
+uint32_t g_geomCacheEpoch = 0;
 wgpu::Buffer g_storageBuffer;
 enum class BufferMapState {
   Unmapped,
@@ -221,7 +224,11 @@ struct FrameOp {
 };
 
 using RenderPassList = std::deque<RenderPass>;
+struct GeomCopy {
+  uint32_t vsrc, vdst, vsize, isrc, idst, isize;
+};
 struct FramePacket {
+  std::vector<GeomCopy> geomCopies;  // staging -> geometry cache, encoded at frame end
   RenderPassList renderPasses;
   std::deque<TextureCopy> textureCopies;
   std::deque<FrameOp> ops;
@@ -693,6 +700,14 @@ void set_scissor(const ClipRect& cmd) noexcept {
   }
 }
 
+bool queue_geom_cache_copy(const Range& vert, uint32_t vertDst, const Range& idx, uint32_t idxDst) noexcept {
+  if (g_pushOverflow || g_recordingFrame == nullptr || !g_geomVertexBuffer || !g_geomIndexBuffer)
+    return false;
+  g_recordingFrame->geomCopies.push_back({vert.offset, vertDst, AURORA_ALIGN(vert.size, 4), idx.offset, idxDst,
+                                          AURORA_ALIGN(idx.size, 4)});
+  return true;
+}
+
 template <>
 void push_draw_command(clear::DrawData data) {
   push_draw_command(ShaderDrawCommand{.type = ShaderType::Clear, .clear = data});
@@ -1023,6 +1038,11 @@ void initialize() {
   }
   createBuffer(g_indexBuffer, wgpu::BufferUsage::Index | wgpu::BufferUsage::CopyDst, IndexBufferSize,
                "Shared Index Buffer");
+  createBuffer(g_geomVertexBuffer, wgpu::BufferUsage::Vertex | wgpu::BufferUsage::CopyDst, GeomCacheVertexSize,
+               "Geometry Cache Vertex Buffer");
+  createBuffer(g_geomIndexBuffer, wgpu::BufferUsage::Index | wgpu::BufferUsage::CopyDst, GeomCacheIndexSize,
+               "Geometry Cache Index Buffer");
+  ++g_geomCacheEpoch;
   createBuffer(g_storageBuffer, wgpu::BufferUsage::Storage | wgpu::BufferUsage::CopyDst, StorageBufferSize,
                "Shared Storage Buffer");
   for (size_t i = 0; i < g_stagingBuffers.size(); ++i) {
@@ -1159,6 +1179,9 @@ void shutdown() {
   g_vertexStorageBuffer = {};
   g_uniformBuffer = {};
   g_indexBuffer = {};
+  g_geomVertexBuffer = {};
+  g_geomIndexBuffer = {};
+  ++g_geomCacheEpoch;
   g_storageBuffer = {};
   g_stagingBuffers.fill({});
   for (auto& packet : g_framePackets) {
@@ -1321,6 +1344,8 @@ void finish() {
   }
 }
 
+static void encode_geom_copies(wgpu::CommandEncoder& cmd, const std::vector<GeomCopy>& copies, size_t stagingSlot);
+
 void end_frame(EndFrameCallback callback) {
   ZoneScoped;
   ASSERT(!g_inOffscreen, "end_frame called while offscreen rendering is active");
@@ -1369,6 +1394,10 @@ void end_frame(EndFrameCallback callback) {
     g_stagingBuffers[stagingSlot].Unmap();
     s_mappingStates[stagingSlot].store(BufferMapState::Unmapped, std::memory_order_release);
     auto encoder = std::move(packet.encoder);
+    // After every pass of this frame (they drew these bytes from the shared buffers) and before
+    // the next frame's passes (which draw them from the cache).
+    if (encoder && !packet.geomCopies.empty())
+      encode_geom_copies(encoder, packet.geomCopies, stagingSlot);
     const auto stats = packet.stats;
     packet = {};
     g_stats.drawCallCount = stats.drawCallCount;
@@ -1445,6 +1474,16 @@ static constexpr uint64_t StorageStagingOffset = IndexStagingOffset + IndexBuffe
 static constexpr uint64_t TextureUploadStagingOffset = StorageStagingOffset + StorageBufferSize;
 
 static constexpr uint32_t align_down_copy_offset(uint32_t value) noexcept { return value & ~3u; }
+
+static void encode_geom_copies(wgpu::CommandEncoder& cmd, const std::vector<GeomCopy>& copies, size_t stagingSlot) {
+  const auto& staging = g_stagingBuffers[stagingSlot];
+  for (const auto& c : copies) {
+    if (c.vsize != 0)
+      cmd.CopyBufferToBuffer(staging, VertexStagingOffset + c.vsrc, g_geomVertexBuffer, c.vdst, c.vsize);
+    if (c.isize != 0)
+      cmd.CopyBufferToBuffer(staging, IndexStagingOffset + c.isrc, g_geomIndexBuffer, c.idst, c.isize);
+  }
+}
 
 static void copy_staging_buffer_range(wgpu::CommandEncoder& cmd, const FramePacket& frame, uint32_t& copied,
                                       uint32_t highWater, uint64_t stagingOffset, const wgpu::Buffer& dst) {

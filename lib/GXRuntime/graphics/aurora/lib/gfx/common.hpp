@@ -200,6 +200,13 @@ extern wgpu::Buffer g_vertexBuffer;
 extern wgpu::Buffer g_uniformBuffer;
 extern wgpu::Buffer g_indexBuffer;
 extern wgpu::Buffer g_storageBuffer;
+// Persistent geometry cache (gxcore draws whose final vertex/index bytes repeat frame after frame:
+// decoded and pushed to staging once, then drawn from here). Two halves used as generations.
+inline constexpr uint64_t GeomCacheVertexSize = 50331648;  // 48mb (2 x 24)
+inline constexpr uint64_t GeomCacheIndexSize = 12582912;   // 12mb (2 x 6)
+extern wgpu::Buffer g_geomVertexBuffer;
+extern wgpu::Buffer g_geomIndexBuffer;
+extern uint32_t g_geomCacheEpoch;  // bumped when the cache buffers are (re)created
 extern wgpu::BindGroupLayout g_staticBindGroupLayout;
 extern wgpu::BindGroup g_staticBindGroup;
 extern wgpu::BindGroupLayout g_uniformBindGroupLayout;
@@ -294,6 +301,9 @@ void end_offscreen();
 bool is_offscreen() noexcept;
 // A frame is being recorded (begin_frame succeeded and end_frame not reached yet).
 bool frame_open() noexcept;
+// Copy this frame's just-pushed staging bytes (vert / idx ranges) into the geometry cache at
+// vertDst / idxDst when the frame ends. False when the push overflowed (nothing is copied).
+bool queue_geom_cache_copy(const Range& vert, uint32_t vertDst, const Range& idx, uint32_t idxDst) noexcept;
 uint32_t get_sample_count() noexcept;
 void clear_caches() noexcept;
 // Bumped by clear_caches(): bind group ids from before are invalid (frame interpolation captures).
