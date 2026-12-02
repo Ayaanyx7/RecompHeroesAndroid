@@ -151,6 +151,17 @@ std::uint64_t prof_now() {
                            std::chrono::steady_clock::now().time_since_epoch())
                            .count());
 }
+static std::uint64_t g_prof_span = 0, g_prof_span_uniq = 0, g_prof_payload = 0;
+static std::unordered_map<std::uint64_t, std::uint32_t> g_prof_spans;
+static void prof_draw_inputs(const gxruntime::aurora_recomp::ConsumedDraw& draw) {
+  g_prof_payload += draw.vertex_payload.size();
+  for (std::uint32_t a = 0; a < draw.array_input_count; ++a) {
+    const auto& in = draw.arrays[a];
+    g_prof_span += in.span_size;
+    if (g_prof_spans.emplace(std::uint64_t(in.base) << 32 | in.span_size, 1u).second)
+      g_prof_span_uniq += in.span_size;
+  }
+}
 static void prof_frame() {
   static std::uint64_t s_last = 0, s_frames = 0, s_draws0 = 0, s_verts0 = 0;
   const std::uint64_t now = prof_now();
@@ -161,12 +172,19 @@ static void prof_frame() {
     return;
   if (FILE* f = std::fopen("decodeprof.txt", "a")) {
     const double k = 1e-6 / double(s_frames);
-    std::fprintf(f, "draw %.2f build %.2f (decode %.2f) submit %.2f frame %.2f ms | %llu draws %llu verts per frame\n",
-                 g_prof_ns[0] * k, g_prof_ns[1] * k, g_prof_ns[4] * k, g_prof_ns[2] * k, g_prof_ns[3] * k,
+    std::fprintf(f, "draw %.2f build %.2f (decode %.2f unif %.2f 2d %.2f resto %.2f) submit %.2f frame %.2f ms | %llu draws %llu verts per frame\n",
+                 g_prof_ns[0] * k, g_prof_ns[1] * k, g_prof_ns[4] * k, g_prof_ns[5] * k, g_prof_ns[6] * k, g_prof_ns[7] * k, g_prof_ns[2] * k, g_prof_ns[3] * k,
                  (unsigned long long)((g_total_draws - s_draws0) / s_frames),
                  (unsigned long long)((g_total_vertices - s_verts0) / s_frames));
     std::fclose(f);
   }
+  if (FILE* f = std::fopen("decodeprof.txt", "a")) {
+    std::fprintf(f, "  entradas: payload %.2f MB, spans %.2f MB (unicos %.2f MB) por frame%c",
+                 g_prof_payload / double(s_frames) / 1048576.0, g_prof_span / double(s_frames) / 1048576.0,
+                 g_prof_span_uniq / double(s_frames) / 1048576.0, 10);
+    std::fclose(f);
+  }
+  g_prof_span = g_prof_span_uniq = g_prof_payload = 0;
   s_draws0 = g_total_draws;
   s_verts0 = g_total_vertices;
   s_frames = 0;
@@ -1479,8 +1497,11 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
     }
   }
 
-  if (g_prof_on)
-    prof_add(4, prof_now() - prof_dec0);
+  std::uint64_t prof_sec = 0;
+  if (g_prof_on) {
+    prof_sec = prof_now();
+    prof_add(4, prof_sec - prof_dec0);
+  }
   // Uniforms.
   VertexShaderConstants& c = plan.constants;
   const std::uint32_t pn_row = draw.current_pn_matrix * 3u;
@@ -1572,6 +1593,11 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
   // the window edge (backgrounds, bars, panels extend) while everything else keeps its 4:3
   // proportions, centred (text, buttons, icons are not stretched). ndc_* are the draw's x extent
   // in the game's 4:3 NDC; returns (a, b) for ndc' = a * ndc + b.
+  if (g_prof_on) {
+    const std::uint64_t t = prof_now();
+    prof_add(5, t - prof_sec);
+    prof_sec = t;
+  }
   // Per-vertex x in the game's NDC (NaN = vertex not used), filled by the loops below.
   thread_local std::vector<float> t_ndc;
   // Filled (NaN = unused) only by the 2D/HUD paths that read it: 3D draws skip the fill.
@@ -2201,6 +2227,18 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
     c.projection[2][3] = pr[5];
     c.projection[3][2] = -1.f;
   }
+  if (g_prof_on) {
+    const std::uint64_t t = prof_now();
+    prof_add(6, t - prof_sec);
+    prof_sec = t;
+  }
+  struct ProfTail {
+    std::uint64_t t0;
+    ~ProfTail() {
+      if (g_prof_on)
+        prof_add(7, prof_now() - t0);
+    }
+  } prof_tail{prof_sec};
   // Per-texgen matrix rows via XF MatrixIndexA/B (CPMemory.h TMatrixIndexA/B).
   const bool mat_idx_a_valid = (draw.xf_reg_mask & 0x1ull) != 0ull;
   const bool mat_idx_b_valid = (draw.xf_reg_mask & 0x2ull) != 0ull;
@@ -3017,6 +3055,8 @@ void GxCoreSink::on_consumed_draw(const ar::ConsumedDraw& draw,
     return;
   DrawPlan& plan = self->scratch_;
   const std::uint64_t prof_t0 = g_prof_on ? prof_now() : 0;
+  if (g_prof_on)
+    prof_draw_inputs(draw);
   self->pending_state_.build_draw_plan_into(plan, draw, self->counters_, &self->cached_attrs_);
   if (g_prof_on)
     prof_add(1, prof_now() - prof_t0);
@@ -3485,6 +3525,7 @@ void GxCoreSink::flush_frame() {
   ++g_hud_frame;
   if (g_prof_on)
     prof_frame();
+  g_prof_spans.clear();
 }
 
 } // namespace gxruntime::gxcore
