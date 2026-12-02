@@ -337,12 +337,12 @@ auto build_pipeline(const PipelineConfig& config, Finish&& finish) {
           .shaderLocation = 1,
       },
       wgpu::VertexAttribute{
-          .format = wgpu::VertexFormat::Float32x4,
+          .format = wgpu::VertexFormat::Unorm8x4,
           .offset = gxc::kVertexColor0Offset,
           .shaderLocation = 2,
       },
       wgpu::VertexAttribute{
-          .format = wgpu::VertexFormat::Float32x4,
+          .format = wgpu::VertexFormat::Unorm8x4,
           .offset = gxc::kVertexColor1Offset,
           .shaderLocation = 3,
       },
@@ -722,6 +722,9 @@ void copy_efb_to_texture(const gxc::EfbCopyCommand& cmd) {
     // becomes the next frame's EFB clear via the state mirrored above.
     return;
   }
+  // No frame being recorded (begin_frame failed, or the game is quitting): nothing to copy into.
+  if (!gfx::frame_open())
+    return;
   const auto fmt = static_cast<GXTexFmt>(cmd.format);
   static const bool s_efbLog = std::getenv("SH_TEV_DUMP") != nullptr;
   if (s_efbLog) {
@@ -784,7 +787,7 @@ struct Capture {
 static Capture* g_capture = nullptr;
 
 bool submit_draw_plan(const gxc::DrawPlan& plan) {
-  if (!plan.ok || plan.vertex_count == 0 || plan.indices.empty()) {
+  if (!plan.ok || plan.vertex_count == 0 || plan.indices.empty() || !gfx::frame_open()) {
     return false;
   }
 

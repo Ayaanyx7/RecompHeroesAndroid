@@ -621,10 +621,11 @@ void aurora_backend_present_impl(void) {
             static FILE* err = std::fopen("renderer_errors.log", "a");
             if (err != nullptr) {
                 const char* why = gx_aurora::g_shadow_frontend.last_error();
-                std::fprintf(err, "[gx-frontend] present %llu: rejected (%s, opcode 0x%02X offset %llu, sink %s); recovered\n",
+                std::fprintf(err, "[gx-frontend] present %llu: rejected (%s, opcode 0x%02X offset %llu, a %08X b %08X, sink %s); recovered\n",
                              static_cast<unsigned long long>(gx_aurora::g_present_count), why != nullptr ? why : "metadata",
                              static_cast<unsigned>(gx_aurora::g_shadow_frontend.last_error_opcode()),
                              static_cast<unsigned long long>(gx_aurora::g_shadow_frontend.last_error_offset()),
+                             gx_aurora::g_shadow_frontend.last_error_a(), gx_aurora::g_shadow_frontend.last_error_b(),
                              gx_aurora::g_core_sink.failure_reason() != nullptr ? gx_aurora::g_core_sink.failure_reason() : "ok");
                 std::fflush(err);
             }

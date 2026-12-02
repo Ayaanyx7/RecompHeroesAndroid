@@ -776,16 +776,30 @@ bool RetailGxFrontend::maybe_resolve_texture(std::uint8_t slot) {
   if (!state_.bp_valid[image0_reg] || !state_.bp_valid[image3_reg])
     return true;
   DolGxRecompTexture texture;
-  return dol_gx_recomp_resolve_texture_image(
-      &state_, slot, state_.bp_regs[image0_reg], state_.bp_regs[image3_reg],
-      &texture);
+  if (dol_gx_recomp_resolve_texture_image(
+          &state_, slot, state_.bp_regs[image0_reg], state_.bp_regs[image3_reg],
+          &texture))
+    return true;
+  // Not fatal: GXLoadTexObj writes IMAGE0 (new size/format) while IMAGE3 still
+  // holds the previous texture's address, which can run past the end of RAM;
+  // IMAGE3 comes next and resolves it. A texture that really is out of range
+  // only loses that texture: rejecting the register used to drop the whole
+  // frame (issue #1 renderer_errors.log, "BP register handler rejected").
+  state_.textures[slot].valid = false;
+  static unsigned s_failures = 0;
+  if (++s_failures <= 20u)
+    std::fprintf(stderr, "[gx-frontend] texture slot %u not resolved (image0 %06X image3 %06X)\n",
+                 slot, state_.bp_regs[image0_reg], state_.bp_regs[image3_reg]);
+  return true;
 }
 
 bool RetailGxFrontend::handle_copy_trigger(std::uint32_t value) {
   if (bp_get(value, 1u, 14u) != 0u)
     return dol_gx_recomp_note_display_copy(&state_, bp_get(value, 1u, 11u));
+  // A copy the shadow state can't place is skipped, not the frame (see maybe_resolve_texture).
+  state_.copy.range_valid = false;
   if (!state_.copy.physical_base_valid)
-    return false;
+    return true;
 
   std::uint32_t width = state_.copy.width != 0u ? state_.copy.width : 1u;
   std::uint32_t height = state_.copy.height != 0u ? state_.copy.height : 1u;
@@ -808,13 +822,18 @@ bool RetailGxFrontend::handle_copy_trigger(std::uint32_t value) {
                                   static_cast<std::uint16_t>(height),
                                   state_.copy.format,
                                   &state_.copy.byte_size))
-    return false;
+    return true;
   state_.copy.width = width;
   state_.copy.height = height;
   if (!dol_gx_recomp_resolve_copy_destination(
           &state_, state_.copy.physical_base, state_.copy.byte_size,
-          &state_.copy.range))
-    return false;
+          &state_.copy.range)) {
+    static unsigned s_failures = 0;
+    if (++s_failures <= 20u)
+      std::fprintf(stderr, "[gx-frontend] EFB copy destination %08X (%u bytes) not resolved\n",
+                   state_.copy.physical_base, state_.copy.byte_size);
+    return true;
+  }
   state_.copy.range_valid = true;
   return true;
 }

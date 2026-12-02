@@ -1054,7 +1054,7 @@ void blend_entry(gxc::VertexShaderConstants& out, const Entry& e, const gxc::Ver
 // their latest shape while the rigid pieces drawn with them (pupils, eye whites) lagged a fraction
 // of a frame behind: pupils hidden under the eyelids for a few frames while the head moved, pupils
 // out of the body. Their partner's vertex positions and normals are blended instead.
-constexpr std::size_t kNormalOff = 3 + 1 + 4 + 4 + 2 * gxc::kMaxRawTex;  // gxcore vertex layout
+constexpr std::size_t kNormalOff = gxc::kVertexNormalOffset / 4u;  // gxcore vertex layout
 constexpr float kMorphJump = 8.f;  // a vertex moving more in one frame: another mesh, not blended
 std::vector<float> g_lv;
 

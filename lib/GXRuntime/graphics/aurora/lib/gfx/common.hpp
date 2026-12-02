@@ -180,11 +180,14 @@ private:
 
 namespace aurora::gfx {
 inline constexpr bool UseTextureBuffer = true;
-inline constexpr uint64_t UniformBufferSize = 25165824;  // 24mb
+// Uniforms 24 -> 12 MB, vertices 12 -> 24 MB (same staging RAM): measured peaks per frame were
+// uniforms <= 4 % of 24 MB in every stage, vertices 41-66 % of 12 MB in action stages and 100 % in
+// special stages (~100k vertices, draws dropped; with frame interpolation 0.9.0 aborted, #1).
+inline constexpr uint64_t UniformBufferSize = 12582912;  // 12mb
 // Vertex/index raised from 3mb/1mb: a full gameplay scene through gxcore --core
 // (Dolphin-ported core, triangle-list expansion) exceeds the menu-scale sizes
 // the live SDK path used. Per-frame staging; costs ~staging_count * delta RAM.
-inline constexpr uint64_t VertexBufferSize = 12582912;   // 12mb
+inline constexpr uint64_t VertexBufferSize = 25165824;   // 24mb
 inline constexpr uint64_t IndexBufferSize = 8388608;     // 8mb
 inline constexpr uint64_t StorageBufferSize = 8388608;   // 8mb
 inline constexpr uint64_t TextureUploadSize = 25165824;  // 24mb
@@ -288,6 +291,8 @@ void queue_texture_copy(wgpu::TexelCopyTextureInfo src, wgpu::TexelCopyTextureIn
 void begin_offscreen(uint32_t width, uint32_t height);
 void end_offscreen();
 bool is_offscreen() noexcept;
+// A frame is being recorded (begin_frame succeeded and end_frame not reached yet).
+bool frame_open() noexcept;
 uint32_t get_sample_count() noexcept;
 void clear_caches() noexcept;
 // Bumped by clear_caches(): bind group ids from before are invalid (frame interpolation captures).

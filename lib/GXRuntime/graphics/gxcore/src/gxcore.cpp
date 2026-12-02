@@ -608,7 +608,8 @@ std::uint8_t expand4(std::uint32_t v) {
   return static_cast<std::uint8_t>(v * 17u);
 }
 
-void decode_color(const std::uint8_t* p, std::uint32_t format, float out[4]) {
+// One GX vertex color as the packed RGBA8 word the fixed vertex layout stores (r in the low byte).
+void decode_color(const std::uint8_t* p, std::uint32_t format, float* out) {
   std::uint8_t r = 255, g = 255, b = 255, a = 255;
   switch (format) {
   case 0u: { // RGB565
@@ -651,10 +652,16 @@ void decode_color(const std::uint8_t* p, std::uint32_t format, float out[4]) {
     a = p[3];
     break;
   }
-  out[0] = static_cast<float>(r) / 255.f;
-  out[1] = static_cast<float>(g) / 255.f;
-  out[2] = static_cast<float>(b) / 255.f;
-  out[3] = static_cast<float>(a) / 255.f;
+  const std::uint32_t word = std::uint32_t(r) | std::uint32_t(g) << 8 | std::uint32_t(b) << 16 |
+                            std::uint32_t(a) << 24;
+  std::memcpy(out, &word, sizeof word);
+}
+
+// Opaque white (both vertex colors' default when the format has none).
+inline void set_white(float* slot) {
+  const std::uint32_t white = 0xFFFFFFFFu;
+  std::memcpy(slot, &white, sizeof white);
+  std::memcpy(slot + 1, &white, sizeof white);
 }
 
 const ar::ConsumedArrayInput* find_array(const ar::ConsumedDraw& draw,
@@ -1147,8 +1154,7 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
       float* out_vertex = plan.vertices.data() +
                           static_cast<std::size_t>(v) * kVertexFloats;
       // Defaults: color0/1 white, uv 0, posmtx = current matrix's first row.
-      out_vertex[4] = out_vertex[5] = out_vertex[6] = out_vertex[7] = 1.f;
-      out_vertex[8] = out_vertex[9] = out_vertex[10] = out_vertex[11] = 1.f;
+      set_white(out_vertex + kVertexColor0Offset / 4u);
       // NBT part ordinal for index3 (three separate normal/binormal/tangent
       // entries); a single 9-component entry decodes all three at once.
       std::uint32_t normal_part = 0;
@@ -1211,16 +1217,13 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
           break;
         }
         case WalkEntry::kColor: {
-          float rgba[4];
-          decode_color(element, entry.format, rgba);
-          float* dst = out_vertex + (entry.out_slot == 0u ? 4u : 8u);
-          for (int c = 0; c < 4; ++c)
-            dst[c] = rgba[c];
+          decode_color(element, entry.format,
+                       out_vertex + (entry.out_slot == 0u ? kVertexColor0Offset : kVertexColor1Offset) / 4u);
           break;
         }
         case WalkEntry::kTex: {
           if (entry.out_slot < kMaxRawTex) {
-            float* dst = out_vertex + 12u + 2u * entry.out_slot;
+            float* dst = out_vertex + kVertexUvOffset / 4u + 2u * entry.out_slot;
             dst[0] = decode_component_scaled(element, entry.format, scale);
             dst[1] = entry.count == 2u
                          ? decode_component_scaled(element + scalar, entry.format,
@@ -1305,8 +1308,7 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
     const std::uint32_t pn_row0 = draw.current_pn_matrix * 3u;
     for (std::uint32_t v = 0; v < n; ++v) {
       float* o = vbase + static_cast<std::size_t>(v) * kVertexFloats;
-      o[4] = o[5] = o[6] = o[7] = 1.f;
-      o[8] = o[9] = o[10] = o[11] = 1.f;
+      set_white(o + kVertexColor0Offset / 4u);
       std::memcpy(o + 3, &pn_row0, sizeof pn_row0);
     }
     for (std::uint32_t e = 0; e < walk.entry_count; ++e) {
@@ -1380,7 +1382,7 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
         break;
       }
       case WalkEntry::kColor: {
-        const std::uint32_t dst = entry.out_slot == 0u ? 4u : 8u;
+        const std::uint32_t dst = (entry.out_slot == 0u ? kVertexColor0Offset : kVertexColor1Offset) / 4u;
         const std::uint32_t format = entry.format;
         each([&](float* o, const std::uint8_t* el) { decode_color(el, format, o + dst); });
         break;
@@ -1390,7 +1392,7 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
           each([](float*, const std::uint8_t*) {});
           break;
         }
-        const std::uint32_t dst = 12u + 2u * entry.out_slot;
+        const std::uint32_t dst = kVertexUvOffset / 4u + 2u * entry.out_slot;
         const bool two = entry.count == 2u;
         dispatch_format(entry.format, [&](auto f) {
           constexpr unsigned F = decltype(f)::value;

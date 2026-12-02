@@ -4,6 +4,7 @@
 // clock reads per frame, output only on hitches.
 #include "runtime.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cstdarg>
 #include <chrono>
@@ -276,6 +277,15 @@ void PerfPresent() {
         if (avg_log) {
             static double a_start = 0, a_parse = 0, a_present = 0, a_menu = 0, a_max = 0;
             static unsigned a_n = 0, a_draws = 0, a_long = 0, a_short = 0;
+            // Frame staging buffers (GPU-mapped, fixed size): peak use this second, % of capacity
+            // (verts 24 MB, uniforms 12 MB, indices 8 MB, storage 8 MB). Near 100 = draws dropped.
+            static double b_v = 0, b_u = 0, b_i = 0, b_s = 0;
+            if (st) {
+                b_v = std::max(b_v, st->vert * 100.0 / 25165824.0);
+                b_u = std::max(b_u, st->uni * 100.0 / 12582912.0);
+                b_i = std::max(b_i, st->idx * 100.0 / 8388608.0);
+                b_s = std::max(b_s, st->stor * 100.0 / 8388608.0);
+            }
             {  // pacing at 60 on a 180 Hz display: presents not 3 refreshes apart (judder)
                 static long long s_slot = -1;
                 const long long slot = static_cast<long long>(t * 180.0);
@@ -292,8 +302,10 @@ void PerfPresent() {
             if (a_start == 0)
                 a_start = t;
             if (t - a_start >= 1.0) {
-                Line("%8.2f media  render %u presents (judder180 %u, off %u), parse %.2f present %.2f menu %.2f ms (peor %.2f), draws %u | %s",
-                     t, a_n, a_long, a_short, a_parse / a_n, a_present / a_n, a_menu / a_n, a_max, a_draws / a_n, g_rel);
+                Line("%8.2f media  render %u presents (judder180 %u, off %u), parse %.2f present %.2f menu %.2f ms (peor %.2f), draws %u | buf v%.0f%% u%.0f%% i%.0f%% s%.0f%% | %s",
+                     t, a_n, a_long, a_short, a_parse / a_n, a_present / a_n, a_menu / a_n, a_max, a_draws / a_n, b_v,
+                     b_u, b_i, b_s, g_rel);
+                b_v = b_u = b_i = b_s = 0;
                 a_start = t;
                 a_parse = a_present = a_menu = a_max = 0;
                 a_n = a_draws = a_long = a_short = 0;

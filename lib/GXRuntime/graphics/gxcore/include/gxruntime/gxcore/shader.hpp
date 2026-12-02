@@ -336,15 +336,19 @@ static_assert(sizeof(PixelShaderConstants) == (4 + 4 + 1 + 1 + 1 + 1 + 3 + 6 + 8
 // normal (S15, @location 8), then the item-5 texgen block — per-vertex tex-matrix
 // indices packed one byte per texgen (@location 9), and the NBT binormal/tangent
 // emboss needs in view space (@location 10/11).
+// Colors are one packed RGBA8 word each (bytes r,g,b,a in memory, read as unorm8x4): GX vertex
+// colors never carry more than 8 bits per channel, so this is lossless and the vertex is 96 bytes
+// instead of 120 (special stages push ~100k vertices a frame through the staging buffer, #1).
+// The word is kept in a float slot: copy it bitwise (memcpy / vector copy), never do math on it.
 inline constexpr std::uint32_t kVertexFloats =
-    3 + 1 + 4 + 4 + 2 * kMaxRawTex + 3 + 1 + 3 + 3;
+    3 + 1 + 1 + 1 + 2 * kMaxRawTex + 3 + 1 + 3 + 3;
 inline constexpr std::uint32_t kVertexStrideBytes = kVertexFloats * 4;
 inline constexpr std::uint32_t kVertexPosOffset = 0;
 inline constexpr std::uint32_t kVertexPosMtxOffset = 12;
 inline constexpr std::uint32_t kVertexColor0Offset = 16;
-inline constexpr std::uint32_t kVertexColor1Offset = 32;
-inline constexpr std::uint32_t kVertexUvOffset = 48; // + 8*i
-inline constexpr std::uint32_t kVertexNormalOffset = 48 + 8 * kMaxRawTex;
+inline constexpr std::uint32_t kVertexColor1Offset = 20;
+inline constexpr std::uint32_t kVertexUvOffset = 24; // + 8*i
+inline constexpr std::uint32_t kVertexNormalOffset = kVertexUvOffset + 8 * kMaxRawTex;
 inline constexpr std::uint32_t kVertexTexMtxIdxOffset = kVertexNormalOffset + 12;
 inline constexpr std::uint32_t kVertexBinormalOffset = kVertexTexMtxIdxOffset + 4;
 inline constexpr std::uint32_t kVertexTangentOffset = kVertexBinormalOffset + 12;

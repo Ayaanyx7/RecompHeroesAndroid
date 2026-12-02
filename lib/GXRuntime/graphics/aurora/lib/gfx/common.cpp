@@ -655,13 +655,23 @@ gx::DrawData* get_last_draw_command() {
   return &last.data.draw.gx;
 }
 
+// Set when a push found a frame staging buffer full (the buffers are GPU-mapped, they can't grow):
+// the draw being built is dropped instead of aborting the game (issue #1, special stages with
+// frame interpolation filled the vertex buffer).
+static bool g_pushOverflow = false;
+
 static void push_draw_command(ShaderDrawCommand data) {
+  if (g_pushOverflow)
+    UNLIKELY {
+      g_pushOverflow = false;
+      return;
+    }
   push_command(CommandType::Draw, Command::Data{.draw = data});
   ++g_drawCallCount;
 }
 
 Vec2<uint32_t> get_render_target_size() noexcept {
-  if (g_currentRenderPass < current_render_passes().size()) {
+  if (g_recordingFrame != nullptr && g_currentRenderPass < current_render_passes().size()) {
     const auto& size = current_render_passes()[g_currentRenderPass].targetSize;
     return {size.width, size.height};
   }
@@ -764,6 +774,7 @@ void queue_palette_conv(tex_palette_conv::ConvRequest req) {
 }
 
 bool is_offscreen() noexcept { return g_inOffscreen; }
+bool frame_open() noexcept { return g_recordingFrame != nullptr && g_currentRenderPass != UINT32_MAX; }
 
 uint32_t get_sample_count() noexcept {
   CHECK(g_currentRenderPass != UINT32_MAX, "get_sample_count called outside of a frame");
@@ -1247,6 +1258,7 @@ bool begin_frame() {
   frame.stagingBuffer = *stagingSlot;
   g_recordingFrame = &frame;
   g_recordingFrameSlot = frameSlot;
+  g_pushOverflow = false;
 
   size_t bufferOffset = 0;
   const auto& stagingBuf = g_stagingBuffers[*stagingSlot];
@@ -1769,7 +1781,25 @@ bool bind_pipeline(PipelineRef ref, const wgpu::RenderPassEncoder& pass) {
   return false;
 }
 
+// A mapped (not owned) staging buffer can't grow: ByteBuffer::resize would abort. Report it and
+// hand back an in-bounds range at 0; g_pushOverflow drops the draw that asked for it.
+static bool staging_overflow(const ByteBuffer& target, size_t length, size_t alignment) {
+  if (target.owned())
+    return false;
+  const size_t begin = alignment != 0 ? AURORA_ALIGN(target.size(), alignment) : target.size();
+  if (begin + length <= target.capacity())
+    return false;
+  g_pushOverflow = true;
+  static uint32_t s_count = 0;
+  if (s_count++ % 1000 == 0)
+    Log.warn("frame staging buffer full ({} + {} > {}): draw dropped ({} so far)", target.size(), length,
+             target.capacity(), s_count);
+  return true;
+}
+
 static Range push(ByteBuffer& target, const uint8_t* data, size_t length, size_t alignment) {
+  if (staging_overflow(target, length, alignment))
+    UNLIKELY return {0, static_cast<uint32_t>(std::min(length, target.capacity()))};
   if (alignment != 0) {
     const size_t begin = target.size();
     const size_t alignedBegin = AURORA_ALIGN(begin, alignment);
@@ -1785,6 +1815,8 @@ static Range push(ByteBuffer& target, const uint8_t* data, size_t length, size_t
 }
 
 static Range map(ByteBuffer& target, size_t length, size_t alignment) {
+  if (staging_overflow(target, length, alignment))
+    UNLIKELY return {0, static_cast<uint32_t>(std::min(length, target.capacity()))};
   if (alignment != 0) {
     const size_t begin = target.size();
     const size_t alignedBegin = AURORA_ALIGN(begin, alignment);
