@@ -692,6 +692,13 @@ Ayudas de prueba: `SH_FULL_BLAST=1` mantiene llena la barra de Team Blast (float
 
 - Instalaciones limpias al actualizar (override 0.9.1): el juego ya no escribe en custom\ (solo del jugador). Lo generado desde el disco (menu_text, acentos HD, botones/iconos) va a cache\ junto al exe; cache\version.txt guarda la versión y si no coincide cache\ se borra entera y se rehace. Orden de carga: custom\ -> pak -> cache\. Lo que versiones anteriores generaron en custom\ (hd_font_accents.png, menu_text\) se mueve una vez a custom\_generado_antiguo\ (se renombra, nada se borra). Paks y programa los reemplaza el actualizador.
 
+## Issue #1: special stages, buffers de staging (2026-12-02, sin publicar)
+
+- Crash del jugador (Linux, 0.9.0 con interpolación a 180): `abort()` en `ByteBuffer::resize` (buffer de staging mapeado, no crece) desde `gfx::push` ← `submit_draw_plan` ← `interp::pump`. Simbolizado con `addr2line` sobre el binario de la release 0.9.0 (`strip --strip-debug` deja la tabla de símbolos). 0.9.1 a 60 lo confirma el jugador como arreglado.
+- Medido (perf.log `buf v% u% i% s%`, pico por segundo): vértices 35-66 % de 12 MB en etapas de acción, 85-100 % en special stages (stage40D, ~100k vértices/frame); uniforms <= 4 % de 24 MB, índices <= 6 % de 8 MB.
+- Cambios: `push()`/`map()` sin abort (descartan el draw, `g_pushOverflow`); `gfx::frame_open()` en copia EFB y `submit_draw_plan` (crash al cerrar con null+0x48); textura/copia no resoluble ya no rechaza el frame entero ("BP register handler rejected"); vértice gxcore 120 -> 96 B (colores RGBA8 empaquetados, atributo `Unorm8x4`, sin pérdida: GX da 8 bits por canal); buffers: vértices 12 -> 24 MB, uniforms 24 -> 12 MB (misma RAM de staging).
+- Verificado: imagen idéntica antes/después (Seaside Hill, special stage 30), sin crash al cerrar ni en special stages 30/33 con y sin interpolación (Linux lavapipe y dzn).
+
 ## Super Sonic en vivo con L1 (#129, 2026-12-01)
 
 - debugHeroes: L1 / F2 en fase transforman Sonic <-> Super Sonic sin recargar.

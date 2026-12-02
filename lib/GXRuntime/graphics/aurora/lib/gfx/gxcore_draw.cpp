@@ -786,10 +786,45 @@ struct Capture {
 };
 static Capture* g_capture = nullptr;
 
+// SH_DRAW_TOP=1 (debug): every 120 frames, the frame's biggest draws by vertex count to drawtop.txt
+// (what fills the vertex staging buffer).
+static void draw_top_note(const gxc::DrawPlan& plan) {
+  struct Item { std::uint32_t verts, idx, tex, tw, th, fmt; bool ui; };
+  static std::vector<Item> s_items;
+  static std::uint64_t s_frame = 0;
+  static std::uint64_t s_n = 0;
+  if (gfx::g_frameCounter != s_frame) {
+    if (s_frame != 0 && ++s_n % 120 == 0 && !s_items.empty()) {
+      static FILE* f = std::fopen("drawtop.txt", "w");
+      std::sort(s_items.begin(), s_items.end(), [](const Item& a, const Item& b) { return a.verts > b.verts; });
+      std::uint64_t tv = 0, ti = 0;
+      for (const Item& it : s_items)
+        tv += it.verts, ti += it.idx;
+      if (f) {
+        std::fprintf(f, "frame %llu: %zu draws, %llu verts (%.1f MB), %llu idx\n", (unsigned long long)s_frame,
+                     s_items.size(), (unsigned long long)tv, tv * gxc::kVertexStrideBytes / 1048576.0,
+                     (unsigned long long)ti);
+        for (std::size_t i = 0; i < s_items.size() && i < 12; ++i)
+          std::fprintf(f, "  %6u verts %6u idx tex %08X %ux%u fmt %u%s\n", s_items[i].verts, s_items[i].idx,
+                       s_items[i].tex, s_items[i].tw, s_items[i].th, s_items[i].fmt, s_items[i].ui ? " ui" : "");
+        std::fflush(f);
+      }
+    }
+    s_items.clear();
+    s_frame = gfx::g_frameCounter;
+  }
+  s_items.push_back({plan.vertex_count, static_cast<std::uint32_t>(plan.indices.size()),
+                     plan.has_texture ? plan.tex_address : 0u, plan.tex_width, plan.tex_height, plan.tex_format,
+                     plan.ui_2d});
+}
+
 bool submit_draw_plan(const gxc::DrawPlan& plan) {
   if (!plan.ok || plan.vertex_count == 0 || plan.indices.empty() || !gfx::frame_open()) {
     return false;
   }
+  static const bool s_drawTop = std::getenv("SH_DRAW_TOP") != nullptr;
+  if (s_drawTop)
+    draw_top_note(plan);
 
   if (plan.viewport_valid) {
     // Raw XF viewport -> logical viewport, the raw path's own formula

@@ -194,6 +194,7 @@ inline constexpr uint64_t TextureUploadSize = 25165824;  // 24mb
 
 extern AuroraStats g_stats;
 extern uint32_t g_drawCallCount;
+extern uint64_t g_frameCounter;  // begin_frame count
 extern uint32_t g_mergedDrawCallCount;
 extern wgpu::Buffer g_vertexBuffer;
 extern wgpu::Buffer g_uniformBuffer;
