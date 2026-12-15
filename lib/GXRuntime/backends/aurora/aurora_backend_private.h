@@ -82,6 +82,7 @@ extern SDL_AudioStream* g_audio_stream;
 extern bool g_audio_playing;
 extern int g_audio_prebuffer_ms;
 extern int g_audio_max_queue_ms;
+extern int g_audio_target_ms;  // queue level the rate control keeps (= output latency)
 extern DolPlatformGuestAddressResolverFn g_guest_address_resolver;
 extern void* g_guest_address_resolver_user;
 

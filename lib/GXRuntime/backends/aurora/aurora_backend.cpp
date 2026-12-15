@@ -36,6 +36,7 @@ SDL_AudioStream* g_audio_stream = nullptr;
 bool g_audio_playing = false;
 int g_audio_prebuffer_ms = 40;
 int g_audio_max_queue_ms = 250;
+int g_audio_target_ms = 30;
 DolPlatformGuestAddressResolverFn g_guest_address_resolver = nullptr;
 void* g_guest_address_resolver_user = nullptr;
 
@@ -434,8 +435,10 @@ bool dol_aurora_initialize(int argc, char** argv,
 #endif
     gx_aurora::g_audio_queue_log = std::getenv("DOL_AUDIO_QUEUE_LOG") != nullptr;
 #ifdef _WIN32
-    gx_aurora::g_audio_prebuffer_ms = gx_aurora::audio_ms_env("DOL_AUDIO_PREBUFFER_MS", 40, 20, 500);
+    gx_aurora::g_audio_prebuffer_ms = gx_aurora::audio_ms_env("DOL_AUDIO_PREBUFFER_MS", 20, 10, 500);
+    gx_aurora::g_audio_target_ms = gx_aurora::audio_ms_env("DOL_AUDIO_TARGET_MS", 30, 10, 500);
 #else
+    gx_aurora::g_audio_target_ms = gx_aurora::audio_ms_env("DOL_AUDIO_TARGET_MS", 80, 20, 500);
     // PulseAudio/PipeWire (WSLg: over RDP) pull in ~20-25 ms periods: 40 ms left no room for a slow frame.
     gx_aurora::g_audio_prebuffer_ms = gx_aurora::audio_ms_env("DOL_AUDIO_PREBUFFER_MS", 80, 20, 500);
 #endif

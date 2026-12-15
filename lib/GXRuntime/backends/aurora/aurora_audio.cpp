@@ -109,9 +109,12 @@ void aurora_backend_audio_push(const s16* samples, u32 frames) {
     // The DSP makes samples on the real-time clock (DspUpdate); the device runs on its own clock.
     // Dynamic rate control keeps the queue near the middle of [prebuffer, max]: up to 0.5 % faster
     // or slower playback (inaudible), so clock drift never empties or overfills it.
+    // Queue level kept = the audio's delay: low (Windows 30 ms), as the game makes a 5 ms block
+    // every 5 ms; a stall longer than that empties it (see below: one short gap, never crackles).
+    const int target = std::clamp(bytes_per_second * gx_aurora::g_audio_target_ms / 1000, prebuffer_bytes,
+                                  max_queued_bytes);
     {
-        const int target = (prebuffer_bytes + max_queued_bytes) / 2;
-        const int span = std::max(max_queued_bytes - target, 1);
+        const int span = std::max(target, 1);
         const float err = std::clamp(static_cast<float>(queued - target) / static_cast<float>(span), -1.f, 1.f);
         const float ratio = 1.f + 0.005f * err;
         static float s_ratio = 1.f;
@@ -145,18 +148,17 @@ void aurora_backend_audio_push(const s16* samples, u32 frames) {
                      gx_aurora::g_audio_playing ? 1u : 0u, gx_aurora::g_audio_throttle_count);
     }
     audio_log_tick(queued, bytes);
-#ifndef _WIN32
     // The device ran (nearly) dry: a slow frame or loading starved it. Playing on from an empty
-    // queue keeps it near zero for good (every device pull then comes up short: constant crackle).
-    // Pause and refill to the prebuffer level instead (one short gap, then headroom again).
+    // queue keeps it near zero for a long time (the rate control refills it at 0.5 %: every device
+    // pull comes up short, crackle after crackle). Pause and refill to the target level instead,
+    // as at startup: one short gap, then the usual headroom at once.
     if (gx_aurora::g_audio_playing && queued >= 0 && queued < bytes_per_second / 250 /* 4 ms */) {
         if (SDL_PauseAudioStreamDevice(gx_aurora::g_audio_stream))
             gx_aurora::g_audio_playing = false;
     }
-#endif
     if (!SDL_PutAudioStreamData(gx_aurora::g_audio_stream, samples, bytes))
         std::fprintf(stderr, "[audio] failed to queue samples: %s\n", SDL_GetError());
-    else if (!gx_aurora::g_audio_playing && queued + bytes >= prebuffer_bytes) {
+    else if (!gx_aurora::g_audio_playing && queued + bytes >= target) {
         if (SDL_ResumeAudioStreamDevice(gx_aurora::g_audio_stream))
             gx_aurora::g_audio_playing = true;
         else
