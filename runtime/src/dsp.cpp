@@ -745,6 +745,10 @@ void DspWrite16(uint32_t off, uint16_t v) {
 void DspUpdate(uint64_t now) {
     LatchNextMail();
     if (g_ai_playing && now >= g_ai_next) {
+        // Only once the CPU has taken the previous block's AI interrupt (__AXOutNewFrame ->
+        // AIInitDMA programs the other buffer there): latching before replays the same 5 ms block.
+        if ((g_ctx.msr & 0x8000u) == 0 || ((g_csr & kCsrAidInt) && (g_csr & kCsrAidMsk)))
+            return;
         // Re-latch the (possibly re-programmed) source registers for the next block.
         g_ai_start = ((uint32_t)g_regs[0x30 / 2] << 16 | g_regs[0x32 / 2]) & 0x03FFFFE0u;
         g_ai_blocks = g_regs[0x36 / 2] & 0x7FFF;
