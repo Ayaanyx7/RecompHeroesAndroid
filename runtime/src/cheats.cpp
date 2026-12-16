@@ -311,9 +311,14 @@ void CheatFreecamApply(PPCContext& ctx, uint32_t camera) {
 }
 
 namespace {
-// Rings, moon jump, endless flight: player 1's team, only while a stage runs (the player table is set).
+// Rings, moon jump, endless flight: player 1's team, only while a stage the player plays runs (the
+// player table is set and it is not a title demo: InitDemoData 0x8001468C's caller sets MODESWITCH
+// flag 0x18 to 1, the menu host's Init 0x800A9ED4 clears it).
 void PlayerCheats() {
     if (!IsGuestRam(Read32(0x802AD070u)))
+        return;
+    const uint32_t ms = Read32(0x8042C180u);  // MODESWITCH*
+    if (!IsGuestRam(ms) || PPC_HOST(g_base, ms)[0x18] != 0)
         return;
     // Special stages (the stage ids 40-49 and 80-89 of fn_80018EA8, the ones with a clock): GetSpParam
     // 0x803EA494 holds the power (boost) gauge per team at +0 (0..1) and the time extension at +0x1C

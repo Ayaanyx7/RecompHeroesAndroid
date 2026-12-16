@@ -439,7 +439,7 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
           T("Oculta o muestra el HUD, el título de la fase, el cuadro de pausa y el contador de FPS, para ver solo "
             "el 3D."));
       add(cheats, m.cheat_rings999, T("Anillos siempre en 999"), T("El contador de anillos se queda siempre en 999."));
-      add(cheats, m.cheat_moonjump, T("Moon jump"), T("En el aire, mantener [A] hace subir al personaje sin límite. Al soltarlo, cae con normalidad."));
+      add(cheats, m.cheat_moonjump, T("Moon jump"), T("En el aire, mantener [GA] hace subir al personaje sin límite. Al soltarlo, cae con normalidad."));
       add(cheats, m.cheat_flyinf, T("Vuelo infinito"), T("Los personajes de vuelo (Tails, Rouge, Charmy y Cream) vuelan sin cansarse."));
       add(cheats, m.cheat_spboost, T("Impulso infinito en fases especiales"), T("En las fases especiales, la barra de impulso se queda siempre llena."));
       add(cheats, m.cheat_sptime, T("Tiempo infinito en fases especiales"), T("En las fases especiales, el reloj se queda parado en el tiempo inicial."));
