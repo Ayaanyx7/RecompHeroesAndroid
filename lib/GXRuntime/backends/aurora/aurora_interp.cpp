@@ -577,7 +577,10 @@ bool affine_close(const Affine& x, const Affine& y) {
         for (int j = 0; j < 3; ++j)
             if (std::fabs(x.m[i][j] - y.m[i][j]) > 2e-3f)
                 return false;
-        if (std::fabs(x.m[i][3] - y.m[i][3]) > 0.5f + 2e-3f * std::fabs(x.m[i][3]))
+        // 0.05 units: at 0.5 a still camera and one strafing ~0.5 units a frame (walking sideways in
+        // Bullet Station) agreed, the still one won, and runs/unpaired pieces (turning cages, rings)
+        // were moved by the wrong camera: shaking sideways while walking.
+        if (std::fabs(x.m[i][3] - y.m[i][3]) > 0.05f + 2e-3f * std::fabs(x.m[i][3]))
             return false;
     }
     return true;
@@ -687,6 +690,10 @@ private:
 
 // D from the draws whose key is unique in both frames; the value most of them agree on (moving
 // objects disagree). by_key: the previous frame's draws by key.
+// Votes: one per matrix (a character drawn in ten pieces on one matrix outvoted the level on the
+// camera matrix, walking sideways in Bullet Station: the level and everything moved by D, the
+// turning cages and rings, shook sideways), weighted by distance from the camera (the level far
+// away, the team that follows the camera near it).
 void estimate_camera(const KeyIndex& by_key) {
     g_cam_ok = false;
     static const bool s_off = std::getenv("SH_INTERP_NOCAM") != nullptr;
@@ -694,7 +701,12 @@ void estimate_camera(const KeyIndex& by_key) {
         return;
     static KeyIndex count;
     count.build(*g_cur);
-    static std::vector<Affine> cand;
+    struct Cand {
+        Affine d;
+        std::uint64_t mh;
+        float weight;
+    };
+    static std::vector<Cand> cand;
     cand.clear();
     // Spread the samples over the frame (the level first, objects and characters later).
     const std::size_t stride = std::max<std::size_t>(1, g_cur->n / 256);
@@ -709,21 +721,34 @@ void estimate_camera(const KeyIndex& by_key) {
         if (!affine_inverse(g_prev->e[it[0]].pose.m, inv))
             continue;
         affine_mul(e.pose.m, inv, d);
-        cand.push_back(d);
+        const float dist = std::sqrt(e.pose.m[0][3] * e.pose.m[0][3] + e.pose.m[1][3] * e.pose.m[1][3] + e.pose.m[2][3] * e.pose.m[2][3]);
+        cand.push_back({d, e.mh, 1.f + std::min(dist, 2000.f) / 200.f});
     }
     int best = -1, best_votes = 0;
+    float best_score = 0.f;
+    static std::vector<std::uint64_t> seen;
     for (std::size_t i = 0; i < cand.size(); ++i) {
+        seen.clear();
         int votes = 0;
-        for (std::size_t j = 0; j < cand.size(); ++j)
-            votes += affine_close(cand[i], cand[j]) ? 1 : 0;
-        if (votes > best_votes) {
+        float score = 0.f;
+        for (std::size_t j = 0; j < cand.size(); ++j) {
+            if (!affine_close(cand[i].d, cand[j].d))
+                continue;
+            ++votes;
+            if (std::find(seen.begin(), seen.end(), cand[j].mh) != seen.end())
+                continue;
+            seen.push_back(cand[j].mh);
+            score += cand[j].weight;
+        }
+        if (score > best_score) {
+            best_score = score;
             best_votes = votes;
             best = static_cast<int>(i);
         }
     }
     g_cam_votes = best_votes;
     if (best >= 0 && best_votes >= 3) {
-        g_cam = cand[best];
+        g_cam = cand[best].d;
         g_cam_ok = affine_inverse(g_cam.m, g_cam_inv);
         ++g_cam_n;
     }
@@ -789,9 +814,11 @@ void pair_frames() {
         // matrices below (adopted), the same camera motion. The searches cost O(runs^2) with all runs
         // on one matrix (Bullet Station canyon: ~1,200 runs, 1.3 ms). A run alone with its key pairs
         // like any draw: Bullet Station's cannon drum (two small lit draws joined) stood still as
-        // the cannon turned.
+        // the cannon turned. A few copies of a run (Bullet Station's two turning cages, 7 runs each)
+        // still take a partner standing exactly there: skipped, they turned in 60 Hz steps.
+        constexpr std::size_t kRunExactMax = 8;
         const KeyIndex::Span it = by_key.find(e.key);
-        if (e.plan.particles && it.size() > 1)
+        if (e.plan.particles && it.size() > kRunExactMax)
             continue;
         if (it.empty())
             continue;
