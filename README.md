@@ -182,9 +182,6 @@ Run `build\main\bin\SonicHeroes.exe`. `tools\package.ps1` produces a release fol
 
 ## Credits
 
-### HeroesRecomp
-- **Reyes-gh**: creator, project lead, art and testing.
-
 ### Built on
 - [DolRecomp](https://github.com/ExpansionPak/DolRecomp): GameCube static recompilation tooling that this project grew from.
 - **GXRuntime**: game-agnostic GameCube runtime (CPU semantics, devices, GX renderer). Vendored and extended in `lib/GXRuntime`.
