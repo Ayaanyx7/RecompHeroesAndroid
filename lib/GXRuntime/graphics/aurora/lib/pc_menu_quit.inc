@@ -236,7 +236,7 @@ bool quit_frame(const AuroraRecompMenu& m, ImDrawList* dl, ImVec2 ds, double now
     const float r = 18.f * s, th = 2.5f * s, so = 2.f * s, kLab = 1.35f * s;
     const float ph = 54.f * s, pad = 13.f * s, gap = 10.f * s, ih = 40.f * s;
     const float aw = 35.f * s, ah = 22.f * s, ath = 4.5f * s;
-    static const char* const kOk[4] = {"btn_kb_enter", "btn_gc_a", "btn_xb_a", "btn_ps_cross"};
+    static const char* const kOk[4] = {"btn_kb_hud_enter", "btn_gc_a", "btn_xb_a", "btn_ps_cross"};
     auto icon = [&](ImVec2 c, bool ok, bool measure) {
       const float w = ok ? art(dl, kOk[std::clamp(style, 0, 3)], c, ih, cA, measure)
                          : btn_img(dl, style, 3, c, ih, cA, measure);

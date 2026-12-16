@@ -302,7 +302,7 @@ void coop_preload(double now) {
     return;
   s_done = true;
   for (const char* n : {"btn_pad_1", "btn_pad_2", "btn_keyboard", "btn_ps_circle", "btn_xb_b", "btn_gc_x",
-                        "btn_kb_u", "btn_ps_options", "btn_xb_menu", "btn_gc_start", "btn_kb_hud_enter"})
+                        "btn_kb_hud_u", "btn_ps_options", "btn_xb_menu", "btn_gc_start", "btn_kb_hud_enter"})
     image(n);
   for (int p = 0; p < 2; ++p)
     image((std::string("coop_") + (p ? "2" : "1") + "p_" + lang_dir()).c_str());

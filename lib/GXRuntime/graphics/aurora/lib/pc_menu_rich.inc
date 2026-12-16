@@ -14,7 +14,7 @@ float help_icon(ImDrawList* dl, const std::string& t, ImVec2 c, float h, float a
     return ctl::key_icon(dl, sc, c, h, a, measure);
   };
   if (t == "A")
-    return st == 0 ? kb_art("btn_kb_enter", SDL_SCANCODE_RETURN)
+    return st == 0 ? kb_art("btn_kb_hud_enter", SDL_SCANCODE_RETURN)
                    : ctl::pad_icon(dl, st, SDL_GAMEPAD_BUTTON_SOUTH, c, h, a, measure);
   if (t == "GA")  // the game's A (jump), as bound now in Controles: J on the keyboard by default
     return st == 0 ? ctl::key_icon(dl, ctl::g_key[0], c, h, a, measure)
@@ -31,7 +31,7 @@ float help_icon(ImDrawList* dl, const std::string& t, ImVec2 c, float h, float a
     if (st != 0)  // the PlayStation OPTIONS pill is tall and thin: bigger, or its name cannot be read
       return ctl::pad_icon(dl, st, SDL_GAMEPAD_BUTTON_START, c, st == 3 ? h * 1.45f : h, a, measure);
     const int k = ctl::g_key[7];  // ctl::kActions "start"
-    return k == SDL_SCANCODE_RETURN ? kb_art("btn_kb_enter", k) : ctl::key_icon(dl, k, c, h, a, measure);
+    return k == SDL_SCANCODE_RETURN ? kb_art("btn_kb_hud_enter", k) : ctl::key_icon(dl, k, c, h, a, measure);
   }
   if (t == "BACK") {  // the game's Back (GameCube B; B / Circle with "Atrás con B / Círculo")
     if (st == 0)
@@ -42,9 +42,9 @@ float help_icon(ImDrawList* dl, const std::string& t, ImVec2 c, float h, float a
     return ctl::pad_icon(dl, st >= 2 ? st : 2, t == "EAST" ? SDL_GAMEPAD_BUTTON_EAST : SDL_GAMEPAD_BUTTON_WEST, c, h,
                          a, measure);
   if (t == "ESC")
-    return kb_art("btn_kb_esc", SDL_SCANCODE_ESCAPE);
+    return kb_art("btn_kb_hud_esc", SDL_SCANCODE_ESCAPE);
   if (t == "ENTER")
-    return kb_art("btn_kb_enter", SDL_SCANCODE_RETURN);
+    return kb_art("btn_kb_hud_enter", SDL_SCANCODE_RETURN);
   if (t == "DEL")
     return ctl::key_icon(dl, SDL_SCANCODE_DELETE, c, h, a, measure);
   if (t == "TAB")
