@@ -49,6 +49,14 @@ void record_plan(const gxruntime::gxcore::DrawPlan& plan);
 void record_copy(const gxruntime::gxcore::EfbCopyCommand& cmd);
 void frame_complete();
 void note_retrace(std::int64_t steady_ns);  // the VI retrace (steady_clock ns) of the frame being presented
+// The game's camera of a frame (interp v2 F0): staged by the game thread at GXCopyDisp, it travels with
+// that frame's Present (the render thread can be a whole frame behind the game).
+struct FrameCamera {
+    float m[3][4];  // camera to world, columns right/up/at/pos
+    bool ok;
+};
+FrameCamera game_camera();                 // game thread: the camera of the frame being presented
+void note_camera(const FrameCamera& cam);  // render thread: the camera of the Present being processed
 void pump();
 // Present thread (SH_PRESENT_THREAD, on by default): in-between frames and each game frame's first
 // present are drawn there; the render thread only parses (the game waits on it), so more presents

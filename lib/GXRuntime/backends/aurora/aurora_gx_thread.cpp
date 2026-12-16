@@ -407,6 +407,11 @@ void process(GxChunk& c) {
         case GxEventType::Present: {
             pace_present(ev.issued_ns, static_cast<std::int64_t>(ev.sync_id));
             interp::note_retrace(ev.issued_ns);
+            if (ev.data_size == sizeof(interp::FrameCamera)) {
+                interp::FrameCamera cam;
+                std::memcpy(&cam, c.data.data() + ev.data_offset, sizeof cam);
+                interp::note_camera(cam);
+            }
             const auto t = PerfClock::now();
             aurora_backend_present_impl();
             g_perf_ms[1] += ms_since(t);
@@ -481,7 +486,13 @@ void gx_thread_display_list(const void* data, u32 size) {
 }
 
 void gx_thread_present() {
-    GxEvent ev{g_cur->fifo.size(), GxEventType::Present, 0, 0, 0};
+    // The frame's camera rides in its chunk with its Present (the render thread may still be parsing
+    // the frame before: taken at the next present, it paired frame N with camera N+1).
+    const interp::FrameCamera cam = interp::game_camera();
+    const std::size_t cam_off = g_cur->data.size();
+    const auto* cb = reinterpret_cast<const std::uint8_t*>(&cam);
+    g_cur->data.insert(g_cur->data.end(), cb, cb + sizeof cam);
+    GxEvent ev{g_cur->fifo.size(), GxEventType::Present, cam_off, sizeof cam, 0};
     ev.issued_ns = g_retrace_source != nullptr ? g_retrace_source() : 0;  // Present: its retrace
     // pace.log: when the game handed this frame over (ready - handed = render-thread lag)
     ev.sync_id = static_cast<std::uint64_t>(

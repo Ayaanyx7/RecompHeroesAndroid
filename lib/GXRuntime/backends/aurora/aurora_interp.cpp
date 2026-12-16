@@ -714,26 +714,15 @@ private:
 // sideways in Bullet Station (the turning cages and rings, moved by the wrong D, shook sideways).
 // One vote per matrix instead left the level (all on the camera matrix) one vote against a group
 // of near objects in the cannon flight: the winner swapped every frame and everything shook.
-// Published cameras (game thread, at GXCopyDisp) waiting for their frame (frame_complete takes the
-// oldest: the game finishes a frame's draws before the renderer finishes reading them).
-struct CamPub {
-    float m[3][4];
-    bool ok;
-};
-std::mutex g_cam_mx;
-CamPub g_cam_q[8];
-unsigned g_cam_head = 0, g_cam_tail = 0;
+// The game's camera: staged at GXCopyDisp (game thread), carried by that frame's Present to the render
+// thread (note_camera), taken by the frame it presents (frame_complete).
+FrameCamera g_cam_game{};   // game thread
+FrameCamera g_cam_frame{};  // render thread
 
 void take_camera(Frame& f) {
-    std::lock_guard lk(g_cam_mx);
-    if (g_cam_head == g_cam_tail) {
-        f.cam_ok = false;
-        return;
-    }
-    const CamPub& c = g_cam_q[(g_cam_head - 1u) & 7u];  // the newest: measured exact (the oldest drifted)
-    g_cam_tail = g_cam_head;
-    std::memcpy(f.cam, c.m, sizeof f.cam);
-    f.cam_ok = c.ok;
+    std::memcpy(f.cam, g_cam_frame.m, sizeof f.cam);
+    f.cam_ok = g_cam_frame.ok;
+    g_cam_frame.ok = false;
 }
 
 // D (cur = D * prev for a static object's view matrices) from two camera-to-world matrices:
@@ -2586,6 +2575,8 @@ void record_copy(const gxc::EfbCopyCommand& cmd) {
 }
 
 void note_retrace(std::int64_t steady_ns) { g_retrace_ns = steady_ns; }
+FrameCamera game_camera() { return g_cam_game; }
+void note_camera(const FrameCamera& cam) { g_cam_frame = cam; }
 
 // The pending frame becomes the one shown (blended from the previous one).
 // Present thread, in the slack after a present: takes the pending frame and pairs it with the shown one
@@ -3042,13 +3033,10 @@ void dol_aurora_interp_stats(unsigned long long* frames, unsigned long long* eli
 }  // extern "C"
 
 // Game thread, at GXCopyDisp: the camera this frame was drawn with (interp v2 F0). ltm: 4 rows of
-// 3 floats (right, up, at, pos), guest byte order already swapped.
+// 3 floats (right, up, at, pos), guest byte order already swapped. Staged for this frame's Present.
 extern "C" void dol_aurora_interp_camera(const float* ltm, int ok) {
     using namespace gx_aurora::interp;
-    std::lock_guard lk(g_cam_mx);
-    if (g_cam_head - g_cam_tail >= 8u)  // renderer not taking them (interp off): keep the latest ones
-        ++g_cam_tail;
-    CamPub& c = g_cam_q[g_cam_head++ & 7u];
+    FrameCamera& c = g_cam_game;
     for (int r = 0; r < 3; ++r)
         for (int k = 0; k < 4; ++k)
             c.m[r][k] = ltm[k * 3 + r];  // column k = right, up, at, pos

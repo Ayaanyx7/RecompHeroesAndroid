@@ -604,6 +604,9 @@ void aurora_backend_present(void) {
         gx_aurora::gx_thread_present();
         return;
     }
+#if GXRUNTIME_HAS_AURORA_RECOMP
+    gx_aurora::interp::note_camera(gx_aurora::interp::game_camera());  // same thread: no hand-over
+#endif
     aurora_backend_present_impl();
 }
 
