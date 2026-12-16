@@ -29,6 +29,8 @@
 #include <mutex>
 #include <string>
 #include <thread>
+
+extern "C" void aurora_pad_rumble_preview(float scale, unsigned short ms);  // dolphin/pad/pad.cpp
 #include <vector>
 
 extern "C" double aurora_burst_elapsed();  // aurora.cpp: the SH_BURST capture clock
@@ -324,6 +326,17 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
     pads.opts.push_back({T("Invertir eje Y de la cámara"),
                          T("Invierte el eje vertical de la cámara."),
                          Kind::Toggle, gy, sy, {T("No"), T("Sí")}, 0, 0, 1});
+  }
+  if (m.rumble_strength != nullptr) {
+    auto [g, s] = integer(m.rumble_strength);
+    s = [p = m.rumble_strength](int v) {
+      *p = v;
+      aurora_pad_rumble_preview(float(v) / 100.0f, 400);  // feel the new strength right away
+    };
+    pads.opts.push_back({T("Vibración del mando"),
+                         T("Fuerza de la vibración cuando el juego la pide (la vibración también tiene que estar activada en "
+                         "las Opciones del juego). 0: sin vibración."),
+                         Kind::Slider, g, s, {}, 0, 100, 10});
   }
   cats.push_back(std::move(ui));
   if (controls) {

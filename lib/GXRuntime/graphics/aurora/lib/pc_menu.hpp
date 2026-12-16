@@ -63,6 +63,7 @@ extern "C" struct AuroraRecompMenu {
   bool* cheat_f10;  // F10 hide HUD
   bool* full_speed_moveset;  // Otros > Modificadores: Amy and Espio full Speed moveset (runtime moveset.cpp)
   bool* pal60_speed;  // Otros > Modificadores: PAL EUR 60 Hz behaviour, gameplay 120 %, menus normal (runtime hle.cpp)
+  int* rumble_strength;  // Controles: rumble strength, percent (0 = off)
 };
 
 // Art of the PC menu, provided by the game runtime (runtime/src/menu_assets.cpp; layout shared with

@@ -7,6 +7,7 @@
 #include <SDL3/SDL_mouse.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <array>
 #include <cmath>
 #include <sys/stat.h>
@@ -1046,7 +1047,35 @@ void PADClearAllVirtualStatus() {
   g_virtualPadActive.fill(false);
 }
 
-void PADControlMotor(const u32 chan, const u32 cmd) {
+// Rumble strength from PC Settings (0..1): scales the motor's intensity; 0 keeps the motor off.
+static float g_rumble_scale = 1.0f;
+extern "C" void aurora_pad_set_rumble_scale(float scale) { g_rumble_scale = std::clamp(scale, 0.0f, 1.0f); }
+// Full motor range times the strength (the mapping's own intensity, half the range, was the ceiling).
+static u16 scale_rumble(u16 v) { return v == 0 ? 0 : static_cast<u16>(std::max(1.0f, 65535.0f * g_rumble_scale)); }
+static bool rumble_log() {
+  static const bool on = std::getenv("SH_RUMBLE_LOG") != nullptr;
+  return on;
+}
+// PC Settings slider: a short rumble at the chosen strength on every controller, to compare by feel.
+extern "C" void aurora_pad_rumble_preview(float scale, u16 ms) {
+  aurora_pad_set_rumble_scale(scale);
+  std::lock_guard lock{aurora::input::g_GameControllersMutex};
+  for (auto& [instance, c] : aurora::input::g_GameControllers) {
+    if (rumble_log())
+      aurora::input::Log.info("rumble preview: {} gamecube {} rumble {} strength {:.0f} %", PADGetName(0), c.m_isGameCube,
+                              c.m_hasRumble, scale * 100.0f);
+    if (scale <= 0.0f)
+      continue;
+    if (c.m_isGameCube)
+      aurora::input::controller_rumble(instance, 1, 1, ms);
+    else
+      aurora::input::controller_rumble(instance, scale_rumble(1), scale_rumble(1), ms);
+  }
+}
+
+void PADControlMotor(const u32 chan, u32 cmd) {
+  if (cmd == PAD_MOTOR_RUMBLE && g_rumble_scale <= 0.0f)
+    cmd = PAD_MOTOR_STOP;
   std::lock_guard lock{aurora::input::g_GameControllersMutex};
   const auto controller = aurora::input::get_controller_for_player(chan);
   if (should_use_device_rumble(chan, controller)) {
@@ -1062,7 +1091,7 @@ void PADControlMotor(const u32 chan, const u32 cmd) {
     if (cmd == PAD_MOTOR_STOP || cmd == PAD_MOTOR_STOP_HARD) {
       aurora::device::rumble(0, 0, 0);
     } else if (cmd == PAD_MOTOR_RUMBLE) {
-      aurora::device::rumble(low, high, 0);
+      aurora::device::rumble(scale_rumble(low), scale_rumble(high), 0);
     }
     return;
   }
@@ -1072,6 +1101,9 @@ void PADControlMotor(const u32 chan, const u32 cmd) {
   }
 
   const auto instance = aurora::input::get_instance_for_player(chan);
+  if (rumble_log())
+    aurora::input::Log.info("rumble: port {} cmd {} gamecube {} scale {:.2f}", chan + 1, cmd, controller->m_isGameCube,
+                            g_rumble_scale);
   if (controller->m_isGameCube) {
     if (cmd == PAD_MOTOR_STOP) {
       aurora::input::controller_rumble(instance, 0, 1, 0);
@@ -1084,8 +1116,8 @@ void PADControlMotor(const u32 chan, const u32 cmd) {
     if (cmd == PAD_MOTOR_STOP) {
       aurora::input::controller_rumble(instance, 0, 0, 1);
     } else if (cmd == PAD_MOTOR_RUMBLE) {
-      aurora::input::controller_rumble(instance, controller->m_rumbleIntensityLow, controller->m_rumbleIntensityHigh,
-                                       0);
+      aurora::input::controller_rumble(instance, scale_rumble(controller->m_rumbleIntensityLow),
+                                       scale_rumble(controller->m_rumbleIntensityHigh), 0);
     } else if (cmd == PAD_MOTOR_STOP_HARD) {
       aurora::input::controller_rumble(instance, 0, 0, 0);
     }

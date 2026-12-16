@@ -401,10 +401,31 @@ uint32_t SiRead(uint32_t off) {
     return 0;
 }
 
+// Rumble: PADControlMotor puts the motor in the low 2 bits of the channel's output command
+// (0x40 cc mm: 0 stop, 1 rumble, 2 hard stop); pass each change to the host controller.
+extern "C" void aurora_pad_set_rumble_scale(float scale);
+void SiMotor(uint32_t ch, uint32_t v) {
+    static uint32_t last[4] = {~0u, ~0u, ~0u, ~0u};
+    if ((v >> 16) != 0x40u)
+        return;
+    const uint32_t motor = v & 3u;
+    if (motor == last[ch])
+        return;
+    last[ch] = motor;
+    static const bool log = std::getenv("SH_RUMBLE_LOG") != nullptr;
+    if (log)
+        Log("rumble: port %u motor %u (%d %%)", ch + 1, motor, g_settings.rumble_strength);
+    aurora_pad_set_rumble_scale(float(g_settings.rumble_strength) / 100.0f);
+    dol_platform_pad_control_motor(ch, motor);
+}
+
 void SiWrite(uint32_t off, uint32_t v) {
     if (off < 0x30) {
         const uint32_t ch = off / 0xC, r = off % 0xC;
-        if (r == 0) g_si_out[ch] = v;
+        if (r == 0) {
+            g_si_out[ch] = v;
+            SiMotor(ch, v);
+        }
         return;
     }
     switch (off) {
