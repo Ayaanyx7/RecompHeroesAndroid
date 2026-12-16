@@ -138,6 +138,10 @@ struct Frame {
     std::size_t ns = 0;
     Clock::time_point at{};
     bool valid = false;
+    // The game's camera (RwFrame LTM, camera to world, as columns right/up/at/pos) when this frame was
+    // drawn (interp v2 F0, dol_aurora_interp_camera); cam_ok false when the game had none.
+    float cam[3][4] = {};
+    bool cam_ok = false;
     aurora::gfx::GeometryMark mark{};  // GPU bytes of its first present, kept by the later ones
     // Its first present went out (mark valid). Not mark.verts != 0: a frame whose geometry is all in
     // the cache (the pause screen) uploads no vertices, and its in-between presents were all skipped
@@ -699,6 +703,50 @@ private:
 // sideways in Bullet Station (the turning cages and rings, moved by the wrong D, shook sideways).
 // One vote per matrix instead left the level (all on the camera matrix) one vote against a group
 // of near objects in the cannon flight: the winner swapped every frame and everything shook.
+// Published cameras (game thread, at GXCopyDisp) waiting for their frame (frame_complete takes the
+// oldest: the game finishes a frame's draws before the renderer finishes reading them).
+struct CamPub {
+    float m[3][4];
+    bool ok;
+};
+std::mutex g_cam_mx;
+CamPub g_cam_q[8];
+unsigned g_cam_head = 0, g_cam_tail = 0;
+
+void take_camera(Frame& f) {
+    std::lock_guard lk(g_cam_mx);
+    if (g_cam_head == g_cam_tail) {
+        f.cam_ok = false;
+        return;
+    }
+    const CamPub& c = g_cam_q[(g_cam_head - 1u) & 7u];  // the newest: measured exact (the oldest drifted)
+    g_cam_tail = g_cam_head;
+    std::memcpy(f.cam, c.m, sizeof f.cam);
+    f.cam_ok = c.ok;
+}
+
+// D (cur = D * prev for a static object's view matrices) from two camera-to-world matrices:
+// D = F * inv(C1) * C0 * F, F = diag(sx, sy, sz) the view axes' signs against the camera's.
+bool camera_delta(const float (*c0)[4], const float (*c1)[4], const float sgn[3], Affine& d) {
+    Affine inv1;
+    if (!affine_inverse(c1, inv1))
+        return false;
+    Affine a;
+    affine_mul(inv1.m, *reinterpret_cast<const Affine*>(c0), a);
+    for (int r = 0; r < 3; ++r)
+        for (int k = 0; k < 4; ++k)
+            d.m[r][k] = a.m[r][k] * sgn[r] * (k < 3 ? sgn[k] : 1.f);
+    return true;
+}
+
+float affine_diff(const Affine& x, const Affine& y) {
+    float m = 0.f;
+    for (int r = 0; r < 3; ++r)
+        for (int k = 0; k < 4; ++k)
+            m = std::max(m, std::fabs(x.m[r][k] - y.m[r][k]) * (k == 3 ? 1.f : 100.f));
+    return m;
+}
+
 void estimate_camera(const KeyIndex& by_key) {
     g_cam_ok = false;
     static const bool s_off = std::getenv("SH_INTERP_NOCAM") != nullptr;
@@ -746,6 +794,81 @@ void estimate_camera(const KeyIndex& by_key) {
         }
     }
     g_cam_votes = best_votes;
+    // SH_INTERP_V2_TEST=1: the game's camera against the level's view (the farthest draw: the level on
+    // the camera matrix, W = identity, its matrix is the view V). V_cam = F * inv(C), F = axis signs;
+    // with this frame's camera (k=0), the previous one's (k=1: camera a frame behind) and the next
+    // one's (k=2, logged a frame late: camera a frame ahead). interp_v2.log every 240 frames.
+    if (static const bool s_t = std::getenv("SH_INTERP_V2_TEST") != nullptr; s_t) {
+        static FILE* tf = std::fopen("interp_v2.log", "w");
+        static double sum[8][3] = {};
+        static unsigned cnt[8][3] = {};
+        static Affine last_view{};
+        static bool last_ok = false;
+        static long fr = 0;
+        int far = -1;
+        float far2 = 0.f;
+        for (std::size_t i = 0; i < g_cur->n; ++i) {
+            const Entry& e = g_cur->e[i];
+            if (e.copy || !e.blend || std::fabs(e.pose.p33 - 1.f) < 0.5f)  // perspective only
+                continue;
+            const float t2 = e.pose.m[0][3] * e.pose.m[0][3] + e.pose.m[1][3] * e.pose.m[1][3] + e.pose.m[2][3] * e.pose.m[2][3];
+            if (t2 > far2) {
+                far2 = t2;
+                far = static_cast<int>(i);
+            }
+        }
+        Affine view{};
+        const bool view_ok = far >= 0 && far2 > 1e6f;
+        if (view_ok)
+            std::memcpy(view.m, g_cur->e[far].pose.m, sizeof view.m);
+        for (int f = 0; f < 8; ++f) {
+            const float sg[3] = {f & 1 ? -1.f : 1.f, f & 2 ? -1.f : 1.f, f & 4 ? -1.f : 1.f};
+            const Frame* fs[2] = {g_cur, g_prev};
+            for (int k = 0; k < 3; ++k) {
+                const Frame* src = k == 2 ? g_cur : fs[k];
+                const Affine* ref = k == 2 ? (last_ok ? &last_view : nullptr) : (view_ok ? &view : nullptr);
+                if (ref == nullptr || !src->cam_ok)
+                    continue;
+                Affine inv;
+                if (!affine_inverse(src->cam, inv))
+                    continue;
+                for (int r = 0; r < 3; ++r)
+                    for (int c = 0; c < 4; ++c)
+                        inv.m[r][c] *= sg[r];
+                sum[f][k] += affine_diff(inv, *ref) < 0.05f ? 1.0 : 0.0;  // share of exact frames
+                ++cnt[f][k];
+            }
+        }
+        last_view = view;
+        last_ok = view_ok;
+        if (tf != nullptr && ++fr % 240 == 0) {
+            std::fprintf(tf, "frame %ld far %.0f:", fr, std::sqrt(far2));
+            for (int f = 0; f < 8; ++f)
+                std::fprintf(tf, " F%d %.3f/%.3f/%.3f", f, cnt[f][0] ? sum[f][0] / cnt[f][0] : -1.0, cnt[f][1] ? sum[f][1] / cnt[f][1] : -1.0,
+                             cnt[f][2] ? sum[f][2] / cnt[f][2] : -1.0);
+            std::fputc('\n', tf);
+            std::fflush(tf);
+            std::memset(sum, 0, sizeof sum);
+            std::memset(cnt, 0, sizeof cnt);
+        }
+    }
+    // interp v2 F0: the game's own camera (both frames have it) gives D exactly; the vote stays for
+    // frames without one (2P split, special stages, menus). SH_INTERP_CAMEXACT=0: the vote only.
+    static const bool s_exact = [] {
+        const char* e = std::getenv("SH_INTERP_CAMEXACT");
+        return e == nullptr || e[0] != '0';
+    }();
+    if (s_exact && g_cur->cam_ok && g_prev->cam_ok) {
+        static const float kSign[3] = {-1.f, 1.f, -1.f};  // view axes against the camera's (measured)
+        Affine d;
+        if (camera_delta(g_prev->cam, g_cur->cam, kSign, d)) {
+            g_cam = d;
+            g_cam_ok = affine_inverse(g_cam.m, g_cam_inv);
+            g_cam_votes = 999;
+            ++g_cam_n;
+            return;
+        }
+    }
     if (best >= 0 && best_votes >= 3) {
         g_cam = cand[best].d;
         g_cam_ok = affine_inverse(g_cam.m, g_cam_inv);
@@ -2435,6 +2558,7 @@ void promote(bool newest = true) {
 // Present of a game frame: the recorded frame waits for its time (its retrace + g_lat_ms: the
 // latest a frame has arrived lately, so nearly all are in time), then is shown on a tick.
 void frame_complete() {
+    take_camera(*g_rec);
     const Clock::time_point now = Clock::now();
     pace_guard(now);
     Clock::time_point at = now;
@@ -2787,3 +2911,17 @@ void dol_aurora_interp_stats(unsigned long long* frames, unsigned long long* eli
 }
 
 }  // extern "C"
+
+// Game thread, at GXCopyDisp: the camera this frame was drawn with (interp v2 F0). ltm: 4 rows of
+// 3 floats (right, up, at, pos), guest byte order already swapped.
+extern "C" void dol_aurora_interp_camera(const float* ltm, int ok) {
+    using namespace gx_aurora::interp;
+    std::lock_guard lk(g_cam_mx);
+    if (g_cam_head - g_cam_tail >= 8u)  // renderer not taking them (interp off): keep the latest ones
+        ++g_cam_tail;
+    CamPub& c = g_cam_q[g_cam_head++ & 7u];
+    for (int r = 0; r < 3; ++r)
+        for (int k = 0; k < 4; ++k)
+            c.m[r][k] = ltm[k * 3 + r];  // column k = right, up, at, pos
+    c.ok = ok != 0;
+}

@@ -254,8 +254,37 @@ void hook_fn_80199E98(PPCContext& ctx, uint8_t* base) {
 // GXCopyDisp: everything drawn for this frame is in the EFB; show it before the copy/clear.
 uint32_t g_present_count = 0;
 void FrameTrace(const char* what, unsigned arg);
+extern "C" void dol_aurora_interp_camera(const float* ltm, int ok);  // aurora_interp.cpp (v2 F0)
+// The stage camera's matrix (RwFrame +0x10: right, up, at, pos; camera to world) of this frame's first
+// 3D pass (camera beginUpdate, after better_camera / freecam; at GXCopyDisp the frame is back at the
+// origin for the 2D pass), handed to the interpolation at GXCopyDisp: its exact camera motion (v2 F0).
+static float g_cam3d[12];
+static bool g_cam3d_ok = false;
+static void NoteCamera3D(uint32_t camera) {
+    const uint32_t task = sh::Read32(0x8042C1F8u);
+    if (!sh::IsGuestRam(task) || camera == 0u || camera != sh::Read32(task + 0x28u))
+        return;
+    const uint32_t fr = sh::Read32(camera + 4u);
+    if (!sh::IsGuestRam(fr, 0x100u))
+        return;
+    float m[12];
+    for (int r = 0; r < 4; ++r)
+        for (int c = 0; c < 3; ++c) {
+            const uint32_t w = sh::Read32(fr + 0x50u + 16u * r + 4u * c);
+            std::memcpy(&m[r * 3 + c], &w, 4);
+        }
+    if (m[9] == 0.0f && m[10] == 0.0f && m[11] == 0.0f)  // at the origin: a 2D pass
+        return;
+    std::memcpy(g_cam3d, m, sizeof m);
+    g_cam3d_ok = true;
+}
+static void PublishCamera() {
+    dol_aurora_interp_camera(g_cam3d, g_cam3d_ok ? 1 : 0);
+    g_cam3d_ok = false;
+}
 void hook_GXCopyDisp(PPCContext& ctx, uint8_t* base) {
     FrameTrace("copydisp", 0);
+    PublishCamera();  // interp: this frame's camera to the interpolation
     sh::PerfGameFrame();
     sh::NoteFrameDrawn();
     sh::SyncGameLanguage(ctx, base);
@@ -720,7 +749,9 @@ void hle_Expand2__FPvPv(PPCContext& ctx, uint8_t* base) {
 PPC_EXTERN_FUNC(sub_8019CAA4_orig);
 void wrap_fn_8019CAA4(PPCContext& ctx, uint8_t* base) {
     sh::CheatFreecamApply(ctx, uint32_t(ctx.r[3]));
+    const uint32_t camera = uint32_t(ctx.r[3]);
     sub_8019CAA4_orig(ctx, base);
+    NoteCamera3D(camera);  // interp: this frame's camera, placed
 }
 
 namespace {
