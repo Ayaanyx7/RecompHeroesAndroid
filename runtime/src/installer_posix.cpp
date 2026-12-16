@@ -47,60 +47,66 @@ const char* const kLangNames[kLangCount] = {"English", "Deutsch", "Français", "
 
 struct Strings {
     const char *subtitle, *setup, *language, *language_note, *disc, *browse, *no_disc, *disc_ok,
-        *disc_wrong,  // {} = game id found
+        *disc_wrong,  // {} = region · game id (Sonic Heroes, other region)
         *disc_err,    // {} = reason
         *prepare, *exporting, *verifying,
         *verify_fail,  // {} = file
         *export_fail,  // {} = reason
         *done, *cancel, *footer, *pick_title, *shaders,
-        *no_chooser;  // Linux only: no file dialog (no portal / zenity)
+        *no_chooser,  // Linux only: no file dialog (no portal / zenity)
+        *disc_other;  // {} = title · game id (not Sonic Heroes)
 };
 
 const Strings kStrings[kLangCount] = {
     {"Native PC recompilation", "Setup", "Language", "You can change it later in the pause menu Options.",
-     "Game disc", "Browse…", "Select your own copy: ISO, RVZ, CISO, GCM, GCZ, WIA or nkit.iso.",
-     "✓ Sonic Heroes (USA) · G9SE8P", "This image is {}. Sonic Heroes USA (G9SE8P) is required.",
+     "Game disc", "Browse…", "Valid formats: .rvz, .iso, .gcm, .ciso, .gcz, .wia, .nkit.iso",
+     "✓ Sonic Heroes (USA) · G9SE8P", "Wrong region ({})\nCorrect: (USA · G9SE8P)",
      "Could not read the image: {}", "Begin", "Exporting game files", "Verifying game code",
      "{} does not match. Use an unmodified copy of the disc.", "Export failed: {}", "Ready! Starting…",
      "Cancel", "Esc: quit · Enter: continue", "Select your Sonic Heroes disc (USA)", "Preparing shaders",
      "No file chooser on this system (needs xdg-desktop-portal or zenity). Put your disc image in the "
-     "SonicHeroes folder and press the folder button again, or start it with SH_DISC=/path/to/disc.rvz"},
+     "SonicHeroes folder and press the folder button again, or start it with SH_DISC=/path/to/disc.rvz",
+     "Wrong game ({})\nCorrect: (Sonic Heroes USA · G9SE8P)"},
     {"Native PC-Rekompilierung", "Einrichtung", "Sprache", "Später im Pausemenü unter Optionen änderbar.",
-     "Spiel-Disc", "Durchsuchen…", "Wähle deine eigene Kopie: ISO, RVZ, CISO, GCM, GCZ, WIA oder nkit.iso.",
-     "✓ Sonic Heroes (USA) · G9SE8P", "Dieses Abbild ist {}. Benötigt wird Sonic Heroes USA (G9SE8P).",
+     "Spiel-Disc", "Durchsuchen…", "Gültige Formate: .rvz, .iso, .gcm, .ciso, .gcz, .wia, .nkit.iso",
+     "✓ Sonic Heroes (USA) · G9SE8P", "Falsche Region ({})\nRichtig: (USA · G9SE8P)",
      "Abbild konnte nicht gelesen werden: {}", "Starten", "Spieldateien werden exportiert",
      "Spielcode wird geprüft", "{} stimmt nicht überein. Verwende eine unveränderte Kopie.",
      "Export fehlgeschlagen: {}", "Fertig! Starte…", "Abbrechen", "Esc: beenden · Enter: weiter",
      "Wähle deine Sonic-Heroes-Disc (USA)", "Shader werden vorbereitet",
      "Kein Dateiauswahldialog verfügbar (benötigt xdg-desktop-portal oder zenity). Lege dein Disc-Abbild in "
-     "den SonicHeroes-Ordner und starte neu, oder starte mit SH_DISC=/pfad/zur/disc.rvz"},
+     "den SonicHeroes-Ordner und starte neu, oder starte mit SH_DISC=/pfad/zur/disc.rvz",
+     "Falsches Spiel ({})\nRichtig: (Sonic Heroes USA · G9SE8P)"},
     {"Recompilation native pour PC", "Configuration", "Langue", "Modifiable plus tard dans Options du menu pause.",
-     "Disque du jeu", "Parcourir…", "Choisis ta propre copie : ISO, RVZ, CISO, GCM, GCZ, WIA ou nkit.iso.",
-     "✓ Sonic Heroes (USA) · G9SE8P", "Cette image est {}. Sonic Heroes USA (G9SE8P) est requis.",
+     "Disque du jeu", "Parcourir…", "Formats valides : .rvz, .iso, .gcm, .ciso, .gcz, .wia, .nkit.iso",
+     "✓ Sonic Heroes (USA) · G9SE8P", "Mauvaise région ({})\nCorrecte : (USA · G9SE8P)",
      "Impossible de lire l'image : {}", "Commencer", "Exportation des fichiers du jeu",
      "Vérification du code du jeu", "{} ne correspond pas. Utilise une copie non modifiée.",
      "L'exportation a échoué : {}", "Prêt ! Lancement…", "Annuler",
      "Échap : quitter · Entrée : continuer", "Choisis ton disque de Sonic Heroes (USA)", "Préparation des shaders",
      "Aucun sélecteur de fichiers sur ce système (il faut xdg-desktop-portal ou zenity). Mets ton image "
-     "disque dans le dossier de SonicHeroes et relance, ou lance avec SH_DISC=/chemin/vers/disque.rvz"},
-    {"Recompilación nativa para PC", "Configuración", "Idioma", "Puedes cambiarlo luego en Opciones del menú de pausa.",
-     "Disco del juego", "Examinar…", "Elige tu propia copia: ISO, RVZ, CISO, GCM, GCZ, WIA o nkit.iso.",
-     "✓ Sonic Heroes (USA) · G9SE8P", "Esta imagen es {}. Se necesita Sonic Heroes USA (G9SE8P).",
+     "disque dans le dossier de SonicHeroes et relance, ou lance avec SH_DISC=/chemin/vers/disque.rvz",
+     "Mauvais jeu ({})\nCorrect : (Sonic Heroes USA · G9SE8P)"},
+    {"Recompilación nativa para PC", "Instalación", "Idioma", "Puedes cambiarlo luego en Opciones del menú de pausa.",
+     "Disco del juego", "Examinar…", "Formatos válidos: .rvz, .iso, .gcm, .ciso, .gcz, .wia, .nkit.iso",
+     "✓ Sonic Heroes (USA) · G9SE8P", "Región incorrecta ({})\nCorrecta: (USA · G9SE8P)",
      "No se pudo leer la imagen: {}", "Empezar", "Exportando archivos del juego",
      "Verificando el código del juego", "{} no coincide. Usa una copia sin modificar del disco.",
      "La exportación falló: {}", "¡Listo! Iniciando…", "Cancelar",
      "Esc: salir · Enter: continuar", "Selecciona tu disco de Sonic Heroes (USA)", "Preparando shaders",
      "Este sistema no tiene selector de archivos (necesita xdg-desktop-portal o zenity). Pon tu imagen de "
-     "disco en la carpeta de SonicHeroes y pulsa otra vez el botón de carpeta, o ábrelo con SH_DISC=/ruta/al/disco.rvz"},
+     "disco en la carpeta de SonicHeroes y pulsa otra vez el botón de carpeta, o ábrelo con SH_DISC=/ruta/al/disco.rvz",
+     "Juego incorrecto ({})\nCorrecto: (Sonic Heroes USA · G9SE8P)"},
     {"Ricompilazione nativa per PC", "Configurazione", "Lingua", "Puoi cambiarla dopo in Opzioni del menu di pausa.",
-     "Disco del gioco", "Sfoglia…", "Scegli la tua copia: ISO, RVZ, CISO, GCM, GCZ, WIA o nkit.iso.",
-     "✓ Sonic Heroes (USA) · G9SE8P", "Questa immagine è {}. Serve Sonic Heroes USA (G9SE8P).",
+     "Disco del gioco", "Sfoglia…", "Formati validi: .rvz, .iso, .gcm, .ciso, .gcz, .wia, .nkit.iso",
+     "✓ Sonic Heroes (USA) · G9SE8P", "Regione errata ({})\nCorretta: (USA · G9SE8P)",
      "Impossibile leggere l'immagine: {}", "Inizia", "Esportazione dei file del gioco",
      "Verifica del codice del gioco", "{} non corrisponde. Usa una copia non modificata.",
      "Esportazione non riuscita: {}", "Pronto! Avvio…", "Annulla", "Esc: esci · Invio: continua",
      "Scegli il tuo disco di Sonic Heroes (USA)", "Preparazione degli shader",
      "Nessun selettore di file su questo sistema (serve xdg-desktop-portal o zenity). Metti l'immagine del "
-     "disco nella cartella di SonicHeroes e riavvia, oppure avvia con SH_DISC=/percorso/al/disco.rvz"},
+     "disco nella cartella di SonicHeroes e riavvia, oppure avvia con SH_DISC=/percorso/al/disco.rvz",
+     "Gioco errato ({})\nCorretto: (Sonic Heroes USA · G9SE8P)"},
 };
 
 std::string Fmt(const char* pattern, const std::string& arg) {
@@ -304,6 +310,7 @@ struct Launcher {
         load("title", title);
         for (int i = 0; i < 3; i++)
             load(kCharStem[i], chars[i]);
+        LoadCardArt();
     }
 
     void SetDiscStatus() {
@@ -323,7 +330,14 @@ struct Launcher {
         } else if (info.game_id != "G9SE8P") {
             disc_ok = false;
             status_kind = 2;
-            disc_status = Fmt(S().disc_wrong, info.game_id + " (" + info.title + ")");
+            // Sonic Heroes of another region (G9S?..): name the region; any other game: its title.
+            const std::string& id = info.game_id;
+            if (id.rfind("G9S", 0) == 0 && id.size() >= 4) {
+                const char* region = id[3] == 'E' ? "USA" : id[3] == 'P' ? "PAL" : id[3] == 'J' ? "JPN" : "?";
+                disc_status = Fmt(S().disc_wrong, std::string(region) + " · " + id);
+            } else {
+                disc_status = Fmt(S().disc_other, info.title + " · " + id);
+            }
         } else {
             disc_ok = true;
             status_kind = 1;
@@ -605,24 +619,6 @@ struct Launcher {
 
     // ---- painting ----
 
-    void Button(Target id, const Rect& r, const std::string& label, float size, bool enabled, bool primary) {
-        targets[id] = enabled ? r : Rect();
-        const bool hot = enabled && hover == id;
-        const bool down = hot && pressed == id;
-        const Rect b = down ? r.Offset(0, 1.5f) : r;
-        if (primary) {
-            c.FillRoundGrad(b, 14.f, {b.x, b.y}, {b.x, b.B()},
-                            enabled ? (hot ? Rgba(255, 226, 90) : Rgba(255, 208, 40)) : Rgba(120, 130, 160),
-                            enabled ? (hot ? Rgba(255, 150, 30) : Rgba(240, 120, 10)) : Rgba(80, 90, 120));
-            c.StrokeRound(b, 14.f, Rgba(255, 255, 255, enabled ? 200 : 70), 2.f);
-            c.Text(label, size, true, enabled ? Rgba(40, 20, 0) : Rgba(200, 205, 220), b, Align::Center);
-        } else {
-            c.FillRound(b, 10.f, hot ? Rgba(255, 255, 255, 70) : Rgba(255, 255, 255, 34));
-            c.StrokeRound(b, 10.f, Rgba(255, 255, 255, hot ? 200 : 110), 1.5f);
-            c.Text(label, size, true, Rgba(255, 255, 255, enabled ? 255 : 110), b, Align::Center);
-        }
-    }
-
     // Bare icon (no box): draw(rect, colour, width). Brighter with a soft glow on hover.
     template <class F>
     void IconButton(Target id, const Rect& r, bool enabled, float width, F draw) {
@@ -634,12 +630,263 @@ struct Launcher {
         draw(b, Rgba(255, 255, 255, !enabled ? 90 : hot ? 255 : 215), width);
     }
 
-    void Folder(const Rect& r, ui::Color col) {
-        const float w = 24.f, h = 18.f;
-        const float x = r.x + (r.w - w) / 2, y = r.y + (r.h - h) / 2;
-        c.FillRound({x, y, w * 0.45f, 6.f}, 2.f, col);
-        c.FillRound({x, y + 3.f, w, h - 3.f}, 2.5f, col);
-        c.FillRect({x, y + 6.f, w, 1.5f}, Rgba(10, 24, 72, 90));
+    // ---- Setup card (yellow, right). Same layout as installer.cpp (logical px relative to kCard).
+    const Rect kCard{606.f, 61.f, 464.f, 519.f};
+    ui::Image circle, folder_icon, band, words[kLangCount][4], nums[11], ghost;
+    enum { kWordSetup, kWordLang, kWordDisc, kWordStart };
+
+    void LoadCardArt() {
+        auto pak = [](const std::string& name, ui::Image& out) {
+            std::vector<uint8_t> bytes;
+            if (LauncherPakFile(name, bytes))
+                ui::DecodeImage(bytes, out);
+        };
+        pak("folder.png", folder_icon);
+        pak("words/band.png", band);
+        for (size_t i = 3; i < band.rgba.size(); i += 4)  // bands are drawn at 30 %
+            band.rgba[i] = (uint8_t)(band.rgba[i] * 0.3f + 0.5f);
+        const char* code[kLangCount] = {"en", "de", "fr", "es", "it"};
+        const char* key[4] = {"setup", "lang", "disc", "start"};
+        for (int l = 0; l < kLangCount; l++)
+            for (int k = 0; k < 4; k++)
+                pak(std::string("words/") + code[l] + "_" + key[k] + ".png", words[l][k]);
+        for (int i = 0; i < 11; i++)
+            pak(i < 10 ? "words/num_" + std::to_string(i) + ".png" : std::string("words/num_pct.png"), nums[i]);
+        // The circle, cut to the part inside the card, with the card's bottom-right corner (radius 12)
+        // masked: the canvas clips to rectangles only.
+        ui::Image full;
+        pak("circle.png", full);
+        if (full) {
+            const float k = full.w / 348.f;  // source px per logical px
+            const int x0 = 0, y0 = 0, w = (int)std::lround((kCard.w - 215.f) * k), h = (int)std::lround((kCard.h - 282.f) * k);
+            circle.w = std::min(w, full.w), circle.h = std::min(h, full.h);
+            circle.rgba.assign((size_t)circle.w * circle.h * 4, 0);
+            const float rad = 12.f * k, cx = circle.w - rad, cy = circle.h - rad;
+            for (int y = 0; y < circle.h; y++)
+                for (int x = 0; x < circle.w; x++) {
+                    const uint8_t* s = &full.rgba[((size_t)(y + y0) * full.w + (x + x0)) * 4];
+                    uint8_t* d = &circle.rgba[((size_t)y * circle.w + x) * 4];
+                    std::memcpy(d, s, 4);
+                    if (x + 0.5f > cx && y + 0.5f > cy) {  // corner: coverage of the rounded edge
+                        const float dist = std::hypot(x + 0.5f - cx, y + 0.5f - cy);
+                        d[3] = (uint8_t)(d[3] * std::clamp(rad - dist + 0.5f, 0.f, 1.f));
+                    }
+                }
+        }
+        // Progress ghost: the logo grey, brightened 1.4x, at 35 %.
+        if (title) {
+            ghost = title;
+            ghost.tex = nullptr;
+            for (size_t i = 0; i + 3 < ghost.rgba.size(); i += 4) {
+                const float l = std::min(255.f, (ghost.rgba[i] * 0.299f + ghost.rgba[i + 1] * 0.587f + ghost.rgba[i + 2] * 0.114f) * 1.4f);
+                ghost.rgba[i] = ghost.rgba[i + 1] = ghost.rgba[i + 2] = (uint8_t)l;
+                ghost.rgba[i + 3] = (uint8_t)(ghost.rgba[i + 3] * 0.35f + 0.5f);
+            }
+        }
+    }
+
+    // Word PNGs are rendered at 2x: drawn at half size. (x, cy) = left (or centre) and vertical centre.
+    void Word(ui::Image& img, float x, float cy, bool centred) {
+        if (!img)
+            return;
+        const float w = img.w / 2.f, h = img.h / 2.f;
+        c.DrawImage(img, {centred ? x - w / 2 : x, cy - h / 2, w, h});
+    }
+
+    // Outlined UI text, line starting at x, ink centred on cy.
+    void TextAt(const std::string& s, float em, float x, float cy, ui::Color fill, float outline, ui::Color line) {
+        const Rect ink = c.Ink(s, em);
+        c.OutlinedAt(s, em, {x, cy - ink.h / 2 - ink.y}, fill, outline, line);
+    }
+
+    std::string Ellipsize(std::string s, float em, float width) {
+        if (c.TextWidth(s, em) <= width)
+            return s;
+        while (!s.empty() && c.TextWidth(s + "…", em) > width) {
+            s.pop_back();
+            while (!s.empty() && ((uint8_t)s.back() & 0xC0) == 0x80)  // whole UTF-8 characters
+                s.pop_back();
+            if (!s.empty() && ((uint8_t)s.back() & 0xC0) == 0xC0)
+                s.pop_back();
+        }
+        return s + "…";
+    }
+
+    // Game-style bar button (see installer.cpp BarFrame). Returns the body rect.
+    Rect BarFrame(const Rect& r, float tab_w, bool hot) {
+        const ui::Color frame = hot ? Rgba(0, 24, 200) : Rgba(0, 9, 129);
+        std::vector<Pt> tab;
+        if (tab_w > 0.f) {
+            const float x0 = r.x, x1 = r.x + tab_w, top = r.y - 12.f;
+            tab = {{x0, r.y + 4.f}, {x0, top}, {x1 - 12.f, top}, {x1, top + 12.f}, {x1, r.y + 4.f}};
+        }
+        if (hot)
+            for (float w : {10.f, 6.f, 3.f}) {
+                c.Stroke(ui::Canvas::RectPts(r), true, Rgba(80, 200, 255, 40), w, true);
+                if (!tab.empty())
+                    c.Stroke(tab, false, Rgba(80, 200, 255, 40), w, true);
+            }
+        if (!tab.empty()) {
+            c.FillPoly(tab, frame);
+            c.FillRect(r, frame);
+        } else {
+            c.FillRound(r, 3.f, frame);
+        }
+        const Rect body{r.x + 4.f, r.y + 4.f, r.w - 8.f, r.h - 8.f};
+        static const ui::Color normal[5] = {Rgba(4, 32, 215), Rgba(2, 16, 112), Rgba(0, 5, 15), Rgba(3, 26, 92), Rgba(7, 53, 189)};
+        static const float npos[5] = {0.f, 0.3f, 0.5f, 0.72f, 1.f};
+        static const ui::Color light[6] = {Rgba(42, 85, 255), Rgba(11, 47, 216), Rgba(0, 5, 16), Rgba(0, 18, 31), Rgba(18, 183, 234), Rgba(10, 127, 208)};
+        static const float lpos[6] = {0.f, 0.28f, 0.48f, 0.6f, 0.8f, 1.f};
+        const ui::Color* col = hot ? light : normal;
+        const float* pos = hot ? lpos : npos;
+        const int n = hot ? 6 : 5;
+        for (int i = 0; i + 1 < n; i++) {  // multi-stop gradient: one two-colour band per stop pair
+            const float y0 = body.y + body.h * pos[i], y1 = body.y + body.h * pos[i + 1];
+            c.FillPolyGrad(ui::Canvas::RectPts({body.x, y0, body.w, y1 - y0 + (i + 2 < n ? 0.5f : 0.f)}), {body.x, y0},
+                           {body.x, y1}, col[i], col[i + 1], false);
+        }
+        return body;
+    }
+
+    Rect BarButton(Target id, Rect r, float tab_w, bool enabled) {
+        targets[id] = enabled ? r : Rect();
+        const bool hot = enabled && hover == id;
+        if (hot && pressed == id)
+            r = r.Offset(0, 1.5f);
+        return BarFrame(r, tab_w, hot);
+    }
+
+    void Flag(int l, const Rect& r) {
+        auto band = [&](int i, int n, bool vertical, ui::Color col) {
+            c.FillRect(vertical ? Rect{r.x + r.w * i / n, r.y, r.w / n, r.h} : Rect{r.x, r.y + r.h * i / n, r.w, r.h / n}, col);
+        };
+        switch (l) {
+        case 0: {  // United Kingdom
+            band(0, 1, false, Rgba(1, 33, 105));
+            const float k = r.w / 60.f;
+            c.PushClip(r);
+            c.Line({r.x, r.y}, {r.R(), r.B()}, Rgba(255, 255, 255), 6.f * k);
+            c.Line({r.R(), r.y}, {r.x, r.B()}, Rgba(255, 255, 255), 6.f * k);
+            c.Line({r.x, r.y}, {r.R(), r.B()}, Rgba(200, 16, 46), 2.f * k);
+            c.Line({r.R(), r.y}, {r.x, r.B()}, Rgba(200, 16, 46), 2.f * k);
+            c.PopClip();
+            const float cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+            c.FillRect({cx - 5.f * k, r.y, 10.f * k, r.h}, Rgba(255, 255, 255));
+            c.FillRect({r.x, cy - 5.f * k, r.w, 10.f * k}, Rgba(255, 255, 255));
+            c.FillRect({cx - 3.f * k, r.y, 6.f * k, r.h}, Rgba(200, 16, 46));
+            c.FillRect({r.x, cy - 3.f * k, r.w, 6.f * k}, Rgba(200, 16, 46));
+            break;
+        }
+        case 1: band(0, 3, false, Rgba(0, 0, 0)), band(1, 3, false, Rgba(221, 0, 0)), band(2, 3, false, Rgba(255, 206, 0)); break;
+        case 2: band(0, 3, true, Rgba(0, 38, 84)), band(1, 3, true, Rgba(255, 255, 255)), band(2, 3, true, Rgba(206, 17, 38)); break;
+        case 3:  // Spain: red, yellow (double height), red
+            band(0, 1, false, Rgba(170, 21, 27));
+            c.FillRect({r.x, r.y + r.h / 4, r.w, r.h / 2}, Rgba(241, 191, 0));
+            break;
+        default: band(0, 3, true, Rgba(0, 146, 70)), band(1, 3, true, Rgba(255, 255, 255)), band(2, 3, true, Rgba(206, 43, 55)); break;
+        }
+        c.Stroke(ui::Canvas::RectPts(r), true, Rgba(0, 0, 0, 140), 1.f);
+    }
+
+    void PaintCard(float t) {
+        const float X = kCard.x, Y = kCard.y;
+        const bool setup = phase == Phase::Setup;
+        for (int i = 6; i >= 1; i--) {  // soft shadow (0 6 18 px, 35 %)
+            const float k = i * 3.f;
+            c.FillRound({X - k / 2, Y + 6.f - k / 2, kCard.w + k, kCard.h + k}, 12.f + k / 2, Rgba(0, 0, 0, 13));
+        }
+        c.FillRound(kCard, 12.f, Rgba(255, 205, 48));
+        if (circle)
+            c.DrawImage(circle, {X + 215.f, Y + 282.f, kCard.w - 215.f, kCard.h - 282.f});
+        // "HEROES RECOMP" bands (30 %), inside the card: top runs right, bottom runs left. Clip inset
+        // 2.5 px at the sides so nothing pokes past the rounded corners.
+        if (band) {
+            const float bw = band.w / 2.f, bh = band.h / 2.f, tw = bw + 28.f;
+            const float shift = std::fmod(t * 40.f, tw);
+            c.PushClip({X + 2.5f, Y, kCard.w - 5.f, kCard.h});
+            for (int row = 0; row < 2; row++) {
+                const float y = Y + (row == 0 ? 5.f : 451.f) + (60.f - bh) / 2;
+                for (float x = X - tw + (row == 0 ? shift : tw - shift); x < X + kCard.w; x += tw)
+                    c.DrawImage(band, {x, y, bw, bh});
+            }
+            c.PopClip();
+        }
+        Word(words[lang][kWordSetup], X + 232.f, Y + 81.f, true);
+        c.FillRect({X + 122.f, Y + 112.f, 220.f, 5.f}, Rgba(254, 36, 35));
+        const ui::Color soft = Rgba(0, 0, 0, 77);  // 1 px black outline at 30 %
+
+        Word(words[lang][kWordLang], X + 32.f, Y + 190.f, false);
+        {
+            const Rect body = BarButton(kLangNext, {X + 262.f, Y + 170.f, 170.f, 40.f}, 74.5f, setup);
+            const std::string name = kLangNames[lang];
+            const float nw = c.TextWidth(name, 22.f), gw = 27.f + 9.f + nw;
+            const float fx = body.x + (body.w - gw) / 2;
+            Flag(lang, {fx, body.y + (body.h - 18.f) / 2, 27.f, 18.f});
+            TextAt(name, 22.f, fx + 36.f, body.y + body.h / 2, Rgba(255, 255, 255), 2.f, soft);
+        }
+
+        Word(words[lang][kWordDisc], X + 32.f, Y + 270.f, false);
+        {
+            const std::string hint = S().no_disc;
+            float em = 13.f;
+            while (em > 9.f && c.TextWidth(hint, em) > 340.f)
+                em -= 0.5f;
+            TextAt(hint, em, X + 32.f, Y + 304.f, Rgba(255, 255, 255), 4.f, Rgba(0, 0, 0));
+        }
+        {
+            const Rect body = BarFrame({X + 32.f, Y + 316.f, 336.f, 40.f}, 0.f, false);
+            if (!image.empty())
+                c.Outlined(Ellipsize(image.string(), 14.f, body.w - 24.f), 14.f, body, Rgba(255, 255, 255), 2.f, soft);
+            const Rect fb = BarButton(kBrowse, {X + 376.f, Y + 316.f, 56.f, 40.f}, 28.f, setup && !dialog_open);
+            if (folder_icon)
+                c.DrawImage(folder_icon, {fb.x + (fb.w - 28.f) / 2, fb.y + (fb.h - 20.f) / 2, 28.f, 20.f});
+        }
+        if (status_kind == 2 && status_long) {  // long Linux help (no file chooser): plain wrapped text
+            c.Text(disc_status, 13.f, true, Rgba(255, 43, 43), {X + 32.f, Y + 366.f, 400.f, 54.f}, Align::Near,
+                   Align::Near, false, true);
+        } else if (status_kind != 0) {
+            const bool err = status_kind == 2;
+            const ui::Color fill = err ? Rgba(255, 43, 43) : Rgba(255, 255, 255);
+            const ui::Color line = err ? Rgba(110, 0, 0, 77) : soft;
+            float y = Y + 375.f;
+            size_t a = 0;
+            while (a <= disc_status.size()) {  // one line per '\n', 18 px apart
+                const size_t b = std::min(disc_status.find('\n', a), disc_status.size());
+                const std::string ln = disc_status.substr(a, b - a);
+                TextAt(ln, 14.f, X + 32.f, y + 2.f, Rgba(0, 0, 0, 153), 0.f, line);  // drop shadow
+                TextAt(ln, 14.f, X + 32.f, y, fill, 2.f, line);
+                y += 18.f;
+                a = b + 1;
+            }
+        }
+
+        if (setup) {
+            if (disc_ok) {
+                const Rect body = BarButton(kPrepare, {X + 132.f, Y + 420.f, 200.f, 44.f}, 88.f, true);
+                Word(words[lang][kWordStart], body.x + body.w / 2, body.y + body.h / 2, true);
+            }
+            return;
+        }
+        // Progress: the logo, grey and see-through, fills with colour from the left; "N%" beside it.
+        const uint32_t d = done, n = total;
+        const int pct = phase == Phase::Done ? 100 : n ? (int)((float)d * 100.f / (float)n + 0.5f) : 0;
+        if (title) {
+            const Rect box{X + 52.f, Y + 384.f, 280.f, 120.f};
+            const float s = std::min(box.w / title.w, box.h / title.h);
+            const Rect r{box.x + (box.w - title.w * s) / 2, box.y + (box.h - title.h * s) / 2, title.w * s, title.h * s};
+            c.DrawImage(ghost, r);
+            c.PushClip({r.x, r.y, r.w * pct / 100.f, r.h});
+            c.DrawImage(title, r);
+            c.PopClip();
+        }
+        float x = X + 52.f + 286.f;
+        for (char ch : std::to_string(pct) + "%") {
+            ui::Image& img = nums[ch == '%' ? 10 : ch - '0'];
+            if (!img)
+                continue;
+            Word(img, x, Y + 384.f + 60.f, false);
+            x += img.w / 2.f - 2.f;
+        }
     }
 
     // Image fitted into r keeping aspect, or a placeholder box naming the expected file.
@@ -695,107 +942,7 @@ struct Launcher {
             Art(chars[i], kCharBox[i].Offset(0, dy), names[i]);
         }
 
-        // Right panel.
-        const Rect panel{600.f, 56.f, 476.f, 528.f};
-        c.FillRound(panel.Offset(6, 8), 22.f, Rgba(0, 0, 30, 70));
-        c.FillRound(panel, 22.f, Rgba(10, 24, 72, 210));
-        c.StrokeRound(panel, 22.f, Rgba(255, 255, 255, 90), 1.5f);
-        c.FillPolyGrad(ui::Canvas::RectPts({panel.x + 28.f, panel.y + 74.f, 64.f, 4.f}), {panel.x, 0},
-                       {panel.R(), 0}, Rgba(255, 208, 40), Rgba(255, 120, 20));
-        const float x = panel.x + 28.f, w = panel.w - 56.f;
-        c.Text(S().setup, 30.f, true, Rgba(255, 255, 255), {x, panel.y + 22.f, w, 44.f});
-
-        const bool setup = phase == Phase::Setup;
-        // Language selector.
-        float y = panel.y + 100.f;
-        c.Text(S().language, 14.f, true, Rgba(170, 195, 255), {x, y, w, 20.f});
-        y += 24.f;
-        {
-            c.FillRound({x, y, w, 46.f}, 12.f, Rgba(255, 255, 255, 26));
-            auto chevron = [this](bool left) {
-                return [this, left](const Rect& r, ui::Color col, float width) {
-                    const float cx = r.x + r.w / 2, cy = r.y + r.h / 2, dx = left ? -4.5f : 4.5f;
-                    c.Stroke({{cx - dx, cy - 9.f}, {cx + dx, cy}, {cx - dx, cy + 9.f}}, false, col, width, true);
-                };
-            };
-            IconButton(kLangPrev, {x + 2.f, y, 44.f, 46.f}, setup, 3.f, chevron(true));
-            IconButton(kLangNext, {x + w - 46.f, y, 44.f, 46.f}, setup, 3.f, chevron(false));
-            c.Text(kLangNames[lang], 20.f, true, Rgba(255, 255, 255), {x + 46.f, y, w - 92.f, 46.f}, Align::Center);
-        }
-        y += 50.f;
-        c.Text(S().language_note, 12.5f, false, Rgba(170, 185, 225), {x, y, w, 18.f});
-
-        // Disc selector.
-        y += 38.f;
-        c.Text(S().disc, 14.f, true, Rgba(170, 195, 255), {x, y, w, 20.f});
-        y += 24.f;
-        {
-            const float bw = 54.f;
-            c.FillRound({x, y, w - bw - 8.f, 46.f}, 12.f, Rgba(255, 255, 255, 26));
-            const std::string shown = image.empty() ? "—" : image.filename().string();
-            c.Text(shown, 15.f, false, Rgba(235, 240, 255), {x + 14.f, y, w - bw - 30.f, 46.f}, Align::Near, Align::Center,
-                   true);
-            Rect fb{x + w - bw, y, bw, 46.f};
-            Button(kBrowse, fb, "", 15.f, setup && !dialog_open, false);
-            if (hover == kBrowse && pressed == kBrowse)
-                fb = fb.Offset(0, 1.5f);
-            Folder(fb, Rgba(255, 255, 255, setup ? 235 : 110));
-        }
-        y += 54.f;
-        {
-            const ui::Color col = status_kind == 1 ? Rgba(110, 235, 140) : status_kind == 2 ? Rgba(255, 120, 110)
-                                                                                         : Rgba(170, 185, 225);
-            c.Text(disc_status, 13.5f, true, col, {x, y, w, status_long ? 130.f : 40.f}, Align::Near, Align::Near, false,
-                   true);
-        }
-
-        // Action area.
-        y = panel.y + panel.h - 150.f;
-        const Phase ph = phase;
-        if (ph == Phase::Setup) {
-            Button(kPrepare, {x, panel.B() - 28.f - 58.f, w, 58.f}, S().prepare, 22.f, disc_ok, true);
-        } else {
-            const uint32_t d = done, n = total;
-            float frac = n ? (float)d / (float)n : 0.f;
-            if (ph == Phase::Done)
-                frac = 1.f;
-            std::string file;
-            {
-                std::lock_guard lk(m);
-                file = current;
-            }
-            const char* head = ph == Phase::Exporting ? S().exporting
-                               : ph == Phase::Verifying ? S().verifying
-                               : ph == Phase::Shaders   ? S().shaders
-                                                        : S().done;
-            char pct[32];
-            std::snprintf(pct, sizeof pct, "%d%%", (int)(frac * 100.f + 0.5f));
-            c.Text(head, 16.f, true, Rgba(255, 255, 255), {x, y, w - 60.f, 24.f});
-            c.Text(pct, 16.f, true, Rgba(255, 214, 60), {x, y, w, 24.f}, Align::Far);
-            const Rect track{x, y + 32.f, w, 22.f};
-            c.FillRound(track, 11.f, Rgba(255, 255, 255, 30));
-            if (frac > 0.f) {
-                const Rect fill{track.x, track.y, std::max(22.f, track.w * frac), track.h};
-                c.FillRoundGrad(fill, 11.f, {fill.x, 0}, {fill.x + track.w, 0}, Rgba(255, 220, 60), Rgba(255, 120, 20));
-                // Moving sheen, clipped to the fill: two halves (0 -> 110 -> 0 alpha).
-                const float sx = fill.x + std::fmod(t * 260.f, fill.w + 80.f) - 40.f;
-                const std::vector<Pt> shape = c.RoundPts(fill, 11.f);
-                for (int half = 0; half < 2; half++) {
-                    const float a = half == 0 ? sx - 40.f : sx, b = half == 0 ? sx : sx + 40.f;
-                    std::vector<Pt> poly = Clip(Clip(shape, a, false), b, true);
-                    c.FillPolyGrad(poly, {a, 0}, {b, 0}, Rgba(255, 255, 255, half == 0 ? 0 : 110),
-                                   Rgba(255, 255, 255, half == 0 ? 110 : 0), false);
-                }
-            }
-            if (ph != Phase::Done) {
-                char count[48];
-                std::snprintf(count, sizeof count, "%u / %u", d, n);
-                c.Text(file, 12.5f, false, Rgba(170, 185, 225), {x, y + 60.f, w - 90.f, 20.f}, Align::Near, Align::Center,
-                       true);
-                c.Text(count, 12.5f, false, Rgba(170, 185, 225), {x, y + 60.f, w, 20.f}, Align::Far);
-                Button(kCancel, {x + w - 140.f, y + 92.f, 140.f, 40.f}, S().cancel, 15.f, !cancel, false);
-            }
-        }
+        PaintCard(t);
 
         // Window chrome.
         IconButton(kFullscreen, {kW - 90.f, 10.f, 36.f, 36.f}, true, 2.5f, [this](const Rect& r, ui::Color col, float width) {
@@ -955,7 +1102,7 @@ struct Launcher {
             image = "Other Game.iso";
             disc_ok = false;
             status_kind = 2;
-            disc_status = Fmt(S().disc_wrong, "GSAE01 (Sonic Adventure 2 Battle)");
+            disc_status = Fmt(S().disc_wrong, "PAL · G9SP8P");
         } else if (st == "error") {
             status_kind = 2;
             disc_status = Fmt(S().verify_fail, "sys/main.dol");
@@ -975,7 +1122,7 @@ struct Launcher {
     }
 
     std::vector<float> FontSizes() const {
-        return {12.5f, 13.f, 13.5f, 14.f, 15.f, 16.f, 20.f, 22.f, 30.f};
+        return {9.f, 9.5f, 10.f, 10.5f, 11.f, 11.5f, 12.f, 12.5f, 13.f, 13.5f, 14.f, 15.f, 16.f, 20.f, 22.f, 30.f};
     }
 
     bool Run() {
