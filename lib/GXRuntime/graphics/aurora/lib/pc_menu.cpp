@@ -440,9 +440,9 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
             "el 3D."));
       add(cheats, m.cheat_rings999, T("999 anillos"), T("El contador de anillos se queda siempre en 999."));
       add(cheats, m.cheat_moonjump, T("Salto lunar"), T("En el aire, mantener [A] hace subir al personaje sin límite. Al soltarlo, cae con normalidad."));
-      add(cheats, m.cheat_flyinf, T("Vuelo sin fin"), T("Los personajes de vuelo (Tails, Rouge, Charmy y Cream) vuelan sin cansarse."));
-      add(cheats, m.cheat_spboost, T("Impulso sin fin en fases especiales"), T("En las fases especiales, la barra de impulso se queda siempre llena."));
-      add(cheats, m.cheat_sptime, T("Tiempo sin fin en fases especiales"), T("En las fases especiales, el reloj se queda parado en el tiempo inicial."));
+      add(cheats, m.cheat_flyinf, T("Vuelo infinito"), T("Los personajes de vuelo (Tails, Rouge, Charmy y Cream) vuelan sin cansarse."));
+      add(cheats, m.cheat_spboost, T("Impulso infinito en fases especiales"), T("En las fases especiales, la barra de impulso se queda siempre llena."));
+      add(cheats, m.cheat_sptime, T("Tiempo infinito en fases especiales"), T("En las fases especiales, el reloj se queda parado en el tiempo inicial."));
     }
     struct Section {
       const char* name;

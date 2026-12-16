@@ -253,7 +253,7 @@ const char kDefaultIni[] =
     "cheat_f5 = false\n"
     "cheat_f10 = false\n"
     "; cheat_rings999 / _moonjump / _flyinf / _spboost / _sptime: 999 anillos, salto lunar (A en el aire),\n"
-    ";   vuelo sin fin, impulso y tiempo sin fin en las fases especiales\n"
+    ";   vuelo infinito, impulso y tiempo infinitos en las fases especiales\n"
     "cheat_rings999 = false\n"
     "cheat_moonjump = false\n"
     "cheat_flyinf = false\n"
