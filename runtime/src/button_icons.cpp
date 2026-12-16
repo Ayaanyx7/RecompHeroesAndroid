@@ -596,7 +596,7 @@ bool Remapped(const Slot& s) {
 // Long names stretch the cap's middle; its ends keep their shape.
 std::vector<uint8_t> KeyCap(uint32_t W, uint32_t H, const uint8_t* bg, float cx, float cy, float ch,
                             const std::string& label, const char* art = nullptr) {
-    // The key's own art when the pak has it (btn_kb_e, btn_kb_esc...: the PC menu's), else the blank
+    // The key's own art when the pak has it (btn_kb_hud_e, btn_kb_hud_esc...: key_prompt::art), else the blank
     // cap with the name written on it.
     static std::map<std::string, std::vector<uint8_t>> s_art;
     static std::map<std::string, std::pair<uint32_t, uint32_t>> s_size;

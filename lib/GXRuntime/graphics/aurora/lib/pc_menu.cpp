@@ -1185,7 +1185,8 @@ void text_ol(ImDrawList* dl, ImVec2 p, float k, ImU32 col, const char* s, ImU32 
 // 3 PlayStation).
 const char* btn_name(int style, int which) {
   static const char* const kNames[4][4] = {
-      {"btn_kb_q", "btn_kb_e", "btn_kb_i", "btn_kb_esc"},
+      // The menu's own keys (Q, E, I, Esc): the same key caps as the HUD (key_prompt::art).
+      {"btn_kb_hud_q", "btn_kb_hud_e", "btn_kb_hud_i", "btn_kb_hud_esc"},
       {"btn_gc_l", "btn_gc_r", "btn_gc_y", "btn_gc_b"},
       {"btn_xb_lb", "btn_xb_rb", "btn_xb_y", "btn_xb_x"},
       {"btn_ps_l1", "btn_ps_r1", "btn_ps_triangle", "btn_ps_square"},
