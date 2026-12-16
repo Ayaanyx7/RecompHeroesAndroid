@@ -310,6 +310,52 @@ void CheatFreecamApply(PPCContext& ctx, uint32_t camera) {
     Call(ctx, kFrameUpdateObjects, frame);
 }
 
+namespace {
+// Rings, moon jump, endless flight: player 1's team, only while a stage runs (the player table is set).
+void PlayerCheats() {
+    if (!IsGuestRam(Read32(0x802AD070u)))
+        return;
+    // Special stages (the stage ids 40-49 and 80-89 of fn_80018EA8, the ones with a clock): GetSpParam
+    // 0x803EA494 holds the power (boost) gauge per team at +0 (0..1) and the time extension at +0x1C
+    // (frames). The HUD's clock is limit + extension - getGameTime (0x8042C2FB min, sec, frame): an
+    // extension equal to the elapsed time keeps it at the limit.
+    if (g_settings.cheat_spboost || g_settings.cheat_sptime) {
+        const uint32_t stage = Read32(kManager + 0x34u);
+        const int id = IsGuestRam(stage) ? int32_t(Read32(stage + 4u)) : -1;
+        if ((id >= 40 && id <= 49) || (id >= 80 && id <= 89)) {
+            if (g_settings.cheat_spboost)
+                for (uint32_t i = 0; i < 2u; ++i)
+                    WriteF(0x803EA494u + i * 4u, 1.0f);
+            if (g_settings.cheat_sptime) {
+                const uint8_t* t = PPC_HOST(g_base, 0x8042C2FBu);
+                Write32(0x803EA4B0u, uint32_t(int8_t(t[0]) * 3600 + int8_t(t[1]) * 60 + int8_t(t[2])));
+            }
+        }
+    }
+    if (g_settings.cheat_rings999)  // PARAM_RING::num[4] (setRingNum clamps to the same 999)
+        for (uint32_t i = 0; i < 4u; ++i)
+            if (Read32(0x80303D28u + i * 4u) != 999u)
+                Write32(0x80303D28u + i * 4u, 999u);
+    const uint32_t pl = FreecamLeader();
+    if (!IsGuestRam(pl, 0x1000u))
+        return;
+    // Moon jump: A held (the game's PADStatus of port 1, after the controls remap) while in the air (the
+    // vertical speed +0x7C4 is exactly 0 on the ground): keep rising.
+    if (g_settings.cheat_moonjump && (ppc_ld16(g_base, 0x8029C1D4u) & kPadA) != 0u) {
+        const float vy = ReadF(pl + 0x7C4u);
+        if (vy != 0.0f && vy < 2.5f)
+            WriteF(pl + 0x7C4u, 2.5f);
+    }
+    // Endless flight: a Fly type leader (+0x9B4 == 1) flying (action +0x6F0 = 0x34) keeps its flight time (+0xB58, frames left, 1 less
+    // per frame) at the start value while it counts.
+    if (g_settings.cheat_flyinf && Read32(pl + 0x9B4u) == 1u && (Read32(pl + 0x6F0u) >> 16) == 0x34u) {
+        const uint32_t t = Read32(pl + 0xB58u);
+        if (t != 0u && t < 0x180u)
+            Write32(pl + 0xB58u, 0x180u);
+    }
+}
+}  // namespace
+
 // Once per game frame (hle.cpp).
 void CheatsFrame(PPCContext& ctx) {
     // F12: player 1's Team Blast gauge full (the HUD then sets it ready)
@@ -334,5 +380,37 @@ void CheatsFrame(PPCContext& ctx) {
     if (!g_settings.cheat_f4 && s_fc.on)
         FreecamToggle(false);
     FreecamFrame();
+    PlayerCheats();
+#ifdef SH_DEBUG_TOOLS  // test aids (debugHeroes)
+    // SH_DBG_RAMDUMP=f1,f2,...: guest RAM -> ram_<f>.bin at those game frames into the stage (RE by diff),
+    // plus a line per 30 frames with the leader's type / position / speed.
+    static const char* s_dump = std::getenv("SH_DBG_RAMDUMP");
+    if (s_dump != nullptr) {
+        static uint32_t f = 0;
+        const uint32_t pl = FreecamLeader();
+        if (IsGuestRam(pl, 0x1000u)) {
+            ++f;
+            if (f % 30u == 0u)
+                Log("ramdump: f %u lider %08X tipo %u pos %.0f %.0f %.0f vel %.1f %.1f %.1f", f, pl,
+                    Read32(pl + 0x9B4u), ReadF(pl + 0x708u), ReadF(pl + 0x70Cu), ReadF(pl + 0x710u),
+                    ReadF(pl + 0x7C0u), ReadF(pl + 0x7C4u), ReadF(pl + 0x7C8u));
+            for (const char* p = s_dump; *p != '\0';) {
+                if (uint32_t(std::atoi(p)) == f) {
+                    char name[32];
+                    std::snprintf(name, sizeof name, "ram_%u.bin", f);
+                    if (FILE* o = std::fopen(name, "wb")) {
+                        std::fwrite(PPC_HOST(g_base, 0x80000000u), 1, kGuestRamSize, o);
+                        std::fclose(o);
+                        Log("ramdump: %s lider %08X", name, pl);
+                    }
+                }
+                const char* c = std::strchr(p, ',');
+                if (c == nullptr)
+                    break;
+                p = c + 1;
+            }
+        }
+    }
+#endif
 }
 }  // namespace sh

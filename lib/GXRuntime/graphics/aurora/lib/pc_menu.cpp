@@ -438,6 +438,11 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
       add(cheats, m.cheat_f10, T("F10 para ocultar HUD"),
           T("Oculta o muestra el HUD, el título de la fase, el cuadro de pausa y el contador de FPS, para ver solo "
             "el 3D."));
+      add(cheats, m.cheat_rings999, T("999 anillos"), T("El contador de anillos se queda siempre en 999."));
+      add(cheats, m.cheat_moonjump, T("Salto lunar"), T("En el aire, mantener [A] hace subir al personaje sin límite. Al soltarlo, cae con normalidad."));
+      add(cheats, m.cheat_flyinf, T("Vuelo sin fin"), T("Los personajes de vuelo (Tails, Rouge, Charmy y Cream) vuelan sin cansarse."));
+      add(cheats, m.cheat_spboost, T("Impulso sin fin en fases especiales"), T("En las fases especiales, la barra de impulso se queda siempre llena."));
+      add(cheats, m.cheat_sptime, T("Tiempo sin fin en fases especiales"), T("En las fases especiales, el reloj se queda parado en el tiempo inicial."));
     }
     struct Section {
       const char* name;
@@ -449,7 +454,7 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
         {T("Mejoras"), T("Cosas que el juego original no tenía."), &better},
         {T("Modificadores"), T("Cambios en las fases: movimientos y velocidad."), &modifiers},
         {T("Comodidad"), T("Cambios varios respecto al juego original: menús, animaciones, comportamientos, etc."), &comfort},
-        {T("Trucos"), T("Atajos de teclado: cada uno funciona solo con su opción activada."), &cheats},
+        {T("Trucos"), T("Cada truco funciona solo con su opción activada."), &cheats},
     };
     constexpr int kSecs = static_cast<int>(sizeof(secs) / sizeof(secs[0]));
     if (g_otherSub >= 0 && g_otherSub < kSecs && !secs[g_otherSub].opts->empty()) {

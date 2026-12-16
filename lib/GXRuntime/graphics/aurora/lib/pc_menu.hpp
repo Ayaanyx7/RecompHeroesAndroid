@@ -64,6 +64,11 @@ extern "C" struct AuroraRecompMenu {
   bool* full_speed_moveset;  // Otros > Modificadores: Amy and Espio full Speed moveset (runtime moveset.cpp)
   bool* pal60_speed;  // Otros > Modificadores: PAL EUR 60 Hz behaviour, gameplay 120 %, menus normal (runtime hle.cpp)
   int* rumble_strength;  // Controles: rumble strength, percent (0 = off)
+  bool* cheat_rings999;  // Otros > Trucos: always 999 rings
+  bool* cheat_moonjump;  // moon jump (A held in the air)
+  bool* cheat_flyinf;    // endless flight
+  bool* cheat_spboost;   // endless boost in the special stages
+  bool* cheat_sptime;    // the special stages' clock does not run
 };
 
 // Art of the PC menu, provided by the game runtime (runtime/src/menu_assets.cpp; layout shared with

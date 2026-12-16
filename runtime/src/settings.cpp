@@ -94,6 +94,11 @@ struct AuroraRecompMenu {
     bool* full_speed_moveset;
     bool* pal60_speed;
     int* rumble_strength;
+    bool* cheat_rings999;
+    bool* cheat_moonjump;
+    bool* cheat_flyinf;
+    bool* cheat_spboost;
+    bool* cheat_sptime;
 };
 void aurora_set_recomp_menu(const AuroraRecompMenu* menu);
 void aurora_controls_apply(const char* pad, const char* keys);
@@ -246,7 +251,14 @@ const char kDefaultIni[] =
     "cheat_f4 = false\n"
     "cheat_f12 = false\n"
     "cheat_f5 = false\n"
-    "cheat_f10 = false\n";
+    "cheat_f10 = false\n"
+    "; cheat_rings999 / _moonjump / _flyinf / _spboost / _sptime: 999 anillos, salto lunar (A en el aire),\n"
+    ";   vuelo sin fin, impulso y tiempo sin fin en las fases especiales\n"
+    "cheat_rings999 = false\n"
+    "cheat_moonjump = false\n"
+    "cheat_flyinf = false\n"
+    "cheat_spboost = false\n"
+    "cheat_sptime = false\n";
 
 std::string Trim(std::string s) {
     while (!s.empty() && isspace((unsigned char)s.back()))
@@ -443,7 +455,8 @@ void SettingsLoad(const std::filesystem::path& path) {
     if (auto it = kv.find("menu_east_back"); it != kv.end())
         s.menu_east_back = ParseBool(it->second);
     for (auto [key, b] : {std::pair{"cheat_f4", &s.cheat_f4}, std::pair{"cheat_f12", &s.cheat_f12},
-                          std::pair{"cheat_f5", &s.cheat_f5}, std::pair{"cheat_f10", &s.cheat_f10}})
+                          std::pair{"cheat_f5", &s.cheat_f5}, std::pair{"cheat_f10", &s.cheat_f10},
+                          std::pair{"cheat_rings999", &s.cheat_rings999}, std::pair{"cheat_moonjump", &s.cheat_moonjump}, std::pair{"cheat_flyinf", &s.cheat_flyinf}, std::pair{"cheat_spboost", &s.cheat_spboost}, std::pair{"cheat_sptime", &s.cheat_sptime}})
         if (auto it = kv.find(key); it != kv.end())
             *b = ParseBool(it->second);
     if (auto it = kv.find("hold_b_skip"); it != kv.end())
@@ -608,6 +621,11 @@ void SettingsSave() {
         {"cheat_f12", s.cheat_f12 ? "true" : "false"},
         {"cheat_f5", s.cheat_f5 ? "true" : "false"},
         {"cheat_f10", s.cheat_f10 ? "true" : "false"},
+        {"cheat_rings999", s.cheat_rings999 ? "true" : "false"},
+        {"cheat_moonjump", s.cheat_moonjump ? "true" : "false"},
+        {"cheat_flyinf", s.cheat_flyinf ? "true" : "false"},
+        {"cheat_spboost", s.cheat_spboost ? "true" : "false"},
+        {"cheat_sptime", s.cheat_sptime ? "true" : "false"},
         {"pad_led", s.pad_led ? "true" : "false"},
     };
     std::vector<std::string> lines;
@@ -728,7 +746,8 @@ void SettingsApplyRenderer() {
                 &g_settings.nitpick_team_blast_homing, &g_settings.menu_keep_bgm,
                 &g_settings.nitpick_team_blast_gate,
                 &g_settings.cheat_f4, &g_settings.cheat_f12, &g_settings.cheat_f5, &g_settings.cheat_f10,
-                &g_settings.full_speed_moveset, &g_settings.pal60_speed, &g_settings.rumble_strength};
+                &g_settings.full_speed_moveset, &g_settings.pal60_speed, &g_settings.rumble_strength,
+                &g_settings.cheat_rings999, &g_settings.cheat_moonjump, &g_settings.cheat_flyinf, &g_settings.cheat_spboost, &g_settings.cheat_sptime};
         aurora_set_recomp_menu(&menu);
         aurora_controls_apply(g_settings.controls_pad, g_settings.controls_keys);  // Controles remap
         aurora_set_logo_counter(&gxruntime::gxcore::g_logo_draw_count);
