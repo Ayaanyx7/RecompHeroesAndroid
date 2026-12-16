@@ -255,9 +255,9 @@ void hook_fn_80199E98(PPCContext& ctx, uint8_t* base) {
 uint32_t g_present_count = 0;
 void FrameTrace(const char* what, unsigned arg);
 extern "C" void dol_aurora_interp_camera(const float* ltm, int ok);  // aurora_interp.cpp (v2 F0)
-// The stage camera's matrix (RwFrame +0x10: right, up, at, pos; camera to world) of this frame's first
-// 3D pass (camera beginUpdate, after better_camera / freecam; at GXCopyDisp the frame is back at the
-// origin for the 2D pass), handed to the interpolation at GXCopyDisp: its exact camera motion (v2 F0).
+// The stage camera's matrix (RwFrame +0x10: right, up, at, pos; camera to world) of this frame's last
+// 3D pass (camera beginUpdate away from the origin, after better_camera / freecam; the 2D pass puts the
+// frame back at the origin), handed to the interpolation at GXCopyDisp: its exact camera motion (v2 F0).
 static float g_cam3d[12];
 static bool g_cam3d_ok = false;
 static void NoteCamera3D(uint32_t camera) {
@@ -511,7 +511,10 @@ void wrap_SetModeSwitch__10MODESWITCHF15MODESWITCH_ENUMi(PPCContext& ctx, uint8_
 // or blinking (a ring skips 1 frame in 4, crate debris 2 in 4), then pair with themselves.
 // RwFrameTranslate = fn_8019EB94 (r3 frame, r4 vector, r5 combine); the default atomic render callback
 // fn_8014F1B0 (r3 atomic) ends every atomic render chain. Notas: docs/notas_codigo.md#hle-object-tags
-static uint32_t g_tr_frame = 0, g_tr_vec = 0;
+// The vector names the copy only while the frame still sits where that translate put it (g_tr_pos,
+// RwFrame modelling pos +0x40): moved since by other means (another object, a later frame, another
+// stage reusing the frame), the last translate is stale and the draw has no instance.
+static uint32_t g_tr_frame = 0, g_tr_vec = 0, g_tr_pos[3] = {};
 PPC_EXTERN_FUNC(sub_8019EB94_orig);
 void wrap_fn_8019EB94(PPCContext& ctx, uint8_t* base) {
     const uint32_t v = uint32_t(ctx.r[4]);
@@ -520,6 +523,8 @@ void wrap_fn_8019EB94(PPCContext& ctx, uint8_t* base) {
     g_tr_frame = uint32_t(ctx.r[3]);
     g_tr_vec = on_stack ? 0u : v;
     sub_8019EB94_orig(ctx, base);
+    for (uint32_t c = 0; c < 3; ++c)
+        g_tr_pos[c] = sh::Read32(g_tr_frame + 0x40u + 4u * c);
 }
 PPC_EXTERN_FUNC(sub_8014F1B0_orig);
 void wrap_fn_8014F1B0(PPCContext& ctx, uint8_t* base) {
@@ -530,7 +535,9 @@ void wrap_fn_8014F1B0(PPCContext& ctx, uint8_t* base) {
         uint32_t f = sh::Read32(atomic + 4u);
         for (int k = 0; k < 4 && f != 0u && sh::IsGuestRam(f); ++k, f = sh::Read32(f + 4u))
             if (f == g_tr_frame) {
-                inst = g_tr_vec;
+                if (sh::Read32(f + 0x40u) == g_tr_pos[0] && sh::Read32(f + 0x44u) == g_tr_pos[1] &&
+                    sh::Read32(f + 0x48u) == g_tr_pos[2])
+                    inst = g_tr_vec;
                 break;
             }
     }
