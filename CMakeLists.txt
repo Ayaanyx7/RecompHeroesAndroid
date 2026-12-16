@@ -196,7 +196,8 @@ if(SH_PPC_DIR AND EXISTS "${SH_PPC_DIR}/ppc_config.h" AND EXISTS "${CMAKE_CURREN
         if(MSVC)
             target_compile_options(${name} PRIVATE /arch:AVX2 /Z7)
             # /DEBUG turns off /OPT:REF and ICF: back on (dead code out, identical functions merged once).
-            target_link_options(${name} PRIVATE /STACK:16777216 /DEBUG /OPT:REF /OPT:ICF)
+            # /PDBALTPATH: the exe names its .pdb by file name only, not the folder it was built in.
+            target_link_options(${name} PRIVATE /STACK:16777216 /DEBUG /OPT:REF /OPT:ICF /PDBALTPATH:%_PDB%)
         endif()
         if(WIN32)
             # WebGPU runtime (Dawn) and the D3D12 shader compiler ship next to the executable.
