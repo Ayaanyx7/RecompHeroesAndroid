@@ -572,15 +572,19 @@ void affine_mul(const float (*c)[4], const Affine& b, Affine& o) {
     }
 }
 
-bool affine_close(const Affine& x, const Affine& y) {
+// far: distance of the sampled pieces from the camera (float rounding of D grows with it).
+bool affine_close(const Affine& x, const Affine& y, float far = 0.f) {
     for (int i = 0; i < 3; ++i) {
         for (int j = 0; j < 3; ++j)
             if (std::fabs(x.m[i][j] - y.m[i][j]) > 2e-3f)
                 return false;
-        // 0.05 units: at 0.5 a still camera and one strafing ~0.5 units a frame (walking sideways in
-        // Bullet Station) agreed, the still one won, and runs/unpaired pieces (turning cages, rings)
-        // were moved by the wrong camera: shaking sideways while walking.
-        if (std::fabs(x.m[i][3] - y.m[i][3]) > 0.05f + 2e-3f * std::fabs(x.m[i][3]))
+        // 0.05 units near the camera: at 0.5 a still camera and one strafing ~0.5 units a frame
+        // (walking sideways in Bullet Station) agreed, the still one won, and runs/unpaired pieces
+        // (turning cages, rings) were moved by the wrong camera: shaking sideways while walking.
+        // Plus 3e-6 of the pieces' distance: the level on the camera matrix ~120,000 units from the
+        // origin (Bullet Station after the cannon) gave D rounded apart by more than 0.05, no
+        // estimate in half the frames and the whole level shook.
+        if (std::fabs(x.m[i][3] - y.m[i][3]) > 0.05f + 3e-6f * far + 2e-3f * std::fabs(x.m[i][3]))
             return false;
     }
     return true;
@@ -690,10 +694,11 @@ private:
 
 // D from the draws whose key is unique in both frames; the value most of them agree on (moving
 // objects disagree). by_key: the previous frame's draws by key.
-// Votes: one per matrix (a character drawn in ten pieces on one matrix outvoted the level on the
-// camera matrix, walking sideways in Bullet Station: the level and everything moved by D, the
-// turning cages and rings, shook sideways), weighted by distance from the camera (the level far
-// away, the team that follows the camera near it).
+// Votes weighted by distance from the camera: the level far away, the team that follows the camera
+// near it. Counted equal, a character drawn in ten pieces on one matrix outvoted the level walking
+// sideways in Bullet Station (the turning cages and rings, moved by the wrong D, shook sideways).
+// One vote per matrix instead left the level (all on the camera matrix) one vote against a group
+// of near objects in the cannon flight: the winner swapped every frame and everything shook.
 void estimate_camera(const KeyIndex& by_key) {
     g_cam_ok = false;
     static const bool s_off = std::getenv("SH_INTERP_NOCAM") != nullptr;
@@ -703,8 +708,7 @@ void estimate_camera(const KeyIndex& by_key) {
     count.build(*g_cur);
     struct Cand {
         Affine d;
-        std::uint64_t mh;
-        float weight;
+        float weight, dist;
     };
     static std::vector<Cand> cand;
     cand.clear();
@@ -722,22 +726,17 @@ void estimate_camera(const KeyIndex& by_key) {
             continue;
         affine_mul(e.pose.m, inv, d);
         const float dist = std::sqrt(e.pose.m[0][3] * e.pose.m[0][3] + e.pose.m[1][3] * e.pose.m[1][3] + e.pose.m[2][3] * e.pose.m[2][3]);
-        cand.push_back({d, e.mh, 1.f + std::min(dist, 2000.f) / 200.f});
+        cand.push_back({d, 1.f + std::min(dist, 2000.f) / 200.f, dist});
     }
     int best = -1, best_votes = 0;
     float best_score = 0.f;
-    static std::vector<std::uint64_t> seen;
     for (std::size_t i = 0; i < cand.size(); ++i) {
-        seen.clear();
         int votes = 0;
         float score = 0.f;
         for (std::size_t j = 0; j < cand.size(); ++j) {
-            if (!affine_close(cand[i].d, cand[j].d))
+            if (!affine_close(cand[i].d, cand[j].d, std::max(cand[i].dist, cand[j].dist)))
                 continue;
             ++votes;
-            if (std::find(seen.begin(), seen.end(), cand[j].mh) != seen.end())
-                continue;
-            seen.push_back(cand[j].mh);
             score += cand[j].weight;
         }
         if (score > best_score) {
