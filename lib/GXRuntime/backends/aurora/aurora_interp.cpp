@@ -16,6 +16,8 @@ extern "C" unsigned long long aurora_thread_cycles();
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
+#include <thread>
 #include <mutex>
 #include <unordered_map>
 #include <vector>
@@ -109,8 +111,28 @@ struct Snap {
     std::vector<std::uint8_t> bytes;
 };
 
+// Entries in fixed blocks: growing never moves the recorded ones. A std::vector<Entry> moved every
+// entry (~4 KB each) on each doubling, once per frame slot: Bullet Station's canyon (~9,500 wall
+// draws) gave 4-5 frames of 36-42 ms in a row the first time (2026-12-16).
+class EntryStore {
+public:
+    static constexpr std::size_t kBlock = 256;
+    std::size_t size() const { return n_; }
+    void emplace_back() {
+        if (n_ == blocks_.size() * kBlock)
+            blocks_.push_back(std::make_unique<Entry[]>(kBlock));
+        ++n_;
+    }
+    Entry& operator[](std::size_t i) { return blocks_[i / kBlock][i % kBlock]; }
+    const Entry& operator[](std::size_t i) const { return blocks_[i / kBlock][i % kBlock]; }
+
+private:
+    std::vector<std::unique_ptr<Entry[]>> blocks_;
+    std::size_t n_ = 0;
+};
+
 struct Frame {
-    std::vector<Entry> e;  // capacity reused frame to frame (plans keep their vectors)
+    EntryStore e;  // entries reused frame to frame (plans keep their vectors)
     std::size_t n = 0;
     std::vector<Snap> snaps;  // capacity reused too
     std::size_t ns = 0;
@@ -408,6 +430,29 @@ bool moved_far(const Pose& a, const Pose& b) {
 }
 
 bool jumped(const Pose& a, const Pose& b) { return moved_far(a, b) || flipped(a, b); }
+
+// A turn under ~150 degrees in place, nothing else (no move, no mirror, same projection).
+// SH_INTERP_NLERP=0: off (turns over 90 degrees snap, as before).
+bool soft_turn(const Entry& a, const Entry& b) {
+    static const bool s_on = [] { const char* v = std::getenv("SH_INTERP_NLERP"); return v == nullptr || *v != '0'; }();
+    if (!s_on || moved_far(a.pose, b.pose) || std::fabs(a.pose.p33 - b.pose.p33) > 0.5f || !in_place(a.plan, b.plan))
+        return false;
+    const auto det = [](const float (*m)[4]) {
+        return m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) +
+               m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+    };
+    if (det(a.pose.m) * det(b.pose.m) <= 0.f)  // mirrored
+        return false;
+    for (int r = 0; r < 3; ++r) {
+        const float* ra = a.pose.m[r];
+        const float* rb = b.pose.m[r];
+        const float la = ra[0] * ra[0] + ra[1] * ra[1] + ra[2] * ra[2];
+        const float lb = rb[0] * rb[0] + rb[1] * rb[1] + rb[2] * rb[2];
+        if (la > 1e-12f && lb > 1e-12f && ra[0] * rb[0] + ra[1] * rb[1] + ra[2] * rb[2] <= -0.85f * std::sqrt(la * lb))
+            return false;
+    }
+    return true;
+}
 
 // Geometry made anew each frame (the lightning between two electric Egg Pawns): same vertex count,
 // but the vertices themselves are thrown far in one frame. Each pawn's bolt took the other pawn's
@@ -740,7 +785,14 @@ void pair_frames() {
         ++eligible;
         if (s_nofix)
             continue;
+        // Particle runs (never morphed) sharing their key with others: a run takes a paired draw's
+        // matrices below (adopted), the same camera motion. The searches cost O(runs^2) with all runs
+        // on one matrix (Bullet Station canyon: ~1,200 runs, 1.3 ms). A run alone with its key pairs
+        // like any draw: Bullet Station's cannon drum (two small lit draws joined) stood still as
+        // the cannon turned.
         const KeyIndex::Span it = by_key.find(e.key);
+        if (e.plan.particles && it.size() > 1)
+            continue;
         if (it.empty())
             continue;
         float t[3];
@@ -803,7 +855,7 @@ void pair_frames() {
         if (e.copy || !e.blend || !g_prev->valid)
             continue;
         const KeyIndex::Span it = by_key.find(e.key);
-        if (it.empty())
+        if (it.empty() || (e.plan.particles && it.size() > 1))
             continue;
         float t[3];
         translation(e.pose, t);
@@ -868,7 +920,13 @@ void pair_frames() {
         if (pick[i] < 0)
             continue;
         Entry& e = g_cur->e[i];
-        const bool jump = jumped(g_prev->e[pick[i]].pose, e.pose);
+        bool jump = jumped(g_prev->e[pick[i]].pose, e.pose);
+        // Turned 90 to ~150 degrees in place in one game frame (Bullet Station's cannon starting its
+        // turn: its pieces 92-99 degrees, its drum a little less): blended like any turn (the rows
+        // keep their length, keep_row_lengths). Snapped to the latest turn, those pieces left the
+        // drum blending a frame behind, outside the cannon for a few images.
+        if (jump && soft_turn(g_prev->e[pick[i]], e))
+            jump = false;
         bool reshape = false;
         // Same sampled words (fingerprints from record time): nothing moved, no reshape, without
         // reading the vertices again.
@@ -1399,17 +1457,46 @@ std::uint32_t blend_mask(const gxc::VertexShaderConstants& a, const gxc::VertexS
     return m;
 }
 
+// Rows of blended matrices (3 rotation/scale columns each) brought back to the blended length of
+// their two ends. A plain lerp shortens a turning row to cos(angle/2) of its length halfway: an
+// object turning fast shrank and folded in the in-between images (Bullet Station's cannon starting
+// its turn, about 80 degrees in one game frame; pieces turning at 30 Hz). SH_INTERP_NLERP=0: off.
+void keep_row_lengths(float* out, const float* a, const float* b, int rows, float t) {
+    static const bool s_on = [] { const char* v = std::getenv("SH_INTERP_NLERP"); return v == nullptr || *v != '0'; }();
+    if (!s_on)
+        return;
+    for (int r = 0; r < rows; ++r, out += 4, a += 4, b += 4) {
+        const float la = std::sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
+        const float lb = std::sqrt(b[0] * b[0] + b[1] * b[1] + b[2] * b[2]);
+        const float lo = std::sqrt(out[0] * out[0] + out[1] * out[1] + out[2] * out[2]);
+        const float want = la + (lb - la) * t;
+        // Only rows that turned (shortened by over 0.1 %); a turn past ~150 degrees is a jump.
+        if (lo > 0.25f * want && lo < 0.999f * want) {
+            const float k = want / lo;
+            out[0] *= k;
+            out[1] *= k;
+            out[2] *= k;
+        }
+    }
+}
+
 // blend() with the comparisons done (m = blend_mask(a, b)): the same lerps of the same blocks.
 void blend_m(gxc::VertexShaderConstants& out, const gxc::VertexShaderConstants& a,
              const gxc::VertexShaderConstants& b, float t, bool matrices_only, std::uint32_t m) {
     if (!matrices_only) {
-        if (m & kBmPn)
+        if (m & kBmPn) {
             lerp_n(&out.posnormalmatrix[0][0], &a.posnormalmatrix[0][0], &b.posnormalmatrix[0][0], 6 * 4, t);
+            keep_row_lengths(&out.posnormalmatrix[0][0], &a.posnormalmatrix[0][0], &b.posnormalmatrix[0][0], 6, t);
+        }
     } else {
-        if (m & kBmPnLo)
+        if (m & kBmPnLo) {
             lerp_n(&out.posnormalmatrix[0][0], &a.posnormalmatrix[0][0], &b.posnormalmatrix[0][0], 3 * 4, t);
-        if ((m & kBmClose) && (m & kBmPnHi))
+            keep_row_lengths(&out.posnormalmatrix[0][0], &a.posnormalmatrix[0][0], &b.posnormalmatrix[0][0], 3, t);
+        }
+        if ((m & kBmClose) && (m & kBmPnHi)) {
             lerp_n(&out.posnormalmatrix[3][0], &a.posnormalmatrix[3][0], &b.posnormalmatrix[3][0], 3 * 4, t);
+            keep_row_lengths(&out.posnormalmatrix[3][0], &a.posnormalmatrix[3][0], &b.posnormalmatrix[3][0], 3, t);
+        }
     }
     if (m & kBmProj)
         lerp_n(&out.projection[0][0], &a.projection[0][0], &b.projection[0][0], 4 * 4, t);
@@ -1417,8 +1504,10 @@ void blend_m(gxc::VertexShaderConstants& out, const gxc::VertexShaderConstants& 
         return;
     if (m & kBmTex)
         lerp_wrap(&out.texmatrices[0][0], &a.texmatrices[0][0], &b.texmatrices[0][0], 24 * 4, t);
-    if (m & kBmTm0)
+    if (m & kBmTm0) {
         lerp_n(&out.transformmatrices[0][0], &a.transformmatrices[0][0], &b.transformmatrices[0][0], 30 * 4, t);
+        keep_row_lengths(&out.transformmatrices[0][0], &a.transformmatrices[0][0], &b.transformmatrices[0][0], 30, t);
+    }
     if (m & kBmTm1)
         lerp_wrap(&out.transformmatrices[30][0], &a.transformmatrices[30][0], &b.transformmatrices[30][0], 34 * 4, t);
     for (int l = 0; l < 8; ++l) {
@@ -1492,6 +1581,11 @@ std::vector<float> g_lv;
 // Sampled in pair_frames (Entry::smoved, set only for a draw paired with e.prev that moved); the index
 // lists (long, out of cache) compared only for those.
 bool morphs(const Entry& e) {
+    // Particle runs (gxcore): pieces come and go between frames, and blending tens of thousands of
+    // vertices on every present cost a third of the presents (Bullet Station canyon).
+    static const bool s_pmorph = std::getenv("SH_PARTICLE_MORPH") != nullptr;
+    if (e.plan.particles && !s_pmorph)
+        return false;
     if (e.copy || !e.blend || e.prev < 0 || e.rsnap || e.share || g_prev == nullptr || !e.smoved)
         return false;
     return g_prev->e[e.prev].plan.indices == e.plan.indices;
@@ -2461,7 +2555,19 @@ void pump_body() {
     // next one is not due (paused or static picture, late frame): the rate holds instead of dropping to
     // one present per game frame (user 2026-12-08, the counter falling at the pause).
     const bool repeat = g_done && g_uncapped && !cad;
-    static const bool s_backlog_first = [] { const char* e = std::getenv("SH_INTERP_BACKLOG"); return e == nullptr || *e != '0'; }();
+    // Render thread backlog (chunks still to parse) held the in-between presents too: with the cannon
+    // canyon in Bullet Station (~7 ms of parsing a frame) the present after each first one came a
+    // whole tick late (8 ms, then 0.5 ms: 394 long intervals of 2,500, deviation 2.3 ms; held off: 1,
+    // 0.47 ms, the game still at 60). Held only on machines with 3 hardware threads or fewer, where the
+    // present thread competes with parsing (process limited to 2: Seaside Hill 59.7 FPS held, 58.3 min
+    // 49 not; to 4: better without in both). SH_INTERP_BACKLOG=0/1 forces it.
+    static const bool s_backlog_first = [] {
+        const char* e = std::getenv("SH_INTERP_BACKLOG");
+        if (e != nullptr)
+            return *e != '0';
+        const unsigned hw = std::thread::hardware_concurrency();
+        return hw != 0u && hw <= 3u;
+    }();
     // SH_INTERP_HOLD (pruebas): mask of gx_game_blocked_kind that holds an in-between present (7 = all;
     // 0 = none: steadier presents, but the game's frame competes with them on few cores).
     static const int s_hold = [] { const char* e = std::getenv("SH_INTERP_HOLD"); return e != nullptr ? std::atoi(e) : 7; }();
@@ -2488,7 +2594,13 @@ void pump_body() {
     // sets the pace and no refresh goes without a new present.
     const auto step = std::chrono::microseconds(static_cast<long long>(sub_ms() * (cad ? 800.0 : 1000.0)));
     g_next += step;
-    if (g_next <= now)
+    // A game frame's first present (pairing it, drawing all of it) can take longer than one tick
+    // (Bullet Station canyon: 4-5 ms at 240): the next tick is then taken at once instead of
+    // restarting the clock, which lost one or two in-between frames of every game frame (130-180
+    // presents/s for 240 asked). Only one tick: idle or later than that still restarts.
+    // SH_INTERP_CATCHUP=0: off (A/B).
+    static const bool s_catchup = [] { const char* e = std::getenv("SH_INTERP_CATCHUP"); return e == nullptr || *e != '0'; }();
+    if (g_next <= now && !(s_catchup && !cad && g_last_kind == 1 && g_next + step > now))
         g_next = now + step;  // idle or late: restart the clock (catching up starves the game thread)
     const Clock::time_point show = std::max(now, tick);  // a first present started early: its tick
     aurora::gfx::g_ptraceShowNs = std::chrono::duration_cast<std::chrono::nanoseconds>(show.time_since_epoch()).count();

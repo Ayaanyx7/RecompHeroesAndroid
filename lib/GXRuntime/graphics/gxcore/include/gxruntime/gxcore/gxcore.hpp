@@ -287,6 +287,12 @@ private:
   void flush_merge();
   DrawPlan merge_{};
   bool merge_held_ = false;
+  // Particle runs (gxcore.cpp, particle_safe): merge_ is a small unlit draw that later small draws
+  // with another position matrix may join, their vertices moved into merge_'s first matrix space.
+  bool merge_tiny_ = false;
+  float merge_m_[3][4]{};         // that matrix (same matrix: vertices copied untouched)
+  float merge_inv_[3][4]{};       // inverse of that matrix
+  std::uint32_t merge_row_ = 0;   // its posmtx word (per-vertex index draws)
 
   // Subtitle passes held back until the run ends, to draw the background band under them first.
   std::vector<DrawPlan> held_sub_;

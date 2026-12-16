@@ -1100,7 +1100,10 @@ bool geom_place(const gxc::DrawPlan& plan, Range& vertRange, Range& idxRange, bo
   cached = false;
   const uint32_t vBytes = static_cast<uint32_t>(plan.vertices.size() * sizeof(float));
   const uint32_t iBytes = static_cast<uint32_t>(plan.indices.size() * sizeof(uint16_t));
-  if (!g_geomOn) {
+  // Particle runs (gxcore): hashing their tens of thousands of vertices (Bullet Station canyon, ~5 MB
+  // a game frame) cost about what the cache hits saved; uploaded as they are.
+  static const bool s_phash = std::getenv("SH_PARTICLE_HASH") != nullptr;  // A/B: hashed like the rest
+  if (!g_geomOn || (plan.particles && !s_phash)) {
     if (!frame_has_room(vBytes, iBytes, 64 * 1024))
       return false;
     vertRange = push_verts(reinterpret_cast<const uint8_t*>(plan.vertices.data()), vBytes, 4);

@@ -184,6 +184,7 @@ std::uint32_t g_still_draw_count = 0;
 std::uint32_t g_logo_draw_count = 0;
 std::uint64_t g_total_draws = 0;
 std::uint64_t g_total_vertices = 0;
+std::uint64_t g_particle_merged = 0;  // particle draws joined into a run (SH_DECODE_PROF)
 bool g_prof_on = std::getenv("SH_DECODE_PROF") != nullptr;
 static std::uint64_t g_prof_ns[9];
 void prof_add(unsigned slot, std::uint64_t ns) { g_prof_ns[slot < 9u ? slot : 8u] += ns; }
@@ -206,11 +207,29 @@ static void prof_draw_inputs(const gxruntime::aurora_recomp::ConsumedDraw& draw)
 static void prof_frame() {
   static std::uint64_t s_last = 0, s_frames = 0, s_draws0 = 0, s_verts0 = 0;
   const std::uint64_t now = prof_now();
+  // Frames over 25 ms: their own split too (spikes vanish in the 120-frame average).
+  static std::uint64_t s_snap[9] = {}, s_sd = 0, s_sv = 0, s_sp = 0;
+  if (s_last != 0 && now - s_last > 25000000ull) {
+    if (FILE* f = std::fopen("decodeprof.txt", "a")) {
+      const double k = 1e-6;
+      std::fprintf(f, "PICO frame %.1f: draw %.2f build %.2f (decode %.2f unif %.2f 2d %.2f resto %.2f) submit %.2f ms | %llu draws %llu verts, %llu particulas unidas\n",
+                   (now - s_last) * k, (g_prof_ns[0] - s_snap[0]) * k, (g_prof_ns[1] - s_snap[1]) * k,
+                   (g_prof_ns[4] - s_snap[4]) * k, (g_prof_ns[5] - s_snap[5]) * k, (g_prof_ns[6] - s_snap[6]) * k,
+                   (g_prof_ns[7] - s_snap[7]) * k, (g_prof_ns[2] - s_snap[2]) * k,
+                   (unsigned long long)(g_total_draws - s_sd), (unsigned long long)(g_total_vertices - s_sv), (unsigned long long)(g_particle_merged - s_sp));
+      std::fclose(f);
+    }
+  }
   if (s_last != 0)
     g_prof_ns[3] += now - s_last;
   s_last = now;
+  std::memcpy(s_snap, g_prof_ns, sizeof s_snap);
+  s_sd = g_total_draws;
+  s_sv = g_total_vertices;
+  s_sp = g_particle_merged;
   if (++s_frames < 120)
     return;
+  std::memset(s_snap, 0, sizeof s_snap);
   if (FILE* f = std::fopen("decodeprof.txt", "a")) {
     const double k = 1e-6 / double(s_frames);
     std::fprintf(f, "draw %.2f build %.2f (decode %.2f unif %.2f 2d %.2f resto %.2f) submit %.2f frame %.2f ms | %llu draws %llu verts per frame\n",
@@ -3262,10 +3281,250 @@ bool plans_mergeable(const DrawPlan& a, const DrawPlan& b) {
          a.vertex_count + b.vertex_count <= 0xFFFEu && same_plan_state(a, b);
 }
 
+namespace {
+// Particle runs (Bullet Station's canyon after the cannon: ~9,500 small wall pieces a frame, 2026-12-16;
+// in general small draws each on its own position matrix). A small draw qualifies when nothing in its shader reads the
+// raw position or the matrices other than to place the vertex: no lighting, no per-vertex texture
+// matrices, texture coordinates only from UVs or colours. Its vertices can then be moved into the
+// first draw's matrix space (inverse(M0) * Mi) and drawn with that draw's constants: same picture,
+// one draw. The run keeps the first draw's matrix, so frame interpolation still moves it with the
+// camera.
+constexpr std::uint32_t kTinyMaxVerts = 32;
+bool particle_safe(const DrawPlan& p) {
+  if (!p.ok || p.ui_2d || p.opt_role != kOptNone || p.sub_pass != 0u || p.flat_text ||
+      p.vertex_count == 0u || p.vertex_count > kTinyMaxVerts ||
+      p.vertices.size() != std::size_t(p.vertex_count) * kVertexFloats)
+    return false;
+  const ShaderKey& k = p.pipeline.shader;
+  if (k.has_tex_mtx_idx != 0u)
+    return false;
+  // Lit draws (special stage 34's 4,200 small lit pieces) join only runs on the same matrix
+  // (particle_lit_same, merge loop): their normals stay as they are.
+  for (std::uint32_t i = 0; i < k.num_tex_gens && i < kMaxTexGens; ++i) {
+    const TexGenKey& tg = k.tex_gens[i];
+    const auto ty = static_cast<TexGenType>(tg.texgentype);
+    if (ty == TexGenType::EmbossMap)
+      return false;
+    if (ty == TexGenType::Regular && tg.sourcerow != static_cast<std::uint8_t>(TexSourceRow::Colors) &&
+        tg.sourcerow < static_cast<std::uint8_t>(TexSourceRow::Tex0))
+      return false;  // position / normal / binormal sourced
+  }
+  return true;
+}
+bool particle_lit(const DrawPlan& p) {
+  for (const LightChanKey& c : p.pipeline.shader.litchan)
+    if (c.enablelighting != 0u)
+      return true;
+  return false;
+}
+// Same state except the position matrices (posnormalmatrix, transformmatrices). Lit: same normal
+// matrix, lights and cached normal too.
+bool particle_same(const DrawPlan& a, const DrawPlan& b) {
+  if (particle_lit(a) &&
+      (std::memcmp(a.constants.posnormalmatrix[3], b.constants.posnormalmatrix[3], 3 * sizeof(float[4])) != 0 ||
+       std::memcmp(a.constants.lights, b.constants.lights, sizeof a.constants.lights) != 0 ||
+       std::memcmp(a.constants.cached_normal, b.constants.cached_normal, sizeof a.constants.cached_normal) != 0))
+    return false;
+  if (a.ui_2d != b.ui_2d || a.tex_uv_unit != b.tex_uv_unit || a.viewport_valid != b.viewport_valid ||
+      a.scissor_valid != b.scissor_valid || a.has_texture != b.has_texture || a.has_tlut != b.has_tlut ||
+      a.texmap_mask != b.texmap_mask || a.tex_address != b.tex_address || a.tex_data != b.tex_data ||
+      a.tex_size != b.tex_size || a.tex_format != b.tex_format || a.tex_width != b.tex_width ||
+      a.tex_height != b.tex_height || a.tex_available != b.tex_available || a.tex_mode0 != b.tex_mode0 ||
+      a.tex_mode1 != b.tex_mode1 || a.tlut_address != b.tlut_address || a.tlut_format != b.tlut_format ||
+      a.tlut_entries != b.tlut_entries || a.tlut_data != b.tlut_data || a.tlut_available != b.tlut_available)
+    return false;
+  if (a.viewport_valid && std::memcmp(a.viewport, b.viewport, sizeof a.viewport) != 0)
+    return false;
+  if (a.scissor_valid && std::memcmp(a.scissor, b.scissor, sizeof a.scissor) != 0)
+    return false;
+  const VertexShaderConstants& x = a.constants;
+  const VertexShaderConstants& y = b.constants;
+  return std::memcmp(&a.pipeline, &b.pipeline, sizeof a.pipeline) == 0 &&
+         std::memcmp(a.textures, b.textures, sizeof a.textures) == 0 &&
+         std::memcmp(&a.pixel_constants, &b.pixel_constants, sizeof a.pixel_constants) == 0 &&
+         std::memcmp(x.projection, y.projection, sizeof x.projection) == 0 &&
+         std::memcmp(x.texmatrices, y.texmatrices, sizeof x.texmatrices) == 0 &&
+         std::memcmp(x.materials, y.materials, sizeof x.materials) == 0;
+}
+// SH_PART_STATS: which state ends a particle run.
+std::uint32_t g_pbreak[10] = {};
+void particle_break_reason(const DrawPlan& a, const DrawPlan& b) {
+  if (a.tex_address != b.tex_address || a.tex_data != b.tex_data) { ++g_pbreak[0]; return; }
+  if (a.tex_mode0 != b.tex_mode0 || a.tex_mode1 != b.tex_mode1 || a.texmap_mask != b.texmap_mask) { ++g_pbreak[1]; return; }
+  if (std::memcmp(&a.pipeline, &b.pipeline, sizeof a.pipeline) != 0) { ++g_pbreak[2]; return; }
+  if (std::memcmp(a.textures, b.textures, sizeof a.textures) != 0) { ++g_pbreak[3]; return; }
+  if (std::memcmp(&a.pixel_constants, &b.pixel_constants, sizeof a.pixel_constants) != 0) { ++g_pbreak[4]; return; }
+  if (std::memcmp(a.constants.projection, b.constants.projection, sizeof a.constants.projection) != 0) { ++g_pbreak[5]; return; }
+  if (std::memcmp(a.constants.texmatrices, b.constants.texmatrices, sizeof a.constants.texmatrices) != 0) { ++g_pbreak[6]; return; }
+  if (std::memcmp(a.constants.materials, b.constants.materials, sizeof a.constants.materials) != 0) { ++g_pbreak[7]; return; }
+  if (a.viewport_valid != b.viewport_valid || a.scissor_valid != b.scissor_valid ||
+      (a.viewport_valid && std::memcmp(a.viewport, b.viewport, sizeof a.viewport) != 0) ||
+      (a.scissor_valid && std::memcmp(a.scissor, b.scissor, sizeof a.scissor) != 0)) { ++g_pbreak[8]; return; }
+  ++g_pbreak[9];
+}
+// Position matrix rows of vertex v of p (3x4, row-major like XF).
+const float (*particle_mtx(const DrawPlan& p, const float* v, std::uint32_t* word))[4] {
+  if (p.pipeline.shader.has_pos_mtx_idx == 0u) {
+    if (word != nullptr)
+      std::memcpy(word, v + 3, 4);
+    return p.constants.posnormalmatrix;
+  }
+  std::uint32_t row = 0;
+  std::memcpy(&row, v + 3, 4);
+  if (word != nullptr)
+    *word = row;
+  return row <= 61u ? &p.constants.transformmatrices[row] : nullptr;
+}
+bool invert_3x4(const float (*m)[4], float (*out)[4]) {
+  const double a = m[0][0], b = m[0][1], c = m[0][2], d = m[1][0], e = m[1][1], f = m[1][2], g = m[2][0],
+               h = m[2][1], i = m[2][2];
+  const double A = e * i - f * h, B = -(d * i - f * g), C = d * h - e * g;
+  const double det = a * A + b * B + c * C;
+  if (!(std::fabs(det) > 1e-12))
+    return false;
+  const double r = 1.0 / det;
+  const double inv[3][3] = {{A * r, -(b * i - c * h) * r, (b * f - c * e) * r},
+                            {B * r, (a * i - c * g) * r, -(a * f - c * d) * r},
+                            {C * r, -(a * h - b * g) * r, (a * e - b * d) * r}};
+  for (int row = 0; row < 3; ++row) {
+    for (int col = 0; col < 3; ++col)
+      out[row][col] = float(inv[row][col]);
+    out[row][3] = float(-(inv[row][0] * m[0][3] + inv[row][1] * m[1][3] + inv[row][2] * m[2][3]));
+  }
+  return true;
+}
+}  // namespace
+
+// SH_PART_STATS=1: what the small draws are (partstats.txt). Per frame with 1000+ small draws
+// (<=32 vertices): how many land on screen, their size in pixels, alpha, and by texture/blend.
+namespace {
+const bool g_pstat_on = std::getenv("SH_PART_STATS") != nullptr;
+struct PStatKey {
+  std::uint32_t tex, wh, fmt, vc, blend;
+  bool operator==(const PStatKey& o) const {
+    return tex == o.tex && wh == o.wh && fmt == o.fmt && vc == o.vc && blend == o.blend;
+  }
+};
+struct PStatKeyHash {
+  std::size_t operator()(const PStatKey& k) const {
+    return std::size_t(k.tex * 2654435761u ^ k.wh * 40503u ^ k.fmt ^ k.vc << 24 ^ k.blend << 8);
+  }
+};
+struct PStatVal {
+  std::uint32_t n = 0, on = 0, sub = 0, a0 = 0, safe = 0;
+  double area = 0, amax = 0, zsum = 0;
+};
+std::unordered_map<PStatKey, PStatVal, PStatKeyHash> g_pstat;
+std::uint32_t g_pstat_n = 0, g_pstat_on_n = 0, g_pstat_off = 0, g_pstat_behind = 0, g_pstat_sub = 0,
+              g_pstat_a0 = 0, g_pstat_safe = 0, g_pstat_rows = 0;
+double g_pstat_area = 0;
+std::uint64_t g_pstat_rowmask[2] = {};
+char g_pstat_m[256] = "";
+void pstat_draw(const DrawPlan& p) {
+  if (!p.ok || p.ui_2d || p.vertex_count == 0u || p.vertex_count > 32u ||
+      p.vertices.size() != std::size_t(p.vertex_count) * kVertexFloats)
+    return;
+  ++g_pstat_n;
+  const bool safe = particle_safe(p);
+  if (g_pstat_m[0] == 0 && p.tex_address == 0x01071920u) {  // first canyon rock draw's matrix and vertex 0 (frame log)
+    const float(*m0)[4] = particle_mtx(p, p.vertices.data(), nullptr);
+    if (m0 != nullptr)
+      std::snprintf(g_pstat_m, sizeof g_pstat_m, "mtx [%.3f %.3f %.3f %.1f | %.3f %.3f %.3f %.1f | %.3f %.3f %.3f %.1f] v0 %.1f %.1f %.1f a %.3f",
+                    m0[0][0], m0[0][1], m0[0][2], m0[0][3], m0[1][0], m0[1][1], m0[1][2], m0[1][3], m0[2][0], m0[2][1], m0[2][2], m0[2][3],
+                    p.vertices[0], p.vertices[1], p.vertices[2], p.vertices[7]);
+  }
+  const auto& pr = p.constants.projection;
+  float x0 = 1e30f, y0 = 1e30f, x1 = -1e30f, y1 = -1e30f, amax = 0, zs = 0;
+  int behind = 0;
+  for (std::uint32_t v = 0; v < p.vertex_count; ++v) {
+    const float* in = p.vertices.data() + std::size_t(v) * kVertexFloats;
+    std::uint32_t row = 0;
+    const float(*m)[4] = particle_mtx(p, in, &row);
+    if (m == nullptr)
+      return;
+    if (p.pipeline.shader.has_pos_mtx_idx != 0u && row < 128u)
+      g_pstat_rowmask[row >> 6] |= 1ull << (row & 63u);
+    float e[3];
+    for (int r = 0; r < 3; ++r)
+      e[r] = m[r][0] * in[0] + m[r][1] * in[1] + m[r][2] * in[2] + m[r][3];
+    float c[4];
+    for (int r = 0; r < 4; ++r)
+      c[r] = pr[r][0] * e[0] + pr[r][1] * e[1] + pr[r][2] * e[2] + pr[r][3];
+    zs += e[2];
+    if (c[3] <= 1e-6f) {
+      ++behind;
+      continue;
+    }
+    const float nx = c[0] / c[3], ny = c[1] / c[3];
+    x0 = std::min(x0, nx); x1 = std::max(x1, nx);
+    y0 = std::min(y0, ny); y1 = std::max(y1, ny);
+    amax = std::max(amax, in[kVertexColor0Offset / 4 + 3]);
+  }
+  // Alpha the channel feeds the TEV: vertex colour or material register.
+  const LightChanKey& ach = p.pipeline.shader.litchan[2];
+  const float alpha = ach.matsource != 0u ? amax : float(p.constants.materials[2][3]) / 255.f;
+  const bool on = behind < int(p.vertex_count) && x1 >= -1.f && x0 <= 1.f && y1 >= -1.f && y0 <= 1.f;
+  double area = 0;
+  if (on) {
+    const double w = (std::min(x1, 1.f) - std::max(x0, -1.f)) * 320.0;
+    const double h = (std::min(y1, 1.f) - std::max(y0, -1.f)) * 240.0;
+    area = w * h;
+  }
+  const bool sub = on && area < 1.0;
+  const bool a0 = alpha <= 2.f / 255.f;
+  g_pstat_on_n += on;
+  g_pstat_off += !on && behind < int(p.vertex_count);
+  g_pstat_behind += behind == int(p.vertex_count);
+  g_pstat_sub += sub;
+  g_pstat_a0 += a0;
+  g_pstat_safe += safe;
+  g_pstat_area += area;
+  const PipelineKey& pk = p.pipeline;
+  PStatKey k{p.tex_address, p.tex_width << 16 | p.tex_height, p.tex_format, p.vertex_count,
+             std::uint32_t(pk.blend_enable) | pk.src_factor << 1 | pk.dst_factor << 4 | pk.depth_update << 7 |
+                 pk.depth_test << 8 | ach.matsource << 9};
+  PStatVal& s = g_pstat[k];
+  ++s.n; s.on += on; s.sub += sub; s.a0 += a0; s.safe += safe; s.area += area;
+  s.amax = std::max<double>(s.amax, alpha);
+  s.zsum += zs / float(p.vertex_count);
+}
+void pstat_frame() {
+  static std::uint32_t s_frame = 0, s_big = 0;
+  ++s_frame;
+  if (g_pstat_n >= 1000u && (s_big++ % 6u) == 0u) {
+    if (FILE* f = std::fopen("partstats.txt", "a")) {
+      const int rows = std::popcount(g_pstat_rowmask[0]) + std::popcount(g_pstat_rowmask[1]);
+      std::fprintf(f, "frame %u: %u small, en pantalla %u (subpixel %u, area %.0f px), fuera %u, detras %u, alfa0 %u, seguras %u, filas mtx %d\n",
+                   s_frame, g_pstat_n, g_pstat_on_n, g_pstat_sub, g_pstat_area, g_pstat_off, g_pstat_behind,
+                   g_pstat_a0, g_pstat_safe, rows);
+      std::fprintf(f, "  %s\n", g_pstat_m);
+      std::fprintf(f, "  cortes: tex %u modo %u pipeline %u texturas %u pixel %u proy %u texmtx %u material %u vp %u no-apta %u\n",
+                   g_pbreak[0], g_pbreak[1], g_pbreak[2], g_pbreak[3], g_pbreak[4], g_pbreak[5], g_pbreak[6], g_pbreak[7], g_pbreak[8], g_pbreak[9]);
+      std::vector<std::pair<PStatKey, PStatVal>> v(g_pstat.begin(), g_pstat.end());
+      std::sort(v.begin(), v.end(), [](const auto& a, const auto& b) { return a.second.n > b.second.n; });
+      for (std::size_t i = 0; i < v.size() && i < 6u; ++i) {
+        const auto& [k, s] = v[i];
+        std::fprintf(f, "  tex %08X %ux%u fmt %u vc %u blend %03X: %u (pant %u sub %u area %.0f alfa0 %u alfamax %.3f z %.0f seguras %u)\n",
+                     k.tex, k.wh >> 16, k.wh & 0xFFFFu, k.fmt, k.vc, k.blend, s.n, s.on, s.sub, s.area, s.a0,
+                     s.amax, s.zsum / s.n, s.safe);
+      }
+      std::fclose(f);
+    }
+  }
+  g_pstat.clear();
+  g_pstat_n = g_pstat_on_n = g_pstat_off = g_pstat_behind = g_pstat_sub = g_pstat_a0 = g_pstat_safe = 0;
+  g_pstat_area = 0;
+  g_pstat_rowmask[0] = g_pstat_rowmask[1] = 0;
+  std::memset(g_pbreak, 0, sizeof g_pbreak);
+  g_pstat_m[0] = 0;
+}
+}  // namespace
+
 void GxCoreSink::flush_merge() {
   if (!merge_held_)
     return;
   merge_held_ = false;
+  merge_tiny_ = false;
   if (plan_observer_ != nullptr)
     plan_observer_(merge_, plan_observer_user_);
   merge_.vertices.clear();
@@ -3287,6 +3546,8 @@ void GxCoreSink::on_consumed_draw(const ar::ConsumedDraw& draw,
   if (g_prof_on)
     prof_draw_inputs(draw);
   self->pending_state_.build_draw_plan_into(plan, draw, self->counters_, &self->cached_attrs_);
+  if (g_pstat_on)
+    pstat_draw(plan);
   if (g_prof_on)
     prof_add(1, prof_now() - prof_t0);
   struct ProfDraw {
@@ -3358,6 +3619,65 @@ void GxCoreSink::on_consumed_draw(const ar::ConsumedDraw& draw,
     t_plan_index_pool.swap(plan.indices);
     return;
   }
+  // SH_NO_PARTICLE_MERGE=1: particle runs drawn one draw each (as before 2026-12-16).
+  static const bool s_no_pmerge = std::getenv("SH_NO_PARTICLE_MERGE") != nullptr;
+  const bool tiny = !s_no_merge && !s_no_pmerge && t_title_art == 0 && particle_safe(plan);
+  if (tiny && self->merge_held_ && self->merge_tiny_ && !self->held_title_ && self->held_sub_.empty() &&
+      self->merge_.vertex_count + plan.vertex_count <= 0xFFFEu && particle_same(self->merge_, plan)) {
+    const std::size_t v0 = self->merge_.vertices.size();
+    self->merge_.vertices.insert(self->merge_.vertices.end(), plan.vertices.begin(), plan.vertices.end());
+    float* out = self->merge_.vertices.data() + v0;
+    const float(*inv)[4] = self->merge_inv_;
+    const bool lit = particle_lit(plan);
+    bool ok = true;
+    for (std::uint32_t k = 0; k < plan.vertex_count; ++k, out += kVertexFloats) {
+      const float(*m)[4] = particle_mtx(plan, out, nullptr);
+      if (m == nullptr) {
+        ok = false;
+        break;
+      }
+      // The run's own matrix (Bullet Station canyon: every piece on the camera matrix): the vertices
+      // as they are. Through inverse(M0) * M0 they picked up rounding that differed with each frame's
+      // camera, so the runs never matched the geometry cache or the previous frame (~5 MB uploaded a
+      // game frame).
+      if (std::memcmp(m, self->merge_m_, sizeof self->merge_m_) == 0) {
+        std::memcpy(out + 3, &self->merge_row_, 4);
+        continue;
+      }
+      if (lit) {  // normals would need the matrix change too
+        ok = false;
+        break;
+      }
+      const float x = out[0], y = out[1], z = out[2];
+      float w[3];
+      for (int r = 0; r < 3; ++r)
+        w[r] = m[r][0] * x + m[r][1] * y + m[r][2] * z + m[r][3];
+      for (int r = 0; r < 3; ++r)
+        out[r] = inv[r][0] * w[0] + inv[r][1] * w[1] + inv[r][2] * w[2] + inv[r][3];
+      std::memcpy(out + 3, &self->merge_row_, 4);
+    }
+    if (ok) {
+      const std::uint32_t base = self->merge_.vertex_count;
+      const std::size_t i0 = self->merge_.indices.size();
+      self->merge_.indices.resize(i0 + plan.indices.size());
+      for (std::size_t i = 0; i < plan.indices.size(); ++i)
+        self->merge_.indices[i0 + i] = static_cast<std::uint16_t>(plan.indices[i] + base);
+      self->merge_.vertex_count += plan.vertex_count;
+      self->merge_.particles = true;
+      ++g_merged_draws;
+      ++g_particle_merged;
+      t_plan_vertex_pool.swap(plan.vertices);
+      t_plan_index_pool.swap(plan.indices);
+      return;
+    }
+    self->merge_.vertices.resize(v0);
+  }
+  if (g_pstat_on && self->merge_held_ && self->merge_tiny_) {
+    if (tiny)
+      particle_break_reason(self->merge_, plan);
+    else
+      ++g_pbreak[9];  // a draw that cannot join (not a particle)
+  }
   self->flush_merge();
   // Title screen characters keep the game's draw order (Sonic first, behind Knuckles).
   self->flush_held_title();
@@ -3375,10 +3695,16 @@ void GxCoreSink::on_consumed_draw(const ar::ConsumedDraw& draw,
   }
   if (plan.opt_role != kOptNone) {
     opt_emit(plan, self->plan_observer_, self->plan_observer_user_);
-  } else if (mergeable) {
+  } else if (mergeable || tiny) {
     // Held: the next draws may join it. plan gets the old (flushed, empty) merge buffers.
     std::swap(self->merge_, plan);
     self->merge_held_ = true;
+    if (tiny) {
+      const float(*m)[4] = particle_mtx(self->merge_, self->merge_.vertices.data(), &self->merge_row_);
+      self->merge_tiny_ = m != nullptr && invert_3x4(m, self->merge_inv_);
+      if (self->merge_tiny_)
+        std::memcpy(self->merge_m_, m, sizeof self->merge_m_);
+    }
   } else {
     self->plan_observer_(plan, self->plan_observer_user_);
   }
@@ -3737,6 +4063,8 @@ void GxCoreSink::flush_frame() {
   if (g_prof_on)
     prof_frame();
   g_prof_spans.clear();
+  if (g_pstat_on)
+    pstat_frame();
 }
 
 } // namespace gxruntime::gxcore
