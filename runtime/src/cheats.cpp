@@ -320,20 +320,31 @@ void PlayerCheats() {
     const uint32_t ms = Read32(0x8042C180u);  // MODESWITCH*
     if (!IsGuestRam(ms) || PPC_HOST(g_base, ms)[0x18] != 0)
         return;
-    // Special stages (the stage ids 40-49 and 80-89 of fn_80018EA8, the ones with a clock): GetSpParam
-    // 0x803EA494 holds the power (boost) gauge per team at +0 (0..1) and the time extension at +0x1C
-    // (frames). The HUD's clock is limit + extension - getGameTime (0x8042C2FB min, sec, frame): an
-    // extension equal to the elapsed time keeps it at the limit.
+    // Special stages (the stage ids 40-49 and 80-89 of fn_80018EA8, the ones with a clock), only while
+    // their clock (getGameTime 0x8042C2FB: min, sec, frame) runs: not on the results tally.
+    // - Time: GetSpParam 0x803EA494 +0x1C is the time extension (frames); the HUD's clock is limit +
+    //   extension - game time, so an extension equal to the elapsed time keeps it at the limit.
+    // - Boost: the gauge lives in the stage40D REL (module 16): manager *(.bss +0x5B68), raw value per
+    //   team at +t*0x14+0x10, kept between .rodata +0x11F8 (min) and +0x11FC (max); the level used for
+    //   the boost is 2 only at exactly max. GetSpParam +0 is just the HUD's copy of it (rewritten each
+    //   frame from the REL), so the REL value is the one set.
     if (g_settings.cheat_spboost || g_settings.cheat_sptime) {
         const uint32_t stage = Read32(kManager + 0x34u);
         const int id = IsGuestRam(stage) ? int32_t(Read32(stage + 4u)) : -1;
-        if ((id >= 40 && id <= 49) || (id >= 80 && id <= 89)) {
-            if (g_settings.cheat_spboost)
-                for (uint32_t i = 0; i < 2u; ++i)
-                    WriteF(0x803EA494u + i * 4u, 1.0f);
-            if (g_settings.cheat_sptime) {
-                const uint8_t* t = PPC_HOST(g_base, 0x8042C2FBu);
-                Write32(0x803EA4B0u, uint32_t(int8_t(t[0]) * 3600 + int8_t(t[1]) * 60 + int8_t(t[2])));
+        const uint8_t* t = PPC_HOST(g_base, 0x8042C2FBu);
+        const uint32_t now = uint32_t(int8_t(t[0]) * 3600 + int8_t(t[1]) * 60 + int8_t(t[2]));
+        static uint32_t s_last = ~0u;
+        const bool running = now != s_last;
+        s_last = now;
+        if (running && ((id >= 40 && id <= 49) || (id >= 80 && id <= 89))) {
+            if (g_settings.cheat_sptime)
+                Write32(0x803EA4B0u, now);
+            const uint32_t bss = g_rel_sec[16][7], ro = g_rel_sec[16][5];
+            const uint32_t gm = bss != 0u && ro != 0u ? Read32(bss + 0x5B68u) : 0u;
+            if (g_settings.cheat_spboost && IsGuestRam(gm, 0x28u)) {
+                const float max = ReadF(ro + 0x11FCu);
+                for (uint32_t team = 0; team < 2u; ++team)
+                    WriteF(gm + team * 0x14u + 0x10u, max);
             }
         }
     }
