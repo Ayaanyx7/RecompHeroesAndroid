@@ -16,7 +16,7 @@ build win --arch=x86_64 --target-os=mingw32 --cross-prefix=x86_64-w64-mingw32- -
 build linux --enable-pthreads
 x86_64-w64-mingw32-objdump -p /root/ffbuild/b_win/inst/bin/avcodec-61.dll | grep "DLL Name"
 # Into the repo: headers (runtime/src/third_party/ffmpeg/include), libraries (res/ffmpeg/win, res/ffmpeg/linux).
-D="${SH_REPO:-/mnt/c/SonicHeroes/SHhdmenu}"
+D="${SH_REPO:-$(cd "$(dirname "$0")/.." && pwd)}"
 rm -rf "$D/runtime/src/third_party/ffmpeg/include"; mkdir -p "$D/runtime/src/third_party/ffmpeg" "$D/res/ffmpeg/win" "$D/res/ffmpeg/linux"
 cp -r /root/ffbuild/b_win/inst/include "$D/runtime/src/third_party/ffmpeg/"
 cp /root/ffbuild/b_win/inst/bin/*.dll "$D/res/ffmpeg/win/"

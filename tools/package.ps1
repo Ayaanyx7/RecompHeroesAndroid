@@ -28,8 +28,7 @@ Copy-Item (Join-Path $root "res\ffmpeg\win\*.dll") $out
 Copy-Item (Join-Path $root "res\ffmpeg\COPYING.LGPLv2.1") (Join-Path $out "LGPL-FFmpeg.txt")
 
 # Our own default art (PC Settings logo/title, button icons): assets\pak -> SonicHeroes.pak.
-$py = "C:\Users\alexa\AppData\Local\Programs\Python\Python311\python.exe"
-if (-not (Test-Path $py)) { $py = "python" }
+$py = if ($env:SH_PYTHON) { $env:SH_PYTHON } else { "python" }
 & $py -I (Join-Path $PSScriptRoot "make_pak.py") (Join-Path $out "SonicHeroes.pak") (Join-Path $root "assets\pak") --skip menu_words
 if ($LASTEXITCODE -ne 0) { throw "make_pak.py failed" }
 # HD menu words, one pak per language (the game opens only its language's, read on demand).
