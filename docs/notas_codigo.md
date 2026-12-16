@@ -285,6 +285,25 @@ starts the new version. Don't ask again: update_check = false in SonicHeroes.ini
 The modal is a placeholder (SDL message box) until the designed window exists.
 ```
 
+## hle object tags
+
+`runtime/src/hle.cpp`
+
+```
+Which object each draw is, for the frame interpolation (aurora_interp identity). Every
+RenderWare atomic draw goes through the default atomic render callback fn_8014F1B0 (r3 = atomic;
+the custom ones read, 8005CD40/8005CE78/8005D574/8005D66C, end calling the callback they saved
+through a pointer; interp.log "tags:" shows what is covered): around it, XF 0x104C = atomic, 0x104D = instance, then 0.
+Instance: objects drawing copies of one shared model move its frame with RwFrameTranslate
+(fn_8019EB94, r4 = the vector) right before rendering it: ringDisp passes &ring->pos (each
+RingSubstance, 1-20 rings a group), DispLaserBeam the segment's vector (gadget+0x134+0x14*k).
+That vector is the copy's identity when the frame translated is the atomic's frame or one of
+its parents (+4 chains) and the vector is not on the stack (a local is the same for every
+copy). Written to the FIFO only when the tags change and the FIFO is linked (GxTagObject,
+devices.cpp, same channel as GxTagPlayer/GxDepthBias). 0x1048-0x104F are reserved in real GX;
+gxcore copies the XF window 0x1018-0x1057 per draw.
+```
+
 ## hle widescreen frustum
 
 `runtime/src/hle.cpp`
@@ -692,6 +711,28 @@ vertices (identical between frames for rigid models); draws sharing a key (rings
 with the previous draw nearest in view space. Unpaired draws, 2D/HUD draws and the special
 passes (subtitles, PC hexagon) are drawn as in the latest frame. Jumps (camera cuts, teleports)
 are drawn without blending.
+```
+
+## aurora_interp identity
+
+`lib/GXRuntime/backends/aurora/aurora_interp.cpp`
+
+```
+The frame's draws used to be paired by guessing: same mesh and textures (draw_key), then
+the nearest one. Copies of one mesh drawn by different objects swapped partners whenever
+they moved more than what separated them (the team's balls out of a cannon, Klagen lasers)
+or one of them was missing a frame (lost rings skip 1 frame in 4 before vanishing, crate
+debris 2 in 4): in the in-between images a piece crossed the screen to another copy.
+Now the runtime tags each draw with the object it is (hle object tags): the RenderWare
+atomic drawn and its instance. Tagged draws pair only with the previous frame's draw of the
+same (atomic, instance, ordinal), or stay unpaired (drawn as they are now); untagged ones
+(world sectors, immediate-mode effects, 2D) keep the old pairing, which never takes a tagged
+draw. The object vote (mfix), the adoption of matrices and the "still" pass leave tagged
+draws alone: their partner is known, not guessed.
+Same instance with another mesh (a laser segment picks one of 3 clumps every frame): no
+vertex blend, its matrices blend from that draw (idm -> mprev).
+assign_ids runs on the present thread (pair_frames), once per frame; interp.log "tags:"
+gives the coverage.
 ```
 
 ## aurora_interp exact candidates

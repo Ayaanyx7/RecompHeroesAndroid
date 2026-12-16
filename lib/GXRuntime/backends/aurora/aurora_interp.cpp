@@ -71,6 +71,14 @@ struct Entry {
     // Unpaired, but a paired draw of this frame has the same matrices (level pieces whose vertex
     // count changes from frame to frame): that draw's partner, whose matrices it blends (#70).
     int mprev = -1;
+    // Which object it is (the game's tags, DrawPlan obj_atomic/obj_inst, assign_ids): oid = atomic and
+    // instance, 0 = untagged; ord = its place among the frame's draws of that oid (an atomic's
+    // materials, an atomic drawn twice). Tagged draws pair only by (oid, ord). idm: the previous draw of
+    // its instance with another mesh (a laser segment drawn with another of its 3 clumps): matrices
+    // blend from it, vertices do not.
+    std::uint64_t oid = 0;
+    std::uint32_t ord = 0;
+    int idm = -1;
     // Paired, but other pieces of its object (draws with the same latest matrices) paired with a
     // previous draw that fits better: position/normal and projection blend from that one instead,
     // so the object's pieces stay together in the in-between images (#70, pieces flying apart).
@@ -142,6 +150,9 @@ struct Frame {
     // drawn (interp v2 F0, dol_aurora_interp_camera); cam_ok false when the game had none.
     float cam[3][4] = {};
     bool cam_ok = false;
+    // assign_ids ran on these n draws of the frame recorded at this time.
+    std::size_t ids_n = ~std::size_t(0);
+    Clock::time_point ids_at{};
     aurora::gfx::GeometryMark mark{};  // GPU bytes of its first present, kept by the later ones
     // Its first present went out (mark valid). Not mark.verts != 0: a frame whose geometry is all in
     // the cache (the pause screen) uploads no vertices, and its in-between presents were all skipped
@@ -876,6 +887,48 @@ void estimate_camera(const KeyIndex& by_key) {
     }
 }
 
+// Identity of each tagged draw (Entry::oid/ord): ordinals counted in draw order per oid. Present
+// thread, once per frame (ids_n/ids_at), open addressing on a reused table.
+// Notas: docs/notas_codigo.md#aurora_interp-identity
+struct IdTable {
+    std::vector<std::uint64_t> k;
+    std::vector<std::uint32_t> v;
+    std::size_t mask = 0;
+    void reset(std::size_t n) {
+        std::size_t cap = 64;
+        while (cap < 2 * n)
+            cap <<= 1;
+        k.assign(cap, 0);
+        v.assign(cap, 0);
+        mask = cap - 1;
+    }
+    std::size_t slot(std::uint64_t key) const {
+        std::size_t h = static_cast<std::size_t>(mix(0x1D3A7E5Bull, key)) & mask;
+        while (k[h] != 0 && k[h] != key)
+            h = (h + 1) & mask;
+        return h;
+    }
+};
+void assign_ids(Frame& f) {
+    if (f.ids_n == f.n && f.ids_at == f.at)
+        return;
+    f.ids_n = f.n;
+    f.ids_at = f.at;
+    static IdTable count;
+    count.reset(f.n);
+    for (std::size_t i = 0; i < f.n; ++i) {
+        Entry& e = f.e[i];
+        e.oid = 0;
+        e.ord = 0;
+        if (e.copy || !e.blend || e.plan.obj_atomic == 0u)
+            continue;
+        e.oid = (std::uint64_t(e.plan.obj_atomic) << 32) | e.plan.obj_inst;
+        const std::size_t h = count.slot(e.oid);
+        count.k[h] = e.oid;
+        e.ord = count.v[h]++;
+    }
+}
+
 void pair_frames() {
     // key -> indices of the previous frame's draws with that key
     static KeyIndex by_key;
@@ -920,6 +973,65 @@ void pair_frames() {
     // hundreds of units away: a piece flying across the screen in the in-between images (#70).
     static std::vector<int> pick;
     pick.assign(g_cur->n, -1);
+    // Tagged draws (the game said which object they are): each takes the previous draw of its object
+    // (same oid and ord), or none (absent then: a blinking ring, a new object). Never another copy of
+    // its mesh, and no untagged draw takes theirs. Same instance with another mesh (a laser segment's
+    // clump, chosen every frame): its matrices blend (idm).
+    static std::vector<std::uint8_t> ptag;
+    ptag.assign(g_prev->n, 0);
+    {
+        static IdTable prev_ids;
+        static IdTable prev_inst;
+        assign_ids(*g_prev);
+        assign_ids(*g_cur);
+        prev_ids.reset(g_prev->n);
+        prev_inst.reset(g_prev->n);
+        for (std::size_t j = 0; j < g_prev->n; ++j) {
+            const Entry& q = g_prev->e[j];
+            if (q.oid == 0)
+                continue;
+            ptag[j] = 1;
+            const std::uint64_t id = mix(q.oid, q.ord);
+            std::size_t h = prev_ids.slot(id);
+            if (prev_ids.k[h] == 0) {
+                prev_ids.k[h] = id;
+                prev_ids.v[h] = static_cast<std::uint32_t>(j);
+            }
+            if (const std::uint32_t inst = static_cast<std::uint32_t>(q.oid); inst != 0u && q.ord == 0) {
+                const std::uint64_t ik = mix(0xB1A5ull, (std::uint64_t(inst) << 32) | 1u);
+                h = prev_inst.slot(ik);
+                if (prev_inst.k[h] == 0) {
+                    prev_inst.k[h] = ik;
+                    prev_inst.v[h] = static_cast<std::uint32_t>(j);
+                }
+            }
+        }
+        for (std::size_t i = 0; i < g_cur->n; ++i) {
+            Entry& e = g_cur->e[i];
+            e.idm = -1;
+            if (e.oid == 0 || !g_prev->valid)
+                continue;
+            std::size_t h = prev_ids.slot(mix(e.oid, e.ord));
+            if (prev_ids.k[h] != 0) {
+                const int j = static_cast<int>(prev_ids.v[h]);
+                const Entry& q = g_prev->e[j];
+                if (q.oid == e.oid && q.ord == e.ord && !used[j]) {
+                    if (q.key == e.key) {
+                        pick[i] = j;
+                        used[j] = 1;
+                    } else {
+                        e.idm = j;
+                    }
+                    continue;
+                }
+            }
+            if (const std::uint32_t inst = static_cast<std::uint32_t>(e.oid); inst != 0u && e.ord == 0) {
+                h = prev_inst.slot(mix(0xB1A5ull, (std::uint64_t(inst) << 32) | 1u));
+                if (prev_inst.k[h] != 0)
+                    e.idm = static_cast<int>(prev_inst.v[h]);
+            }
+        }
+    }
     {
     for (std::size_t i = 0; i < g_cur->n; ++i) {
         Entry& e = g_cur->e[i];
@@ -930,7 +1042,7 @@ void pair_frames() {
         if (e.copy || !e.blend || !g_prev->valid)
             continue;
         ++eligible;
-        if (s_nofix)
+        if (s_nofix || e.oid != 0)
             continue;
         // Particle runs (never morphed) sharing their key with others: a run takes a paired draw's
         // matrices below (adopted), the same camera motion. The searches cost O(runs^2) with all runs
@@ -952,7 +1064,7 @@ void pair_frames() {
         exact.clear();
         int scanned = 0, hit = -1;
         for (int j : it) {
-            if (used[j])
+            if (used[j] || ptag[j])
                 continue;
             float tj[3];
             predicted(j, tj);
@@ -1001,7 +1113,7 @@ void pair_frames() {
             seq_off = static_cast<std::ptrdiff_t>(pick[i]) - static_cast<std::ptrdiff_t>(i);
             continue;
         }
-        if (e.copy || !e.blend || !g_prev->valid)
+        if (e.copy || !e.blend || !g_prev->valid || e.oid != 0)
             continue;
         const KeyIndex::Span it = by_key.find(e.key);
         if (it.empty() || (e.plan.particles && it.size() > 1))
@@ -1014,6 +1126,8 @@ void pair_frames() {
         float best_d = 0.f, best_ok_d = 0.f;
         int scanned = 0;
         for (int j : it) {
+            if (ptag[j])
+                continue;
             float tj[3];
             predicted(j, tj);
             const float d = dist2(t, tj);
@@ -1041,7 +1155,7 @@ void pair_frames() {
         if (best >= 0 && js != best && js >= 0 && js < static_cast<std::ptrdiff_t>(g_prev->n)) {
             const int j = static_cast<int>(js);
             const Entry& q = g_prev->e[j];
-            if (!used[j] && !q.copy && q.blend && q.key == e.key && !flipped(s_flip[j], e.pose)) {
+            if (!used[j] && !ptag[j] && !q.copy && q.blend && q.key == e.key && !flipped(s_flip[j], e.pose)) {
                 float tj[3];
                 predicted(j, tj);
                 if (std::sqrt(dist2(t, tj)) <= std::sqrt(best_d) + kSeqSlack)
@@ -1111,7 +1225,7 @@ void pair_frames() {
         bool any_unpaired = false;
         for (std::size_t i = 0; i < g_cur->n; ++i) {
             Entry& e = g_cur->e[i];
-            e.mprev = -1;
+            e.mprev = e.prev < 0 ? e.idm : -1;
             if (e.copy || !e.blend)
                 continue;
             if (e.prev >= 0 && !e.rsnap)
@@ -1122,7 +1236,7 @@ void pair_frames() {
         if (any_unpaired && !by_mtx.empty()) {
             for (std::size_t i = 0; i < g_cur->n; ++i) {
                 Entry& e = g_cur->e[i];
-                if (e.copy || !e.blend || e.prev >= 0)
+                if (e.copy || !e.blend || e.prev >= 0 || e.mprev >= 0)
                     continue;
                 auto it = by_mtx.find(e.mh);
                 if (it == by_mtx.end())
@@ -1145,7 +1259,7 @@ void pair_frames() {
         bool prev_built = false;
         for (std::size_t i = 0; !s_nostill && g_prev->valid && i < g_cur->n; ++i) {
             Entry& e = g_cur->e[i];
-            if (e.copy || !e.blend || e.prev >= 0 || e.mprev >= 0)
+            if (e.copy || !e.blend || e.prev >= 0 || e.mprev >= 0 || e.oid != 0)
                 continue;
             if (!prev_built) {
                 prev_built = true;
@@ -1202,7 +1316,7 @@ void pair_frames() {
         for (std::size_t i = 0; i < g_cur->n; ++i) {
             const Entry& e = g_cur->e[i];
             const int s = e.prev >= 0 ? e.prev : e.mprev;
-            if (e.copy || !e.blend || e.rsnap)
+            if (e.copy || !e.blend || e.rsnap || e.oid != 0)
                 continue;
             if (s < 0) {
                 orphan = true;
@@ -1238,7 +1352,7 @@ void pair_frames() {
             for (std::size_t i = 0; i < g_cur->n; ++i) {
                 Entry& e = g_cur->e[i];
                 const int s = e.prev >= 0 ? e.prev : e.mprev;
-                if (e.copy || !e.blend || e.rsnap)
+                if (e.copy || !e.blend || e.rsnap || e.oid != 0)
                     continue;
                 const auto bs = best_src.find(e.mh);
                 if (bs == best_src.end())
@@ -1496,6 +1610,21 @@ void pair_frames() {
                      eligible ? 100.0 * static_cast<double>(paired) / static_cast<double>(eligible) : 0.0,
                      static_cast<unsigned long long>(jumps),
                      static_cast<unsigned long long>(g_merge_n / 120u), static_cast<unsigned long long>(g_split_n), static_cast<unsigned long long>(g_adopt_n), static_cast<unsigned long long>(g_fix_n), static_cast<unsigned long long>(g_static_n), static_cast<unsigned long long>(g_cam_n), static_cast<unsigned long long>(g_late_n), g_lat_ms, g_snap_frame ? " CUT" : "");
+        if (s_f != nullptr) {
+            // Object tags this frame: tagged 3D draws, paired by identity, matrices only (idm), unpaired.
+            std::size_t tg = 0, tp = 0, tm = 0, tu = 0, objs = 0;
+            for (std::size_t i = 0; i < g_cur->n; ++i) {
+                const Entry& e = g_cur->e[i];
+                if (e.oid == 0)
+                    continue;
+                ++tg;
+                objs += e.ord == 0 ? 1u : 0u;
+                tp += e.prev >= 0 ? 1u : 0u;
+                tm += e.prev < 0 && e.idm >= 0 ? 1u : 0u;
+                tu += e.prev < 0 && e.idm < 0 ? 1u : 0u;
+            }
+            std::fprintf(s_f, "    tags: %zu draws (%zu ids), paired %zu, mtx %zu, unpaired %zu, pair %.3f ms\n", tg, objs, tp, tm, tu, g_cost_pair);
+        }
         g_merge_n = 0;
         g_split_n = 0;
         g_adopt_n = 0;

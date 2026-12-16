@@ -513,6 +513,9 @@ struct DrawPlan {
   // path): frame interpolation never blends it (#96).
   bool flat_text = false;
   bool particles = false;  // a particle run joined by gxcore (gxcore.cpp particle_safe)
+  // Which object this draw is (XF 0x104C/0x104D, the runtime's sh::GxTagObject): the atomic drawn and
+  // its instance (one ring, one laser segment), 0 = untagged. Frame interpolation pairs by them.
+  std::uint32_t obj_atomic = 0, obj_inst = 0;
   float opt_xs = 1.f, opt_left = 0.f, opt_w = 0.f, opt_h = 0.f, opt_cx = 0.f, opt_cy = 0.f;
   bool scissor_valid = false;
   std::int32_t scissor[4]{};

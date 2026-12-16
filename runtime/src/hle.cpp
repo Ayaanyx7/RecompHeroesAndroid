@@ -504,6 +504,41 @@ void wrap_SetModeSwitch__10MODESWITCHF15MODESWITCH_ENUMi(PPCContext& ctx, uint8_
     sh::Pal60ModeFrame();  // the ctor / a mode switch must not reset +0x11 while pal60_speed is on
 }
 
+// Which object each draw is, for the frame interpolation's pairing (XF tags, sh::GxTagObject): the
+// atomic being drawn and, when its frame was just translated to a vector that lives in the object (not
+// on the stack), that vector: one ring of a ring group (ringDisp draws every ring with one shared
+// model), one segment of a Klagen laser (DispLaserBeam). Copies of one mesh drawn by different objects,
+// or blinking (a ring skips 1 frame in 4, crate debris 2 in 4), then pair with themselves.
+// RwFrameTranslate = fn_8019EB94 (r3 frame, r4 vector, r5 combine); the default atomic render callback
+// fn_8014F1B0 (r3 atomic) ends every atomic render chain. Notas: docs/notas_codigo.md#hle-object-tags
+static uint32_t g_tr_frame = 0, g_tr_vec = 0;
+PPC_EXTERN_FUNC(sub_8019EB94_orig);
+void wrap_fn_8019EB94(PPCContext& ctx, uint8_t* base) {
+    const uint32_t v = uint32_t(ctx.r[4]);
+    // A local vector (on this thread's stack, just above r1) is the same for every copy: no instance.
+    const bool on_stack = v - uint32_t(ctx.r[1]) < 0x10000u;
+    g_tr_frame = uint32_t(ctx.r[3]);
+    g_tr_vec = on_stack ? 0u : v;
+    sub_8019EB94_orig(ctx, base);
+}
+PPC_EXTERN_FUNC(sub_8014F1B0_orig);
+void wrap_fn_8014F1B0(PPCContext& ctx, uint8_t* base) {
+    const uint32_t atomic = uint32_t(ctx.r[3]);
+    uint32_t inst = 0;
+    if (g_tr_vec != 0u) {
+        // The translated frame is the atomic's (RwObject parent, +4) or one of its parents (RwFrame +4).
+        uint32_t f = sh::Read32(atomic + 4u);
+        for (int k = 0; k < 4 && f != 0u && sh::IsGuestRam(f); ++k, f = sh::Read32(f + 4u))
+            if (f == g_tr_frame) {
+                inst = g_tr_vec;
+                break;
+            }
+    }
+    sh::GxTagObject(atomic, inst);
+    sub_8014F1B0_orig(ctx, base);
+    sh::GxTagObject(0u, 0u);
+}
+
 // Stage HUD load (game_disp<team><language>.one, config/recomp.ini [wrap]): its language.
 PPC_EXTERN_FUNC(sub_800C731C_orig);
 void wrap_fn_800C731C(PPCContext& ctx, uint8_t* base) {

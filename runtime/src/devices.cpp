@@ -1026,6 +1026,21 @@ void GxDepthBias(float ndc) {
     GatherWrite(bits, 4);
 }
 
+// XF 0x104C-0x104D = which object a draw is (interp pairing): the RenderWare atomic being drawn and the
+// instance (the vector its frame was translated to: one ring, one laser segment), 0 = none. One XF load
+// of both, only when they change. Notas: docs/notas_codigo.md#devices-xf-tags
+void GxTagObject(uint32_t atomic, uint32_t instance) {
+    static uint32_t s_atomic = 0, s_instance = 0;
+    if ((atomic == s_atomic && instance == s_instance) || !FifoLinked())
+        return;
+    s_atomic = atomic;
+    s_instance = instance;
+    GatherWrite(0x10, 1);
+    GatherWrite(0x0001104Cu, 4);  // 2 registers from 0x104C
+    GatherWrite(atomic, 4);
+    GatherWrite(instance, 4);
+}
+
 void GxTagPlayer(bool on) {
     if (!FifoLinked())
         return;

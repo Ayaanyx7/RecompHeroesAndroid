@@ -947,6 +947,11 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
   const bool player_draw =
       (draw.xf_reg_mask & (1ull << xf_player_reg)) != 0u && draw.xf_regs[xf_player_reg] != 0u;
   const bool shine_off = !g_texgen_normal_source && player_draw;
+  // XF 0x104C/0x104D (reserved): the runtime's object tags (sh::GxTagObject), for interp pairing.
+  if (const std::uint32_t xa = 0x104Cu - 0x1018u; draw.xf_reg_mask & (1ull << xa))
+    plan.obj_atomic = draw.xf_regs[xa];
+  if (const std::uint32_t xi = 0x104Du - 0x1018u; draw.xf_reg_mask & (1ull << xi))
+    plan.obj_inst = draw.xf_regs[xi];
   std::uint32_t shine_texgens = 0;  // env-map texgens of a playable character with shine off
   std::uint32_t env_texgens = 0;    // texgens from normals (env maps), any draw
   std::uint32_t uv_texgens = 0;     // texgens from texture coordinates (base textures)
@@ -3320,6 +3325,8 @@ bool particle_lit(const DrawPlan& p) {
 // Same state except the position matrices (posnormalmatrix, transformmatrices). Lit: same normal
 // matrix, lights and cached normal too.
 bool particle_same(const DrawPlan& a, const DrawPlan& b) {
+  if (a.obj_atomic != b.obj_atomic || a.obj_inst != b.obj_inst)
+    return false;  // interp pairs each object's draws on their own
   if (particle_lit(a) &&
       (std::memcmp(a.constants.posnormalmatrix[3], b.constants.posnormalmatrix[3], 3 * sizeof(float[4])) != 0 ||
        std::memcmp(a.constants.lights, b.constants.lights, sizeof a.constants.lights) != 0 ||
