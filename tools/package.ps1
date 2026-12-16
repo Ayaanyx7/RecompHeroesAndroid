@@ -2,6 +2,7 @@
 # Contains only the recomp program and its libraries: no game data, no saves, no settings.
 # On first launch SonicHeroes.exe asks for the player's own disc image and exports it to game\.
 # -Out: another folder, never the tester's own.
+# Python (for make_pak.py): the one on PATH, or set SH_PYTHON to another python.exe.
 param([string]$Out = "dist\SonicHeroes")
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot

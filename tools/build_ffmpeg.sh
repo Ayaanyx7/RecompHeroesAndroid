@@ -1,5 +1,6 @@
 #!/bin/bash
 # Minimal LGPL FFmpeg 7.1.1 (source in /root/ffbuild, https://ffmpeg.org/releases/ffmpeg-7.1.1.tar.xz) for the native movie player: MPEG-PS demuxer, MPEG-1/2 video and ADX decoders.
+# Usage (Linux or WSL, as root): tools/build_ffmpeg.sh. SH_REPO=<repo folder> writes the results into another checkout.
 set -e
 SRC=/root/ffbuild/ffmpeg-7.1.1
 COMMON="--enable-shared --disable-static --disable-everything --disable-programs --disable-doc --disable-network \
