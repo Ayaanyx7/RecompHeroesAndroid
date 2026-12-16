@@ -346,12 +346,13 @@ void PlayerCheats() {
         if (vy != 0.0f && vy < 2.5f)
             WriteF(pl + 0x7C4u, 2.5f);
     }
-    // Endless flight: a Fly type leader (+0x9B4 == 1) flying (action +0x6F0 = 0x34) keeps its flight time (+0xB58, frames left, 1 less
-    // per frame) at the start value while it counts.
-    if (g_settings.cheat_flyinf && Read32(pl + 0x9B4u) == 1u && (Read32(pl + 0x6F0u) >> 16) == 0x34u) {
-        const uint32_t t = Read32(pl + 0xB58u);
-        if (t != 0u && t < 0x180u)
-            Write32(pl + 0xB58u, 0x180u);
+    // Endless flight: a Fly type leader (+0x9B4 == 1) flying (action +0x6F0 = 0x34, 0x29 taking off) keeps
+    // its tiredness at 0 (+0xA5C, float: fn_80077224 adds the distance flown each frame; at 180 the
+    // leader tires, action 0x35). The green gauge stays full.
+    if (g_settings.cheat_flyinf && Read32(pl + 0x9B4u) == 1u) {
+        const uint32_t act = Read32(pl + 0x6F0u) >> 16;
+        if ((act == 0x34u || act == 0x29u) && ReadF(pl + 0xA5Cu) != 0.0f)
+            WriteF(pl + 0xA5Cu, 0.0f);
     }
 }
 }  // namespace
