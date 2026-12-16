@@ -60,6 +60,7 @@ struct Strings {
     const wchar_t* pick_title;
     const wchar_t* shaders;
     const wchar_t* disc_other;  // {} = title · game id (not Sonic Heroes)
+    const wchar_t* step;        // {} = 1..3, before the phase name while installing
 };
 
 const Strings kStrings[kLangCount] = {
@@ -69,7 +70,7 @@ const Strings kStrings[kLangCount] = {
      L"Could not read the image: {}", L"Begin", L"Exporting game files", L"Verifying game code",
      L"{} does not match. Use an unmodified copy of the disc.", L"Export failed: {}", L"Ready! Starting…",
      L"Cancel", L"Esc: quit · Enter: continue", L"Select your Sonic Heroes disc (USA)", L"Preparing shaders",
-     L"Wrong game ({})\nCorrect: (Sonic Heroes USA · G9SE8P)"},
+     L"Wrong game ({})\nCorrect: (Sonic Heroes USA · G9SE8P)", L"Step {} of 3 · "},
     {L"Native PC-Rekompilierung", L"Einrichtung", L"Sprache", L"Später im Pausemenü unter Optionen änderbar.",
      L"Spiel-Disc", L"Durchsuchen…", L"Gültige Formate: .rvz, .iso, .gcm, .ciso, .gcz, .wia, .nkit.iso",
      L"✓ Sonic Heroes (USA) · G9SE8P", L"Falsche Region ({})\nRichtig: (USA · G9SE8P)",
@@ -77,7 +78,7 @@ const Strings kStrings[kLangCount] = {
      L"Spielcode wird geprüft", L"{} stimmt nicht überein. Verwende eine unveränderte Kopie.",
      L"Export fehlgeschlagen: {}", L"Fertig! Starte…", L"Abbrechen", L"Esc: beenden · Enter: weiter",
      L"Wähle deine Sonic-Heroes-Disc (USA)", L"Shader werden vorbereitet",
-     L"Falsches Spiel ({})\nRichtig: (Sonic Heroes USA · G9SE8P)"},
+     L"Falsches Spiel ({})\nRichtig: (Sonic Heroes USA · G9SE8P)", L"Schritt {} von 3 · "},
     {L"Recompilation native pour PC", L"Configuration", L"Langue", L"Modifiable plus tard dans Options du menu pause.",
      L"Disque du jeu", L"Parcourir…", L"Formats valides : .rvz, .iso, .gcm, .ciso, .gcz, .wia, .nkit.iso",
      L"✓ Sonic Heroes (USA) · G9SE8P", L"Mauvaise région ({})\nCorrecte : (USA · G9SE8P)",
@@ -85,7 +86,7 @@ const Strings kStrings[kLangCount] = {
      L"Vérification du code du jeu", L"{} ne correspond pas. Utilise une copie non modifiée.",
      L"L'exportation a échoué : {}", L"Prêt ! Lancement…", L"Annuler",
      L"Échap : quitter · Entrée : continuer", L"Choisis ton disque de Sonic Heroes (USA)", L"Préparation des shaders",
-     L"Mauvais jeu ({})\nCorrect : (Sonic Heroes USA · G9SE8P)"},
+     L"Mauvais jeu ({})\nCorrect : (Sonic Heroes USA · G9SE8P)", L"Étape {} sur 3 · "},
     {L"Recompilación nativa para PC", L"Instalación", L"Idioma", L"Puedes cambiarlo luego en Opciones del menú de pausa.",
      L"Disco del juego", L"Examinar…", L"Formatos válidos: .rvz, .iso, .gcm, .ciso, .gcz, .wia, .nkit.iso",
      L"✓ Sonic Heroes (USA) · G9SE8P", L"Región incorrecta ({})\nCorrecta: (USA · G9SE8P)",
@@ -93,7 +94,7 @@ const Strings kStrings[kLangCount] = {
      L"Verificando el código del juego", L"{} no coincide. Usa una copia sin modificar del disco.",
      L"La exportación falló: {}", L"¡Listo! Iniciando…", L"Cancelar",
      L"Esc: salir · Enter: continuar", L"Selecciona tu disco de Sonic Heroes (USA)", L"Preparando shaders",
-     L"Juego incorrecto ({})\nCorrecto: (Sonic Heroes USA · G9SE8P)"},
+     L"Juego incorrecto ({})\nCorrecto: (Sonic Heroes USA · G9SE8P)", L"Paso {} de 3 · "},
     {L"Ricompilazione nativa per PC", L"Configurazione", L"Lingua", L"Puoi cambiarla dopo in Opzioni del menu di pausa.",
      L"Disco del gioco", L"Sfoglia…", L"Formati validi: .rvz, .iso, .gcm, .ciso, .gcz, .wia, .nkit.iso",
      L"✓ Sonic Heroes (USA) · G9SE8P", L"Regione errata ({})\nCorretta: (USA · G9SE8P)",
@@ -101,7 +102,7 @@ const Strings kStrings[kLangCount] = {
      L"Verifica del codice del gioco", L"{} non corrisponde. Usa una copia non modificata.",
      L"Esportazione non riuscita: {}", L"Pronto! Avvio…", L"Annulla", L"Esc: esci · Invio: continua",
      L"Scegli il tuo disco di Sonic Heroes (USA)", L"Preparazione degli shader",
-     L"Gioco errato ({})\nCorretto: (Sonic Heroes USA · G9SE8P)"},
+     L"Gioco errato ({})\nCorretto: (Sonic Heroes USA · G9SE8P)", L"Passo {} di 3 · "},
 };
 
 std::wstring Widen(const std::string& s) {
@@ -218,6 +219,9 @@ void StrokeRound(Graphics& g, const Pen& pen, const RectF& r, float rad) {
 }
 
 enum class Align { Near, Center, Far };
+// Text that does not fit: cut at the end with "…", wrapped onto more lines, or a file path cut in the
+// middle so its file name stays whole.
+enum class Fit { End, Wrap, Path };
 const FontFamily* UiFamily();
 
 void Text(Graphics& g, const std::wstring& s, float size, int style, const Color& c, const RectF& r,
@@ -260,15 +264,15 @@ const FontFamily* UiFamily() {
 // Text as a path: optional outline (round joins, `ow` px visible outside the letters), optional
 // drop shadow 2 px down, then the fill. Long single lines get an ellipsis.
 void PathText(Graphics& g, const std::wstring& s, float size, const Color& fill, const Color& line, float ow,
-              const RectF& r, Align h, Align v, bool wrap = false, const Color* shadow = nullptr) {
+              const RectF& r, Align h, Align v, Fit fit = Fit::End, const Color* shadow = nullptr) {
     const FontFamily* fam = UiFamily();
     FontFamily segoe(L"Segoe UI");
     StringFormat fmt;
     fmt.SetAlignment(h == Align::Near ? StringAlignmentNear : h == Align::Center ? StringAlignmentCenter : StringAlignmentFar);
     fmt.SetLineAlignment(v == Align::Near ? StringAlignmentNear : v == Align::Center ? StringAlignmentCenter : StringAlignmentFar);
-    if (!wrap) {
+    if (fit != Fit::Wrap) {
         fmt.SetFormatFlags(StringFormatFlagsNoWrap);
-        fmt.SetTrimming(StringTrimmingEllipsisCharacter);
+        fmt.SetTrimming(fit == Fit::Path ? StringTrimmingEllipsisPath : StringTrimmingEllipsisCharacter);
     }
     GraphicsPath p;
     p.AddString(s.c_str(), (INT)s.size(), fam ? fam : &segoe, fam ? FontStyleRegular : FontStyleBold, size, r, &fmt);
@@ -300,11 +304,20 @@ float TextWidth(Graphics& g, const std::wstring& s, float size) {
     return out.Width;
 }
 
-// Image from Launcher.pak (name = path inside the pak), or null. GDI+ reads the stream lazily: the
-// stream stays alive with the image.
-std::unique_ptr<Image> PakImage(const std::string& name) {
-    std::vector<uint8_t> bytes;
-    if (!LauncherPakFile(name, bytes) || bytes.empty())
+// Height of s wrapped into width w (as PathText with Fit::Wrap lays it out).
+float WrappedHeight(Graphics& g, const std::wstring& s, float size, float w) {
+    const FontFamily* fam = UiFamily();
+    FontFamily segoe(L"Segoe UI");
+    Font font(fam ? fam : &segoe, size, fam ? FontStyleRegular : FontStyleBold, UnitPixel);
+    RectF out;
+    g.MeasureString(s.c_str(), (INT)s.size(), &font, RectF(0, 0, w, 4000.f), nullptr, &out);
+    return out.Height;
+}
+
+// Decoded image from encoded bytes (PNG/JPEG), or null. The pixels are copied out so the stream
+// GDI+ decodes from is released right away (a Bitmap made from a stream reads it lazily for life).
+std::unique_ptr<Image> DecodeImage(const std::vector<uint8_t>& bytes) {
+    if (bytes.empty())
         return nullptr;
     HGLOBAL mem = GlobalAlloc(GMEM_MOVEABLE, bytes.size());
     if (mem == nullptr)
@@ -316,10 +329,36 @@ std::unique_ptr<Image> PakImage(const std::string& name) {
         GlobalFree(mem);
         return nullptr;
     }
-    auto img = std::unique_ptr<Image>(new Bitmap(stream));
-    if (img->GetLastStatus() != Ok)
+    std::unique_ptr<Bitmap> out;
+    {
+        Bitmap src(stream);
+        const UINT w = src.GetWidth(), h = src.GetHeight();
+        BitmapData in{}, dst{};
+        Rect all(0, 0, (INT)w, (INT)h);
+        if (src.GetLastStatus() == Ok && w > 0 && h > 0 &&
+            src.LockBits(&all, ImageLockModeRead, PixelFormat32bppARGB, &in) == Ok) {
+            out.reset(new Bitmap((INT)w, (INT)h, PixelFormat32bppARGB));
+            if (out->LockBits(&all, ImageLockModeWrite, PixelFormat32bppARGB, &dst) == Ok) {
+                for (UINT y = 0; y < h; y++)
+                    std::memcpy((uint8_t*)dst.Scan0 + (size_t)y * dst.Stride,
+                                (const uint8_t*)in.Scan0 + (size_t)y * in.Stride, (size_t)w * 4);
+                out->UnlockBits(&dst);
+            } else {
+                out.reset();
+            }
+            src.UnlockBits(&in);
+        }
+    }
+    stream->Release();  // frees mem too (CreateStreamOnHGlobal with TRUE)
+    return out;
+}
+
+// Image from Launcher.pak (name = path inside the pak), or null.
+std::unique_ptr<Image> PakImage(const std::string& name) {
+    std::vector<uint8_t> bytes;
+    if (!LauncherPakFile(name, bytes))
         return nullptr;
-    return img;
+    return DecodeImage(bytes);
 }
 
 // Language flags (order = kLangNames), drawn in r with a thin dark edge.
@@ -502,6 +541,7 @@ struct Launcher {
     // Input.
     Target hover = kNone, pressed = kNone;
     RectF targets[kClose + 1];
+    RectF tab_targets[kClose + 1];  // the tab above a button (empty when it has none)
 
     // Optional artwork.
     std::unique_ptr<Image> bg, title, chars[3];
@@ -515,9 +555,12 @@ struct Launcher {
     bool partial = false;
     static constexpr float kArtW = 600.f;  // left art area (panel starts here)
 
-    size_t Signature() const {
+    // State the window depends on; card = only what the card layers show (hovering the full-screen and
+    // close icons, outside the card, does not rebake them).
+    size_t Signature(bool card = false) const {
         size_t h = std::hash<std::wstring>{}(disc_status) ^ (std::hash<std::wstring>{}(image.wstring()) << 1);
-        for (int v : {(int)hover, (int)pressed, lang, (int)phase.load(), status_kind, (int)disc_ok, (int)cancel.load()})
+        const auto in_card = [&](Target t) { return card && t > kCancel ? (int)kNone : (int)t; };
+        for (int v : {in_card(hover), in_card(pressed), lang, (int)phase.load(), status_kind, (int)disc_ok, (int)cancel.load()})
             h = h * 1000003u ^ (size_t)v;
         return h;
     }
@@ -570,7 +613,7 @@ struct Launcher {
     }
 
     // Tests: SH_LAUNCHER_SHOT=out.png renders one frame offscreen and quits. SH_LAUNCHER_LANG=n,
-    // SH_LAUNCHER_HOVER=n (Target), SH_LAUNCHER_STATE=ok|wrong|error|exporting|verifying|shaders|done
+    // SH_LAUNCHER_HOVER=n (Target), SH_LAUNCHER_IMAGE=path, SH_LAUNCHER_STATE=ok|wrong|error|exporting|verifying|shaders|done
     // (same hooks in installer_posix.cpp).
     bool Shot() {
         const char* out = std::getenv("SH_LAUNCHER_SHOT");
@@ -606,6 +649,8 @@ struct Launcher {
         } else if (st == "done") {
             phase = Phase::Done;
         }
+        if (const char* v = std::getenv("SH_LAUNCHER_IMAGE"))  // a long path, to see how it is cut
+            image = fs::u8path(v);
         Bitmap bmp((INT)kW, (INT)kH, PixelFormat32bppARGB);
         {
             Graphics g(&bmp);
@@ -637,25 +682,9 @@ struct Launcher {
                 for (const char* ext : {".png", ".jpg", ".jpeg"})
                     if (LauncherPakFile(s + ext, bytes))
                         break;
-                if (!bytes.empty()) {
-                    // GDI+ reads the stream lazily: it stays alive with the launcher.
-                    HGLOBAL mem = GlobalAlloc(GMEM_MOVEABLE, bytes.size());
-                    IStream* stream = nullptr;
-                    if (mem != nullptr) {
-                        std::memcpy(GlobalLock(mem), bytes.data(), bytes.size());
-                        GlobalUnlock(mem);
-                        if (CreateStreamOnHGlobal(mem, TRUE, &stream) != S_OK) {
-                            GlobalFree(mem);
-                            stream = nullptr;
-                        }
-                    }
-                    if (stream != nullptr) {
-                        auto img = std::unique_ptr<Image>(new Bitmap(stream));
-                        if (img->GetLastStatus() == Ok) {
-                            Log("launcher: %s desde Launcher.pak (%ux%u)", s.c_str(), img->GetWidth(), img->GetHeight());
-                            return img;
-                        }
-                    }
+                if (auto img = DecodeImage(bytes)) {
+                    Log("launcher: %s desde Launcher.pak (%ux%u)", s.c_str(), img->GetWidth(), img->GetHeight());
+                    return img;
                 }
             }
             if (p.empty()) {
@@ -938,8 +967,9 @@ struct Launcher {
     Target HitTest(float x, float y) const {
         for (int t = kLangPrev; t <= kClose; t++) {
             const RectF& r = targets[t];
-            if (r.Width > 0 && x >= r.X && x < r.X + r.Width && y >= r.Y && y < r.Y + r.Height)
-                return (Target)t;
+            for (const RectF& z : {r, tab_targets[t]})
+                if (r.Width > 0 && z.Width > 0 && x >= z.X && x < z.X + z.Width && y >= z.Y && y < z.Y + z.Height)
+                    return (Target)t;
         }
         return kNone;
     }
@@ -1039,6 +1069,7 @@ struct Launcher {
 
     RectF BarButton(Graphics& g, Target id, RectF r, float tab_w, bool enabled) {
         targets[id] = enabled ? r : RectF();
+        tab_targets[id] = enabled && tab_w > 0.f ? RectF(r.X, r.Y - 12.f, tab_w, 12.f) : RectF();
         const bool hot = enabled && hover == id;
         if (hot && pressed == id)
             r.Offset(0, 1.5f);
@@ -1126,19 +1157,53 @@ struct Launcher {
             const RectF body = BarFrame(g, RectF(X + 32.f, Y + 316.f, 336.f, 40.f), 0.f, false);
             if (!image.empty())
                 PathText(g, image.wstring(), 14.f, Rgba(255, 255, 255), soft, 1.f,
-                         RectF(body.X + 12.f, body.Y, body.Width - 24.f, body.Height), Align::Center, Align::Center);
+                         RectF(body.X + 12.f, body.Y, body.Width - 24.f, body.Height), Align::Center, Align::Center,
+                         Fit::Path);
             const RectF fb = BarButton(g, kBrowse, RectF(X + 376.f, Y + 316.f, 56.f, 40.f), 28.f, setup);
             if (folder_icon)
                 g.DrawImage(folder_icon.get(), RectF(fb.X + (fb.Width - 28.f) / 2, fb.Y + (fb.Height - 20.f) / 2, 28.f, 20.f));
         }
-        if (status_kind != 0) {
+        // While installing, the status line names the phase (the disc line it replaces is settled).
+        std::wstring status = disc_status;
+        int kind = status_kind;
+        if (const Phase ph = phase; ph != Phase::Setup) {
+            kind = 1;
+            status = ph == Phase::Done ? std::wstring(S().done)
+                                       : Fmt(S().step, ph == Phase::Exporting ? L"1" : ph == Phase::Verifying ? L"2" : L"3") +
+                                             (ph == Phase::Exporting ? S().exporting : ph == Phase::Verifying ? S().verifying : S().shaders);
+        }
+        if (kind != 0) {
             const Color shadow(153, 0, 0, 0);
-            if (status_kind == 2)
-                PathText(g, disc_status, 14.f, Rgba(255, 43, 43), Color(77, 110, 0, 0), 1.f,
-                         RectF(X + 32.f, Y + 366.f, 400.f, 40.f), Align::Near, Align::Near, true, &shadow);
-            else
-                PathText(g, disc_status, 14.f, Rgba(255, 255, 255), soft, 1.f, RectF(X + 32.f, Y + 366.f, 400.f, 20.f),
-                         Align::Near, Align::Near, false, &shadow);
+            if (kind == 2) {
+                // Up to two lines above the Begin tab (Y+408): long reasons get a smaller size first.
+                float size = 14.f;
+                while (size > 10.f && WrappedHeight(g, status, size, 400.f) > 40.f)
+                    size -= 0.5f;
+                PathText(g, status, size, Rgba(255, 43, 43), Color(77, 110, 0, 0), 1.f,
+                         RectF(X + 32.f, Y + 366.f, 400.f, 40.f), Align::Near, Align::Near, Fit::Wrap, &shadow);
+            } else {
+                // Nunito has no ✓ (U+2713): the tick is drawn as lines, the text follows it.
+                std::wstring text = status;
+                float tx = X + 32.f;
+                if (text.rfind(L"\u2713", 0) == 0) {
+                    text.erase(0, text.find_first_not_of(L" ", 1));
+                    const PointF tick[3] = {{tx + 1.f, Y + 376.f}, {tx + 5.f, Y + 380.5f}, {tx + 13.f, Y + 370.5f}};
+                    GraphicsPath tp;
+                    tp.AddLines(tick, 3);
+                    Pen edge(Rgba(0, 0, 0), 6.2f), ink(Rgba(255, 255, 255), 2.2f);
+                    for (Pen* pn : {&edge, &ink}) {
+                        pn->SetLineJoin(LineJoinRound);
+                        pn->SetStartCap(LineCapRound);
+                        pn->SetEndCap(LineCapRound);
+                    }
+                    g.DrawPath(&edge, &tp);
+                    g.DrawPath(&ink, &tp);
+                    tx += 20.f;
+                }
+                // 2 px black edge, as the formats hint above: white on the yellow card stays readable.
+                PathText(g, text, 14.f, Rgba(255, 255, 255), Rgba(0, 0, 0), 2.f,
+                         RectF(tx, Y + 366.f, 400.f - (tx - X - 32.f), 20.f), Align::Near, Align::Near, Fit::End);
+            }
         }
 
         if (setup) {
@@ -1146,7 +1211,7 @@ struct Launcher {
                 const RectF body = BarButton(g, kPrepare, RectF(X + 132.f, Y + 420.f, 200.f, 44.f), 88.f, true);
                 Word(g, words[lang][kWordStart].get(), body.X + body.Width / 2, body.Y + body.Height / 2, true);
             } else {
-                targets[kPrepare] = RectF();
+                targets[kPrepare] = tab_targets[kPrepare] = RectF();
             }
             return;
         }
@@ -1186,11 +1251,11 @@ struct Launcher {
             const uint32_t d = done, n = total;
             pct = phase == Phase::Done ? 100 : n ? (int)((float)d * 100.f / (float)n + 0.5f) : 0;
         }
-        const size_t key = Signature() * 1000003u ^ (size_t)(pct + 1) ^ ((size_t)std::lround(scale * 1000.f) << 40);
+        const size_t key = Signature(true) * 1000003u ^ (size_t)(pct + 1) ^ ((size_t)std::lround(scale * 1000.f) << 40);
         if (!under.bmp || key != card_key) {
             card_key = key;
             for (int i = kLangPrev; i <= kCancel; i++)  // card click targets are set while baking
-                targets[i] = RectF();
+                targets[i] = tab_targets[i] = RectF();
             Bake(under, [&](Graphics& lg) { CardUnder(lg); });
             Bake(over, [&](Graphics& lg) { CardOver(lg, pct); });
         }

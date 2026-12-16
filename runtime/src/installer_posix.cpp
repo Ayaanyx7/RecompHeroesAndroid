@@ -54,7 +54,8 @@ struct Strings {
         *export_fail,  // {} = reason
         *done, *cancel, *footer, *pick_title, *shaders,
         *no_chooser,  // Linux only: no file dialog (no portal / zenity)
-        *disc_other;  // {} = title · game id (not Sonic Heroes)
+        *disc_other,  // {} = title · game id (not Sonic Heroes)
+        *step;        // {} = 1..3, before the phase name while installing
 };
 
 const Strings kStrings[kLangCount] = {
@@ -66,7 +67,7 @@ const Strings kStrings[kLangCount] = {
      "Cancel", "Esc: quit · Enter: continue", "Select your Sonic Heroes disc (USA)", "Preparing shaders",
      "No file chooser on this system (needs xdg-desktop-portal or zenity). Put your disc image in the "
      "SonicHeroes folder and press the folder button again, or start it with SH_DISC=/path/to/disc.rvz",
-     "Wrong game ({})\nCorrect: (Sonic Heroes USA · G9SE8P)"},
+     "Wrong game ({})\nCorrect: (Sonic Heroes USA · G9SE8P)", "Step {} of 3 · "},
     {"Native PC-Rekompilierung", "Einrichtung", "Sprache", "Später im Pausemenü unter Optionen änderbar.",
      "Spiel-Disc", "Durchsuchen…", "Gültige Formate: .rvz, .iso, .gcm, .ciso, .gcz, .wia, .nkit.iso",
      "✓ Sonic Heroes (USA) · G9SE8P", "Falsche Region ({})\nRichtig: (USA · G9SE8P)",
@@ -75,8 +76,8 @@ const Strings kStrings[kLangCount] = {
      "Export fehlgeschlagen: {}", "Fertig! Starte…", "Abbrechen", "Esc: beenden · Enter: weiter",
      "Wähle deine Sonic-Heroes-Disc (USA)", "Shader werden vorbereitet",
      "Kein Dateiauswahldialog verfügbar (benötigt xdg-desktop-portal oder zenity). Lege dein Disc-Abbild in "
-     "den SonicHeroes-Ordner und starte neu, oder starte mit SH_DISC=/pfad/zur/disc.rvz",
-     "Falsches Spiel ({})\nRichtig: (Sonic Heroes USA · G9SE8P)"},
+     "den SonicHeroes-Ordner und drücke erneut auf den Ordner-Knopf, oder starte mit SH_DISC=/pfad/zur/disc.rvz",
+     "Falsches Spiel ({})\nRichtig: (Sonic Heroes USA · G9SE8P)", "Schritt {} von 3 · "},
     {"Recompilation native pour PC", "Configuration", "Langue", "Modifiable plus tard dans Options du menu pause.",
      "Disque du jeu", "Parcourir…", "Formats valides : .rvz, .iso, .gcm, .ciso, .gcz, .wia, .nkit.iso",
      "✓ Sonic Heroes (USA) · G9SE8P", "Mauvaise région ({})\nCorrecte : (USA · G9SE8P)",
@@ -85,8 +86,9 @@ const Strings kStrings[kLangCount] = {
      "L'exportation a échoué : {}", "Prêt ! Lancement…", "Annuler",
      "Échap : quitter · Entrée : continuer", "Choisis ton disque de Sonic Heroes (USA)", "Préparation des shaders",
      "Aucun sélecteur de fichiers sur ce système (il faut xdg-desktop-portal ou zenity). Mets ton image "
-     "disque dans le dossier de SonicHeroes et relance, ou lance avec SH_DISC=/chemin/vers/disque.rvz",
-     "Mauvais jeu ({})\nCorrect : (Sonic Heroes USA · G9SE8P)"},
+     "disque dans le dossier de SonicHeroes et appuie de nouveau sur le bouton dossier, ou lance avec "
+     "SH_DISC=/chemin/vers/disque.rvz",
+     "Mauvais jeu ({})\nCorrect : (Sonic Heroes USA · G9SE8P)", "Étape {} sur 3 · "},
     {"Recompilación nativa para PC", "Instalación", "Idioma", "Puedes cambiarlo luego en Opciones del menú de pausa.",
      "Disco del juego", "Examinar…", "Formatos válidos: .rvz, .iso, .gcm, .ciso, .gcz, .wia, .nkit.iso",
      "✓ Sonic Heroes (USA) · G9SE8P", "Región incorrecta ({})\nCorrecta: (USA · G9SE8P)",
@@ -96,7 +98,7 @@ const Strings kStrings[kLangCount] = {
      "Esc: salir · Enter: continuar", "Selecciona tu disco de Sonic Heroes (USA)", "Preparando shaders",
      "Este sistema no tiene selector de archivos (necesita xdg-desktop-portal o zenity). Pon tu imagen de "
      "disco en la carpeta de SonicHeroes y pulsa otra vez el botón de carpeta, o ábrelo con SH_DISC=/ruta/al/disco.rvz",
-     "Juego incorrecto ({})\nCorrecto: (Sonic Heroes USA · G9SE8P)"},
+     "Juego incorrecto ({})\nCorrecto: (Sonic Heroes USA · G9SE8P)", "Paso {} de 3 · "},
     {"Ricompilazione nativa per PC", "Configurazione", "Lingua", "Puoi cambiarla dopo in Opzioni del menu di pausa.",
      "Disco del gioco", "Sfoglia…", "Formati validi: .rvz, .iso, .gcm, .ciso, .gcz, .wia, .nkit.iso",
      "✓ Sonic Heroes (USA) · G9SE8P", "Regione errata ({})\nCorretta: (USA · G9SE8P)",
@@ -105,8 +107,9 @@ const Strings kStrings[kLangCount] = {
      "Esportazione non riuscita: {}", "Pronto! Avvio…", "Annulla", "Esc: esci · Invio: continua",
      "Scegli il tuo disco di Sonic Heroes (USA)", "Preparazione degli shader",
      "Nessun selettore di file su questo sistema (serve xdg-desktop-portal o zenity). Metti l'immagine del "
-     "disco nella cartella di SonicHeroes e riavvia, oppure avvia con SH_DISC=/percorso/al/disco.rvz",
-     "Gioco errato ({})\nCorretto: (Sonic Heroes USA · G9SE8P)"},
+     "disco nella cartella di SonicHeroes e premi di nuovo il pulsante cartella, oppure avvia con "
+     "SH_DISC=/percorso/al/disco.rvz",
+     "Gioco errato ({})\nCorretto: (Sonic Heroes USA · G9SE8P)", "Passo {} di 3 · "},
 };
 
 std::string Fmt(const char* pattern, const std::string& arg) {
@@ -279,6 +282,7 @@ struct Launcher {
     // Input.
     Target hover = kNone, pressed = kNone;
     Rect targets[kClose + 1];
+    Rect tab_targets[kClose + 1];  // the tab above a button (empty when it has none)
     SDL_Cursor* arrow = nullptr;
     SDL_Cursor* hand = nullptr;
 
@@ -612,7 +616,7 @@ struct Launcher {
 
     Target HitTest(float x, float y) const {
         for (int t = kLangPrev; t <= kClose; t++)
-            if (targets[t].Contains(x, y))
+            if (targets[t].w > 0.f && (targets[t].Contains(x, y) || tab_targets[t].Contains(x, y)))
                 return (Target)t;
         return kNone;
     }
@@ -712,6 +716,52 @@ struct Launcher {
         return s + "…";
     }
 
+    // A file path that does not fit: "…" + its end, so the file name stays whole (the name alone is
+    // cut at its end only when even it does not fit).
+    std::string EllipsizePath(const std::string& s, float em, float width) {
+        if (c.TextWidth(s, em) <= width)
+            return s;
+        const size_t name = s.find_last_of('/');
+        size_t a = 0;
+        while (a < s.size()) {
+            a++;
+            while (a < s.size() && ((uint8_t)s[a] & 0xC0) == 0x80)  // whole UTF-8 characters
+                a++;
+            if (name != std::string::npos && a > name)
+                break;
+            if (c.TextWidth("…" + s.substr(a), em) <= width)
+                return "…" + s.substr(a);
+        }
+        return Ellipsize(name == std::string::npos ? s : s.substr(name + 1), em, width);
+    }
+
+    // s split into lines no wider than width: at each '\n', then between words.
+    std::vector<std::string> WrapLines(const std::string& s, float em, float width) {
+        std::vector<std::string> out;
+        size_t a = 0;
+        while (a <= s.size()) {
+            const size_t b = std::min(s.find('\n', a), s.size());
+            std::string line;
+            size_t w = a;
+            while (w < b) {
+                size_t e = s.find(' ', w);
+                e = e == std::string::npos || e > b ? b : e;
+                const std::string word = s.substr(w, e - w);
+                const std::string next = line.empty() ? word : line + " " + word;
+                if (!line.empty() && c.TextWidth(next, em) > width) {
+                    out.push_back(line);
+                    line = word;
+                } else {
+                    line = next;
+                }
+                w = e + 1;
+            }
+            out.push_back(line);
+            a = b + 1;
+        }
+        return out;
+    }
+
     // Game-style bar button (see installer.cpp BarFrame). Returns the body rect.
     Rect BarFrame(const Rect& r, float tab_w, bool hot) {
         const ui::Color frame = hot ? Rgba(0, 24, 200) : Rgba(0, 9, 129);
@@ -750,6 +800,7 @@ struct Launcher {
 
     Rect BarButton(Target id, Rect r, float tab_w, bool enabled) {
         targets[id] = enabled ? r : Rect();
+        tab_targets[id] = enabled && tab_w > 0.f ? Rect{r.x, r.y - 12.f, tab_w, 12.f} : Rect();
         const bool hot = enabled && hover == id;
         if (hot && pressed == id)
             r = r.Offset(0, 1.5f);
@@ -836,27 +887,50 @@ struct Launcher {
         {
             const Rect body = BarFrame({X + 32.f, Y + 316.f, 336.f, 40.f}, 0.f, false);
             if (!image.empty())
-                c.Outlined(Ellipsize(image.string(), 14.f, body.w - 24.f), 14.f, body, Rgba(255, 255, 255), 2.f, soft);
+                c.Outlined(EllipsizePath(image.string(), 14.f, body.w - 24.f), 14.f, body, Rgba(255, 255, 255), 2.f, soft);
             const Rect fb = BarButton(kBrowse, {X + 376.f, Y + 316.f, 56.f, 40.f}, 28.f, setup && !dialog_open);
             if (folder_icon)
                 c.DrawImage(folder_icon, {fb.x + (fb.w - 28.f) / 2, fb.y + (fb.h - 20.f) / 2, 28.f, 20.f});
         }
-        if (status_kind == 2 && status_long) {  // long Linux help (no file chooser): plain wrapped text
-            c.Text(disc_status, 13.f, true, Rgba(255, 43, 43), {X + 32.f, Y + 366.f, 400.f, 54.f}, Align::Near,
+        // While installing, the status line names the phase (the disc line it replaces is settled).
+        std::string status = disc_status;
+        int kind = status_kind;
+        if (const Phase ph = phase; ph != Phase::Setup) {
+            kind = 1;
+            status = ph == Phase::Done ? std::string(S().done)
+                                       : Fmt(S().step, ph == Phase::Exporting ? "1" : ph == Phase::Verifying ? "2" : "3") +
+                                             (ph == Phase::Exporting ? S().exporting : ph == Phase::Verifying ? S().verifying : S().shaders);
+        }
+        if (kind == 2 && status_long) {  // long Linux help (no file chooser): plain wrapped text
+            // No Begin button without a disc: the help may use the card down to its bottom.
+            c.Text(status, 13.f, true, Rgba(255, 43, 43), {X + 32.f, Y + 366.f, 400.f, 120.f}, Align::Near,
                    Align::Near, false, true);
-        } else if (status_kind != 0) {
-            const bool err = status_kind == 2;
+        } else if (kind != 0) {
+            const bool err = kind == 2;
             const ui::Color fill = err ? Rgba(255, 43, 43) : Rgba(255, 255, 255);
-            const ui::Color line = err ? Rgba(110, 0, 0, 77) : soft;
-            float y = Y + 375.f;
-            size_t a = 0;
-            while (a <= disc_status.size()) {  // one line per '\n', 18 px apart
-                const size_t b = std::min(disc_status.find('\n', a), disc_status.size());
-                const std::string ln = disc_status.substr(a, b - a);
-                TextAt(ln, 14.f, X + 32.f, y + 2.f, Rgba(0, 0, 0, 153), 0.f, line);  // drop shadow
-                TextAt(ln, 14.f, X + 32.f, y, fill, 2.f, line);
-                y += 18.f;
-                a = b + 1;
+            const ui::Color line = err ? Rgba(110, 0, 0, 77) : Rgba(0, 0, 0);  // ok: 2 px black, as the hint
+            // Wrapped to the card; up to two lines above the Begin tab (Y+408): long reasons get a
+            // smaller size first, and only then lose their end.
+            float em = 14.f;
+            std::vector<std::string> lines = WrapLines(status, em, 400.f);
+            while (lines.size() > 2 && em > 10.f) {
+                em -= 0.5f;
+                lines = WrapLines(status, em, 400.f);
+            }
+            if (lines.size() > 2) {
+                lines.resize(2);
+                lines[1] = Ellipsize(lines[1] + " …", em, 400.f);
+            }
+            const float step = em * 18.f / 14.f;
+            float y = Y + 366.f + em * 9.f / 14.f;
+            for (const std::string& ln : lines) {
+                if (err) {
+                    TextAt(ln, em, X + 32.f, y + 2.f, Rgba(0, 0, 0, 153), 0.f, line);  // drop shadow
+                    TextAt(ln, em, X + 32.f, y, fill, 2.f, line);
+                } else {
+                    TextAt(ln, em, X + 32.f, y, fill, 4.f, line);
+                }
+                y += step;
             }
         }
 
@@ -921,6 +995,8 @@ struct Launcher {
     void Paint() {
         const float t = Time();
         for (Rect& r : targets)
+            r = Rect();
+        for (Rect& r : tab_targets)
             r = Rect();
         c.Begin();
 
@@ -1115,6 +1191,8 @@ struct Launcher {
         } else if (st == "done") {
             phase = Phase::Done;
         }
+        if (const char* v = std::getenv("SH_LAUNCHER_IMAGE"))  // a long path, to see how it is cut
+            image = v;
         Paint();
         if (!c.SavePng(out))
             Log("launcher: no se pudo guardar %s (%s)", out, SDL_GetError());
