@@ -3636,7 +3636,7 @@ void GxCoreSink::on_consumed_draw(const ar::ConsumedDraw& draw,
     float* out = self->merge_.vertices.data() + v0;
     const float(*inv)[4] = self->merge_inv_;
     const bool lit = particle_lit(plan);
-    bool ok = true;
+    bool ok = true, moved = false;
     for (std::uint32_t k = 0; k < plan.vertex_count; ++k, out += kVertexFloats) {
       const float(*m)[4] = particle_mtx(plan, out, nullptr);
       if (m == nullptr) {
@@ -3655,6 +3655,7 @@ void GxCoreSink::on_consumed_draw(const ar::ConsumedDraw& draw,
         ok = false;
         break;
       }
+      moved = true;
       const float x = out[0], y = out[1], z = out[2];
       float w[3];
       for (int r = 0; r < 3; ++r)
@@ -3671,6 +3672,7 @@ void GxCoreSink::on_consumed_draw(const ar::ConsumedDraw& draw,
         self->merge_.indices[i0 + i] = static_cast<std::uint16_t>(plan.indices[i] + base);
       self->merge_.vertex_count += plan.vertex_count;
       self->merge_.particles = true;
+      self->merge_.particles_mixed |= moved;
       ++g_merged_draws;
       ++g_particle_merged;
       t_plan_vertex_pool.swap(plan.vertices);

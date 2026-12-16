@@ -73,7 +73,8 @@ struct Entry {
     int mprev = -1;
     // Which object it is (the game's tags, DrawPlan obj_atomic/obj_inst, assign_ids): oid = atomic and
     // instance, 0 = untagged; ord = its place among the frame's draws of that oid (an atomic's
-    // materials, an atomic drawn twice). Tagged draws pair only by (oid, ord). idm: the previous draw of
+    // materials, an atomic drawn twice). Tagged draws pair only by (oid, ord), or (copies) the nearest of
+    // their oid and key. idm: the previous draw of
     // its instance with another mesh (a laser segment drawn with another of its 3 clumps): matrices
     // blend from it, vertices do not.
     std::uint64_t oid = 0;
@@ -970,11 +971,27 @@ void pair_frames() {
     ptag.assign(g_prev->n, 0);
     {
         static IdTable prev_ids;
-        static IdTable prev_inst;
+        static IdTable prev_inst, cur_inst;
         assign_ids(*g_prev);
         assign_ids(*g_cur);
         prev_ids.reset(g_prev->n);
         prev_inst.reset(g_prev->n);
+        cur_inst.reset(g_cur->n);
+        // An instance stands for one piece only when one atomic draws it (ord 0 = one atomic): with more
+        // (a clump of several atomics on the translated frame), another atomic of it is another piece.
+        constexpr std::uint32_t kManyAtomics = ~0u;
+        const auto note_inst = [](IdTable& t, std::uint64_t ik, std::uint32_t j) {
+            const std::size_t h = t.slot(ik);
+            if (t.k[h] == 0) {
+                t.k[h] = ik;
+                t.v[h] = j;
+            } else {
+                t.v[h] = kManyAtomics;
+            }
+        };
+        for (std::size_t i = 0; i < g_cur->n; ++i)
+            if (const Entry& e = g_cur->e[i]; static_cast<std::uint32_t>(e.oid) != 0u && e.ord == 0)
+                note_inst(cur_inst, mix(0xB1A5ull, (std::uint64_t(static_cast<std::uint32_t>(e.oid)) << 32) | 1u), static_cast<std::uint32_t>(i));
         for (std::size_t j = 0; j < g_prev->n; ++j) {
             const Entry& q = g_prev->e[j];
             if (q.oid == 0)
@@ -986,20 +1003,69 @@ void pair_frames() {
                 prev_ids.k[h] = id;
                 prev_ids.v[h] = static_cast<std::uint32_t>(j);
             }
-            if (const std::uint32_t inst = static_cast<std::uint32_t>(q.oid); inst != 0u && q.ord == 0) {
-                const std::uint64_t ik = mix(0xB1A5ull, (std::uint64_t(inst) << 32) | 1u);
-                h = prev_inst.slot(ik);
-                if (prev_inst.k[h] == 0) {
-                    prev_inst.k[h] = ik;
-                    prev_inst.v[h] = static_cast<std::uint32_t>(j);
-                }
-            }
+            if (const std::uint32_t inst = static_cast<std::uint32_t>(q.oid); inst != 0u && q.ord == 0)
+                note_inst(prev_inst, mix(0xB1A5ull, (std::uint64_t(inst) << 32) | 1u), static_cast<std::uint32_t>(j));
         }
+        // An object's draws of one mesh (oid and key): its copies when there are several, in either frame
+        // (an atomic drawn more than once without an instance: a shared model placed from a local vector).
+        // Their order is no identity (one copy culled or blinking shifts the rest): the nearest one.
+        // Chained per group in draw order (s_grp_next), counted per frame (n_prev / n_cur).
+        static IdTable prev_grp, cur_grp;
+        static std::vector<int> s_grp_next;
+        prev_grp.reset(g_prev->n);
+        cur_grp.reset(g_cur->n);
+        s_grp_next.assign(g_prev->n, -1);
+        const auto grp_key = [](const Entry& x) { return mix(mix(0x6C0Dull, x.oid), x.key); };
+        static std::vector<std::uint32_t> n_prev, n_cur;
+        n_prev.assign(prev_grp.k.size(), 0);
+        n_cur.assign(cur_grp.k.size(), 0);
+        for (std::size_t j = g_prev->n; j-- > 0;) {
+            const Entry& q = g_prev->e[j];
+            if (q.oid == 0)
+                continue;
+            const std::uint64_t gk = grp_key(q);
+            const std::size_t h = prev_grp.slot(gk);
+            s_grp_next[j] = prev_grp.k[h] != 0 ? static_cast<int>(prev_grp.v[h]) : -1;
+            prev_grp.k[h] = gk;
+            prev_grp.v[h] = static_cast<std::uint32_t>(j);
+            ++n_prev[h];
+        }
+        for (std::size_t i = 0; i < g_cur->n; ++i)
+            if (const Entry& e = g_cur->e[i]; e.oid != 0) {
+                const std::uint64_t gk = grp_key(e);
+                const std::size_t h = cur_grp.slot(gk);
+                cur_grp.k[h] = gk;
+                ++n_cur[h];
+            }
         for (std::size_t i = 0; i < g_cur->n; ++i) {
             Entry& e = g_cur->e[i];
             e.idm = -1;
-            if (e.oid == 0 || !g_prev->valid)
+            if (e.oid == 0 || !g_prev->valid || e.plan.particles_mixed)
                 continue;
+            const std::uint64_t gk = grp_key(e);
+            if (const std::size_t hg = prev_grp.slot(gk);
+                prev_grp.k[hg] != 0 && (n_prev[hg] > 1 || n_cur[cur_grp.slot(gk)] > 1)) {
+                float t[3];
+                translation(e.pose, t);
+                int best = -1;
+                float best_d = 0.f;
+                for (int j = static_cast<int>(prev_grp.v[hg]); j >= 0; j = s_grp_next[j]) {
+                    if (used[j])
+                        continue;
+                    float tj[3];
+                    predicted(j, tj);
+                    const float d = dist2(t, tj);
+                    if (best < 0 || d < best_d) {
+                        best = j;
+                        best_d = d;
+                    }
+                }
+                if (best >= 0) {
+                    pick[i] = best;
+                    used[best] = 1;
+                }
+                continue;
+            }
             std::size_t h = prev_ids.slot(mix(e.oid, e.ord));
             if (prev_ids.k[h] != 0) {
                 const int j = static_cast<int>(prev_ids.v[h]);
@@ -1015,8 +1081,10 @@ void pair_frames() {
                 }
             }
             if (const std::uint32_t inst = static_cast<std::uint32_t>(e.oid); inst != 0u && e.ord == 0) {
-                h = prev_inst.slot(mix(0xB1A5ull, (std::uint64_t(inst) << 32) | 1u));
-                if (prev_inst.k[h] != 0)
+                const std::uint64_t ik = mix(0xB1A5ull, (std::uint64_t(inst) << 32) | 1u);
+                h = prev_inst.slot(ik);
+                const std::size_t hc = cur_inst.slot(ik);
+                if (prev_inst.k[h] != 0 && prev_inst.v[h] != kManyAtomics && cur_inst.v[hc] != kManyAtomics)
                     e.idm = static_cast<int>(prev_inst.v[h]);
             }
         }
@@ -1032,6 +1100,11 @@ void pair_frames() {
             continue;
         ++eligible;
         if (s_nofix || e.oid != 0)
+            continue;
+        // A run joined from pieces on several matrices (gxcore particles_mixed) carries its first piece's
+        // matrix: paired, the whole run took that piece's motion, or slid towards another piece when the
+        // first one changed. No partner: it moves with the camera (blend_static) or a draw on its matrix.
+        if (e.plan.particles_mixed)
             continue;
         // Particle runs (never morphed) sharing their key with others: a run takes a paired draw's
         // matrices below (adopted), the same camera motion. The searches cost O(runs^2) with all runs

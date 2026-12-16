@@ -730,7 +730,13 @@ same (atomic, instance, ordinal), or stay unpaired (drawn as they are now); unta
 draw. The object vote (mfix), the adoption of matrices and the "still" pass leave tagged
 draws alone: their partner is known, not guessed.
 Same instance with another mesh (a laser segment picks one of 3 clumps every frame): no
-vertex blend, its matrices blend from that draw (idm -> mprev).
+vertex blend, its matrices blend from that draw (idm -> mprev). Only when one atomic draws the
+instance in both frames: with several (a clump on the translated frame), another atomic is
+another piece.
+An object drawing one mesh more than once (oid and key repeated in either frame: an atomic drawn
+several times without an instance, a shared model placed from a local vector) has copies whose
+order is no identity: one culled or blinking shifted the rest onto the wrong copy. Those take
+the nearest previous draw of their oid and key (where the camera's motion puts it).
 assign_ids runs on the present thread (pair_frames), once per frame; interp.log "tags:"
 gives the coverage.
 ```
