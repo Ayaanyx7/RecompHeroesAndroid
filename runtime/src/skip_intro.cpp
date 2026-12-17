@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 #include <mutex>
 
 #include "native_menu.h"
@@ -27,29 +28,65 @@ Task g_tasks[] = {{"ADV_TITLE"}, {"ADV_FILESELECT"}, {"ADV_MAINMENU"}};
 // g_tasks: guest thread (SkipIntroFrame) and render thread (TitleQuitPhase, on a Back press).
 std::mutex g_tasksMutex;
 
+// Both scans cover the guest RAM in use, not only the console's 24 MB: the RAM above it joins the
+// game heap at boot (JoinExtraRam) and big allocations (modules, tasks) are cut from it.
+struct FindStr {
+    const char* s;
+    size_t n;
+    uint32_t found;
+};
 uint32_t FindString(const char* s) {
-    const size_t n = std::strlen(s) + 1;
-    const uint8_t* m = g_base + kMem1;
-    for (uint32_t off = 0; off + n < kMem1Size; off += 4)
-        if (m[off] == uint8_t(s[0]) && std::memcmp(m + off, s, n) == 0)
-            return kMem1 + off;
-    return 0;
+    FindStr q{s, std::strlen(s) + 1, 0};
+    ForEachUsedRamRange(
+        [](uint32_t ea, uint32_t bytes, void* user) {
+            auto& q = *static_cast<FindStr*>(user);
+            const uint8_t* m = g_base + ea;
+            for (uint32_t off = 0; q.found == 0 && off + q.n < bytes; off += 4)
+                if (m[off] == uint8_t(q.s[0]) && std::memcmp(m + off, q.s, q.n) == 0)
+                    q.found = ea + off;
+        },
+        &q);
+    return q.found;
 }
 
 // A task object starts with its class name pointer and has its vtable (in the module's data, just
-// after the names) at +0x18. One pass over MEM1 for all the missing tasks (~3 ms), the module's own
-// data skipped.
+// after the names) at +0x18. One pass over the RAM in use for all the missing tasks, the module's
+// own data skipped; words compared as stored (big-endian).
 void FindObjects() {
-    for (uint32_t ea = kMem1; ea + 0x800 < kMem1 + kMem1Size; ea += 4) {
-        const uint32_t v = Read32(ea);
-        for (Task& t : g_tasks) {
-            if (t.obj != 0 || t.str == 0 || v != t.str || (ea > t.str - 0x20000 && ea < t.str + 0x20000))
-                continue;
-            const uint32_t vt = Read32(ea + 0x18);
-            if (vt > t.str && vt - t.str < 0x2000)
-                t.obj = ea;
-        }
-    }
+    static_assert(std::size(g_tasks) == 3);
+    // Byte-swapped class name pointers of the missing tasks; unused slots repeat one of them.
+    uint32_t want[3] = {};
+    size_t n = 0;
+    for (const Task& t : g_tasks)
+        if (t.obj == 0 && t.str != 0)
+            want[n++] = __builtin_bswap32(t.str);
+    if (n == 0)
+        return;
+    for (size_t i = n; i < 3; ++i)
+        want[i] = want[0];
+    ForEachUsedRamRange(
+        [](uint32_t base_ea, uint32_t bytes, void* user) {
+            const uint32_t* want = static_cast<const uint32_t*>(user);
+            const uint32_t* w = reinterpret_cast<const uint32_t*>(g_base + base_ea);
+            const uint32_t words = bytes / 4;
+            for (uint32_t k = 0; k < words; ++k) {
+                const uint32_t x = w[k];
+                if (x != want[0] && x != want[1] && x != want[2])
+                    continue;
+                const uint32_t ea = base_ea + k * 4;
+                if (!IsGuestRam(ea, 0x1Cu))
+                    continue;
+                for (Task& t : g_tasks) {
+                    if (t.obj != 0 || t.str == 0 || x != __builtin_bswap32(t.str) ||
+                        (ea > t.str - 0x20000 && ea < t.str + 0x20000))
+                        continue;
+                    const uint32_t vt = Read32(ea + 0x18);
+                    if (vt > t.str && vt - t.str < 0x2000)
+                        t.obj = ea;
+                }
+            }
+        },
+        want);
 }
 
 // Keeps g_tasks up to date: a cheap check per frame, a scan every `period` frames while one is missing.

@@ -26,6 +26,10 @@ bool MemoryInit();
 // Joins the RAM above kMem1Size to the game heap; false while the game has no heap yet (true when
 // joined now or before). Game thread only.
 bool JoinExtraRam();
+// The guest RAM in use, for scans of it (read only): the console's 24 MB whole, then the allocated
+// heap blocks above it (the rest of that RAM is a free block never touched, kept out of the
+// working set). f(ea, bytes) per range. Game thread only.
+void ForEachUsedRamRange(void (*f)(uint32_t ea, uint32_t bytes, void* user), void* user);
 // Host pointer for a guest virtual (0x8/0xC) or physical address, or nullptr.
 uint8_t* GuestPtr(uint32_t address, uint32_t size = 1);
 // `ea` is a guest RAM address with at least `span` bytes after it (pointer sanity check).

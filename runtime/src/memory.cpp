@@ -52,9 +52,11 @@ std::string ReadCString(uint32_t ea, size_t max) {
 // The RAM above 24 MB joins the game heap as one free block behind a fence block at 0x81800000:
 // small mallocs keep using the console's 24 MB first, big ones and late stages never run
 // out. Notas: docs/notas_codigo.md#memory-extra-ram
+constexpr uint32_t kHeapHead = 0x8042C0ACu, kHeapFence = 0x80000000u + kMem1Size;
+
 bool JoinExtraRam() {
-    constexpr uint32_t kHead = 0x8042C0ACu, kTail = 0x8042C0A8u, kFence = 0x80000000u + kMem1Size,
-                       kFenceSize = 0x40u, kFree = kFence + kFenceSize;
+    constexpr uint32_t kHead = kHeapHead, kTail = 0x8042C0A8u, kFence = kHeapFence, kFenceSize = 0x40u,
+                       kFree = kFence + kFenceSize;
     // already in this heap: the top of the game's blocks still points at the fence
     if (Read32(kFence + 0x10u) == kFenceSize) {
         const uint32_t below = Read32(kFence + 0xCu);
@@ -89,6 +91,27 @@ bool JoinExtraRam() {
     Write32(kTail, kFree);
     Log("heap: +%u KB en %08X (RAM extra)", (kExtraRamSize - kFenceSize) >> 10, kFree);
     return true;
+}
+
+// Blocks above the fence in address order (+8 next block up, +0x10 size with the header); a block
+// is free when it is in the free list (+0 / +4 set, or the list's only block at its head).
+void ForEachUsedRamRange(void (*f)(uint32_t ea, uint32_t bytes, void* user), void* user) {
+    f(0x80000000u, kMem1Size, user);
+    if (Read32(kHeapFence + 0x10u) != 0x40u)
+        return;  // not joined yet: the RAM above 24 MB is unused
+    const uint32_t head = Read32(kHeapHead);
+    uint32_t b = kHeapFence;
+    for (uint32_t i = 0; i < 1000000u && IsGuestRam(b, 0x20u) && b >= kHeapFence; ++i) {
+        const uint32_t size = Read32(b + 0x10u), up = Read32(b + 8u);
+        if (size < 0x20u || size > kGuestRamEnd - b)
+            break;  // not a block header
+        const bool free = Read32(b) != 0 || Read32(b + 4u) != 0 || b == head;
+        if (!free)
+            f(b, size, user);
+        if (up <= b)
+            break;  // the top block
+        b = up;
+    }
 }
 
 }  // namespace sh
