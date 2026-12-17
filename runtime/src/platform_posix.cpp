@@ -10,6 +10,20 @@
 #include <time.h>
 #include <ucontext.h>
 #include <unistd.h>
+#if defined(__has_feature)
+#if __has_feature(thread_sanitizer)
+#define SH_TSAN_FIBERS 1
+#endif
+#endif
+#if defined(__SANITIZE_THREAD__) && !defined(SH_TSAN_FIBERS)
+#define SH_TSAN_FIBERS 1
+#endif
+#ifdef SH_TSAN_FIBERS
+// ThreadSanitizer builds: TSan must be told about each fiber and switch, or it keeps one shadow
+// stack per thread for all of them and aborts at the first longjmp of an interrupt delivery
+// ("can't find longjmp buf"). Normal builds are unchanged.
+#include <sanitizer/tsan_interface.h>
+#endif
 
 #include <chrono>
 #include <condition_variable>
@@ -39,6 +53,10 @@ uint8_t* ReserveGuest(uint32_t ram) {
 namespace {
 struct Fiber {
     ucontext_t ctx{};
+#ifdef SH_TSAN_FIBERS
+    void* tsan = nullptr;
+    bool tsan_owned = false;
+#endif
     void* stack = nullptr;
     size_t stack_size = 0;
     void (*entry)(void*) = nullptr;
@@ -56,6 +74,9 @@ void FiberTrampoline(unsigned lo, unsigned hi) {
 
 void* FiberFromThread() {
     auto* f = new Fiber();
+#ifdef SH_TSAN_FIBERS
+    f->tsan = __tsan_get_current_fiber();
+#endif
     t_current = f;
     return f;
 }
@@ -72,6 +93,10 @@ void* FiberCreate(size_t stack_size, void (*entry)(void*), void* param) {
     mprotect(f->stack, kGuard, PROT_NONE);
     f->entry = entry;
     f->param = param;
+#ifdef SH_TSAN_FIBERS
+    f->tsan = __tsan_create_fiber(0);
+    f->tsan_owned = true;
+#endif
     getcontext(&f->ctx);
     f->ctx.uc_stack.ss_sp = static_cast<char*>(f->stack) + kGuard;
     f->ctx.uc_stack.ss_size = stack_size;
@@ -86,6 +111,9 @@ void FiberSwitch(void* fiber) {
     Fiber* from = t_current;
     Fiber* to = static_cast<Fiber*>(fiber);
     t_current = to;
+#ifdef SH_TSAN_FIBERS
+    __tsan_switch_to_fiber(to->tsan, 0);  // 0: the switch orders memory, as it does here
+#endif
     swapcontext(&from->ctx, &to->ctx);
 }
 
@@ -93,6 +121,10 @@ void FiberDelete(void* fiber) {
     Fiber* f = static_cast<Fiber*>(fiber);
     if (f->stack)
         munmap(f->stack, f->stack_size);
+#ifdef SH_TSAN_FIBERS
+    if (f->tsan_owned)
+        __tsan_destroy_fiber(f->tsan);
+#endif
     delete f;
 }
 
