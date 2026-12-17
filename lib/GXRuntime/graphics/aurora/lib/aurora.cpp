@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <array>
 #include <algorithm>
+#include <cstring>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -346,6 +347,45 @@ static void request_surface_refresh(std::string_view why) {
   window::push_custom_event(window::CustomEvent::RefreshSurface);
 }
 
+// SuccessSuboptimal is a texture that can be drawn and presented (WebGPU): it is shown, and the
+// surface is configured again once. If it stays suboptimal (a window that cannot take the size the
+// compositor prefers, gamescope...) that is the best this window gets: configuring it again on every
+// frame stalls each one (gpu_synchronize). An optimal texture arms it again. Present thread only.
+static void note_surface_quality(wgpu::SurfaceGetCurrentTextureStatus status) {
+  static bool s_asked = false;
+  if (status == wgpu::SurfaceGetCurrentTextureStatus::SuccessOptimal) {
+    s_asked = false;
+  } else if (status == wgpu::SurfaceGetCurrentTextureStatus::SuccessSuboptimal && !s_asked) {
+    s_asked = true;
+    Log.info("Surface texture is SuccessSuboptimal: shown, surface configured again once");
+    window::push_custom_event(window::CustomEvent::RefreshSurface);
+  }
+}
+
+// debug: "<seconds>:<frames>" from an environment variable: true on that many frames from that time
+// on, once (recovery tests: SH_HOLD_TEST, SH_SURFACE_SUBOPTIMAL). Render worker only.
+struct DebugWindow {
+  explicit DebugWindow(const char* var) {
+    if (const char* e = std::getenv(var)) {
+      at = std::atof(e);
+      if (const char* f = std::strchr(e, ':'))
+        left = std::max(1, std::atoi(f + 1));
+    }
+  }
+  bool active() {
+    if (at < 0.0 || left <= 0)
+      return false;
+    if (std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() < at)
+      return false;
+    if (left-- == 1)
+      Log.warn("debug window over");
+    return true;
+  }
+  double at = -1.0;
+  int left = 1;
+  std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
+};
+
 void set_present_viewport(const wgpu::RenderPassEncoder& pass, const gfx::Viewport& viewport, uint32_t surfaceWidth,
                           uint32_t surfaceHeight) noexcept {
   pass.SetViewport(viewport.left, viewport.top, viewport.width, viewport.height, viewport.znear, viewport.zfar);
@@ -658,10 +698,18 @@ void end_frame() noexcept {
                   imguiDrawData = std::move(imguiDrawData)](wgpu::CommandEncoder& encoder) {
     // Draws were skipped this frame because their pipelines are still compiling (first run, or
     // the first after an update): keep the last image on screen instead of a frame with holes
-    // (team select flashing white, characters drawn in pieces). At most ~2 s.
+    // (team select flashing white, characters drawn in pieces). A budget of 120 frames (~2 s) that
+    // each frame drawing everything refills by one: draws skipped for good (a pipeline that never
+    // compiles) show frames with holes, instead of one present every 121 frames (frozen picture
+    // while the game and its sound go on, when the budget was reset after each shown frame).
     static int s_heldFrames = 0;
-    const bool hold = gfx::take_skipped_draws() != 0 && s_heldFrames < 120;
-    s_heldFrames = hold ? s_heldFrames + 1 : 0;
+    static DebugWindow s_holdTest{"SH_HOLD_TEST"};
+    const bool skipped = gfx::take_skipped_draws() != 0 || s_holdTest.active();
+    if (!skipped && s_heldFrames > 0)
+      --s_heldFrames;
+    const bool hold = skipped && s_heldFrames < 120;
+    if (hold)
+      ++s_heldFrames;
     // SH_SUBMIT_THREAD: el Submit y el Present van al hilo de envío y el worker sigue con los passes
     // del siguiente present. Antes de pedir la textura del swapchain, el present anterior tiene que
     // estar enviado y presentado; así además los WriteBuffer de aquí abajo (resample, ImGui) quedan
@@ -686,6 +734,8 @@ void end_frame() noexcept {
         fakeLost = true;
       }
     }
+    static DebugWindow s_subTest{"SH_SURFACE_SUBOPTIMAL"};  // debug: an acquired texture said suboptimal
+    const bool fakeSuboptimal = !hold && s_subTest.active();
     wgpu::Texture currentTexture;
     wgpu::TextureView currentView;
     auto surfaceStatus = wgpu::SurfaceGetCurrentTextureStatus::Error;
@@ -699,7 +749,10 @@ void end_frame() noexcept {
         gfx::ptrace_mark(ptId, 4);
         if (fakeLost)
           surfaceStatus = wgpu::SurfaceGetCurrentTextureStatus::Lost;
-        if (surfaceStatus == wgpu::SurfaceGetCurrentTextureStatus::SuccessOptimal) {
+        else if (fakeSuboptimal && surfaceStatus == wgpu::SurfaceGetCurrentTextureStatus::SuccessOptimal)
+          surfaceStatus = wgpu::SurfaceGetCurrentTextureStatus::SuccessSuboptimal;
+        if (surfaceStatus == wgpu::SurfaceGetCurrentTextureStatus::SuccessOptimal ||
+            surfaceStatus == wgpu::SurfaceGetCurrentTextureStatus::SuccessSuboptimal) {  // note_surface_quality
           currentTexture = std::move(surfaceTexture.texture);
           currentView = currentTexture.CreateView();
         }
@@ -826,6 +879,7 @@ void end_frame() noexcept {
             }
             if (status) {
               gfx::ptrace_mark(ptId, 8);
+              note_surface_quality(surfaceStatus);
               gfx::after_present();
               if (aurora_present_perf_hook != nullptr)
                 aurora_present_perf_hook(
@@ -840,7 +894,6 @@ void end_frame() noexcept {
             case wgpu::SurfaceGetCurrentTextureStatus::Timeout:
               Log.warn("Surface texture acquisition timed out");
               break;
-            case wgpu::SurfaceGetCurrentTextureStatus::SuccessSuboptimal:
             case wgpu::SurfaceGetCurrentTextureStatus::Outdated:
               Log.info("Surface texture is {}, reconfiguring swapchain", magic_enum::enum_name(surfaceStatus));
               window::push_custom_event(window::CustomEvent::RefreshSurface);
