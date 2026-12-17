@@ -15,11 +15,17 @@ namespace sh {
 
 // ---- memory.cpp ----
 constexpr uint32_t kMem1Size = 0x01800000u;
-constexpr uint32_t kGuestRamSize = kMem1Size;
+// Guest RAM past the console's 24 MB (64 MB in all): the game's OS still sees 24 MB; JoinExtraRam
+// hands the rest to the game heap once it exists.
+constexpr uint32_t kExtraRamSize = 0x02800000u;
+constexpr uint32_t kGuestRamSize = kMem1Size + kExtraRamSize;
 constexpr uint32_t kGuestRamEnd = 0x80000000u + kGuestRamSize;  // first address past guest RAM
 constexpr uint32_t kLockedCacheSize = 0x4000u;
 extern uint8_t* g_base;  // 4 GB reservation; MEM1 at g_base + 0x80000000
 bool MemoryInit();
+// Joins the RAM above kMem1Size to the game heap; false while the game has no heap yet (true when
+// joined now or before). Game thread only.
+bool JoinExtraRam();
 // Host pointer for a guest virtual (0x8/0xC) or physical address, or nullptr.
 uint8_t* GuestPtr(uint32_t address, uint32_t size = 1);
 // `ea` is a guest RAM address with at least `span` bytes after it (pointer sanity check).
@@ -123,7 +129,11 @@ bool DvdInit(const std::filesystem::path& game_dir);
 extern std::filesystem::path g_game_dir;  // the exported disc (game/)
 bool DvdRead(uint64_t disc_offset, void* out, uint32_t length);
 std::filesystem::path DvdHostPath(const std::string& name);
-void DvdPerfTake(uint32_t* reads, double* ms);
+struct DvdPerf {
+    uint32_t opens, reads;
+    double open_ms, seek_ms, read_ms;
+};
+void DvdPerfTake(DvdPerf* out);
 
 // ---- dsp.cpp ----
 void DspInit();

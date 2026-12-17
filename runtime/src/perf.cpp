@@ -501,16 +501,15 @@ void PerfGameFrame() {
         static uint32_t last_retrace = 0;
         static double last_idle = 0;
         const double idle = GuestIdleSeconds();
-        uint32_t dvd_reads = 0;
-        double dvd_ms = 0;
-        DvdPerfTake(&dvd_reads, &dvd_ms);
+        DvdPerf dvd{};
+        DvdPerfTake(&dvd);
         unsigned fences = 0;
         double fence_ms = 0, fence_max = 0;
         dol_aurora_fence_perf_take(&fences, &fence_ms, &fence_max);
         if (ms > kSpikeMs) {
             const uint32_t ms_ptr = Read32(0x8042C180u);
-            Line("%8.2f juego  %6.1f ms | retraces %u | ocioso %.1f ms | dvd %u lect %.1f ms | vallas %u %.1f ms (peor %.1f) | %s modo %u action %u",
-                 t, ms, retrace - last_retrace, (idle - last_idle) * 1000.0, dvd_reads, dvd_ms, fences, fence_ms,
+            Line("%8.2f juego  %6.1f ms | retraces %u | ocioso %.1f ms | dvd %u lect %.1f ms, %u abrir %.1f ms, buscar %.1f ms | vallas %u %.1f ms (peor %.1f) | %s modo %u action %u",
+                 t, ms, retrace - last_retrace, (idle - last_idle) * 1000.0, dvd.reads, dvd.read_ms, dvd.opens, dvd.open_ms, dvd.seek_ms, fences, fence_ms,
                  fence_max, g_rel, ms_ptr ? Read32(ms_ptr + 0x38u) : 99u, Read32(0x8029C31Cu));
         }
         // SH_PERF_FENCES=1: every 60 guest frames, fence count and issue->done latency (steady state).
@@ -563,14 +562,14 @@ void PerfGameFrame() {
             e.k = 'G';
             e.v[0] = float(ms);
             e.v[1] = float(ms - (idle - last_idle) * 1000.0);
-            e.v[2] = float(dvd_ms);
+            e.v[2] = float(dvd.seek_ms + dvd.read_ms);
             e.v[3] = float(fence_ms);
             const uint32_t pl = Read32(0x802AD070u);  // leader
-            if (pl >= 0x80000000u && pl < 0x81800000u) {
+            if (sh::IsGuestRam(pl)) {
                 uint32_t b[3] = {Read32(pl + 0x708u), Read32(pl + 0x70Cu), Read32(pl + 0x710u)};
                 std::memcpy(&e.v[4], b, sizeof b);
             }
-            e.u[0] = dvd_reads;
+            e.u[0] = dvd.reads;
             const uint32_t ms_ptr = Read32(0x8042C180u);
             e.u[2] = ms_ptr ? Read32(ms_ptr + 0x38u) : 99u;
             DropPush(e);

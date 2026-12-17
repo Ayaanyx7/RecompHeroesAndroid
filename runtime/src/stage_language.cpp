@@ -41,6 +41,8 @@ using SwapMap = std::map<uint64_t, Swap>;  // stage language's texel hash -> new
 std::mutex g_mu;
 std::shared_ptr<const SwapMap> g_map;  // under g_mu (read by the texture hook)
 std::atomic<int> g_built_for{-1};      // new language of the map in g_map (-1 none)
+unsigned g_gen = 0;                    // under g_mu: bumped by Clear and by each build started; a build
+                                       // installs its map only if still the latest (else it is stale)
 int g_stage_lang = -1;                 // language of the HUD the stage loaded
 int g_building = -1;
 int g_session = -1;                    // the language chosen now (the one the byte has)
@@ -70,7 +72,7 @@ bool HudTxd(int lang, const char* team, std::vector<uint8_t>& txd) {
     return disc::OneFile(disc::ReadAll(g_game_dir / "files" / name), "GAME_DISP.TXD", txd);
 }
 
-void Build(int from, int to) {
+void Build(int from, int to, unsigned gen) {
     auto map = std::make_shared<SwapMap>();
     for (const char* team : kTeams) {
         std::vector<uint8_t> a, b;
@@ -90,10 +92,10 @@ void Build(int from, int to) {
         }
     }
     Log("idioma en fase: %zu texturas del HUD %c -> %c", map->size(), kLangFile[from], kLangFile[to]);
-    {
-        std::lock_guard lk(g_mu);
-        g_map = std::move(map);
-    }
+    std::lock_guard lk(g_mu);
+    if (gen != g_gen)  // the stage, its HUD or the language changed while this one was built
+        return;
+    g_map = std::move(map);
     g_built_for.store(to, std::memory_order_release);
 }
 
@@ -103,8 +105,9 @@ void Clear() {
         std::lock_guard lk(g_mu);
         had = g_map != nullptr;
         g_map.reset();
+        ++g_gen;
+        g_built_for.store(-1, std::memory_order_release);
     }
-    g_built_for.store(-1, std::memory_order_release);
     if (had)
         ++gxruntime::gxcore::g_texture_replace_generation;
 }
@@ -163,7 +166,12 @@ int StageLanguageFrame(PPCContext& ctx, uint8_t* base, int session, bool in_stag
         return session;
     if (g_building != session) {
         g_building = session;
-        std::thread(Build, g_stage_lang, session).detach();
+        unsigned gen;
+        {
+            std::lock_guard lk(g_mu);
+            gen = ++g_gen;
+        }
+        std::thread(Build, g_stage_lang, session, gen).detach();
         return built >= 0 ? built : g_stage_lang;
     }
     return built >= 0 ? built : g_stage_lang;

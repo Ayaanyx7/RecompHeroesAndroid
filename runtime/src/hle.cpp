@@ -284,6 +284,8 @@ static void PublishCamera() {
 }
 void hook_GXCopyDisp(PPCContext& ctx, uint8_t* base) {
     FrameTrace("copydisp", 0);
+    if (static bool s_joined = false; !s_joined)  // the heap is built at boot, before the logos
+        s_joined = sh::JoinExtraRam();
     PublishCamera();  // interp: this frame's camera to the interpolation
     sh::PerfGameFrame();
     sh::NoteFrameDrawn();
@@ -390,7 +392,7 @@ void hook_fn_800215A8(PPCContext& ctx, uint8_t*) {
     if (!sh::g_settings.two_player_60 || ctx.lr != kTickLoopRet)
         return;
     const uint32_t mgr = ctx.r[25];  // game manager (0x8029C310)
-    if (mgr < 0x80000000u || mgr >= 0x817FFF00u || sh::Read32(mgr + 0x264u) < 2u)
+    if (!sh::IsGuestRam(mgr, 0x100u) || sh::Read32(mgr + 0x264u) < 2u)
         return;
     const uint32_t left = sh::Read32(mgr + 0x268u);
     if ((int32_t)left <= 0)

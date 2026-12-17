@@ -1,5 +1,6 @@
 // User settings (SonicHeroes.ini next to the executable): display mode and renderer options.
 #include <atomic>
+#include <aurora/recomp_bridge.h>
 #include "runtime.h"
 
 #ifdef _WIN32
@@ -33,73 +34,6 @@ void aurora_set_fullscreen(bool enabled);
 void aurora_enable_vsync(bool enabled);
 void aurora_set_vsync_mode(int mode);
 void dol_aurora_set_present_pacing(int on);
-struct AuroraRecompMenu {
-    int* aspect;
-    float* internal_scale;
-    bool* model_shine;
-    bool* texture_smooth;
-    unsigned* anisotropy;
-    bool* pillarbox_2d;
-    bool* show_fps;
-    bool* fullscreen;
-    bool* hud_wide;
-    int* vsync;
-    int* volume;
-    int* language;
-    int* button_style;
-    int* music_volume;
-    int* sfx_volume;
-    int* voice_volume;
-    int* video_volume;
-    int* hud_filter;
-    void (*apply)();
-    void (*save)();
-    bool* mods;
-    int (*mod_count)();
-    const char* (*mod_name)(int);
-    const char* (*mod_desc)(int);
-    int (*mod_get)(int);
-    void (*mod_set)(int, int);
-    int (*mods_restart)();
-    bool* hd_font;
-    int* renderer;  // AuroraBackend, applies on restart
-    bool* nitpick_team_select;
-    int* subtitle_bg;
-    int* subtitle_size;
-    bool* nitpick_ring_lod;
-    int* frame_rate;
-    bool* pad_led;
-    bool* skip_intro;
-    bool* menus_4x3;
-    int* hud_layout;       // replaces the hud_wide choice: 4:3 / 16:10 / 16:9
-    bool* two_player_60;
-    char* controls_pad;
-    char* controls_keys;
-    int* deadzone_left;
-    int* deadzone_right;
-    bool* invert_camera_x;
-    bool* invert_camera_y;
-    bool* main_menu_exit;
-    bool* menu_east_back;
-    bool* hold_b_skip_cutscene;
-    bool* pause_modern;
-    bool* skip_ending_credits;
-    bool* nitpick_team_blast_homing;
-    bool* menu_keep_bgm;
-    bool* nitpick_team_blast_gate;
-    bool* cheat_f4;
-    bool* cheat_f12;
-    bool* cheat_f5;
-    bool* cheat_f10;
-    bool* full_speed_moveset;
-    bool* pal60_speed;
-    int* rumble_strength;
-    bool* cheat_rings999;
-    bool* cheat_moonjump;
-    bool* cheat_flyinf;
-    bool* cheat_spboost;
-    bool* cheat_sptime;
-};
 void aurora_set_recomp_menu(const AuroraRecompMenu* menu);
 void aurora_controls_apply(const char* pad, const char* keys);
 }

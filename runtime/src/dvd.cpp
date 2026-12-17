@@ -22,6 +22,8 @@
 
 namespace sh {
 namespace {
+std::atomic<uint32_t> g_dvd_opens{0}, g_dvd_reads{0};
+std::atomic<uint64_t> g_dvd_open_us{0}, g_dvd_seek_us{0}, g_dvd_us{0};
 
 struct DiscFile {
     uint64_t offset;
@@ -59,6 +61,8 @@ FILE* Handle(const DiscFile* file) {
     const double t0 = PerfSeconds();
     FILE* fp = plat::Fopen(file->path, "rb");
     const double open_ms = (PerfSeconds() - t0) * 1000.0;
+    g_dvd_opens.fetch_add(1, std::memory_order_relaxed);
+    g_dvd_open_us.fetch_add((uint64_t)(open_ms * 1000.0), std::memory_order_relaxed);
     static const bool s_log = std::getenv("SH_DVD_LOG") != nullptr;  // debug: disc files opened
     if (s_log)
         Log("dvd open %s %.1f ms", file->path.string().c_str(), open_ms);
@@ -82,15 +86,13 @@ FILE* Handle(const DiscFile* file) {
 
 std::filesystem::path g_game_dir;
 
-namespace {
-std::atomic<uint32_t> g_dvd_reads{0};
-std::atomic<uint64_t> g_dvd_us{0};
-}  // namespace
-
-// perf.log: disc reads (count, ms incl. opens' seeks) since the last call.
-void DvdPerfTake(uint32_t* reads, double* ms) {
-    *reads = g_dvd_reads.exchange(0, std::memory_order_relaxed);
-    *ms = (double)g_dvd_us.exchange(0, std::memory_order_relaxed) / 1000.0;
+// perf.log: disc work since the last call: opens, seeks and reads, each its count and time.
+void DvdPerfTake(DvdPerf* out) {
+    out->opens = g_dvd_opens.exchange(0, std::memory_order_relaxed);
+    out->open_ms = (double)g_dvd_open_us.exchange(0, std::memory_order_relaxed) / 1000.0;
+    out->seek_ms = (double)g_dvd_seek_us.exchange(0, std::memory_order_relaxed) / 1000.0;
+    out->reads = g_dvd_reads.exchange(0, std::memory_order_relaxed);
+    out->read_ms = (double)g_dvd_us.exchange(0, std::memory_order_relaxed) / 1000.0;
 }
 
 namespace {
@@ -349,10 +351,13 @@ bool DvdRead(uint64_t offset, void* out, uint32_t length) {
 #ifndef _WIN32
 #define _fseeki64 fseeko
 #endif
-        if (!fp || _fseeki64(fp, (int64_t)(offset - file->offset), SEEK_SET) != 0 ||
-            std::fread(dst, 1, n, fp) != n)
+        if (!fp || _fseeki64(fp, (int64_t)(offset - file->offset), SEEK_SET) != 0)
             return false;
-        const double read_ms = (PerfSeconds() - t0) * 1000.0;
+        const double t_seek = PerfSeconds();
+        if (std::fread(dst, 1, n, fp) != n)
+            return false;
+        const double t_read = PerfSeconds();
+        const double read_ms = (t_read - t_seek) * 1000.0;
         static const int s_log_reads = [] {
             const char* v = std::getenv("SH_DVD_LOG");
             return v && v[0] >= '2' ? v[0] - '0' : 0;
@@ -378,6 +383,7 @@ bool DvdRead(uint64_t offset, void* out, uint32_t length) {
         }
         g_dvd_reads.fetch_add(1, std::memory_order_relaxed);
         g_dvd_us.fetch_add((uint64_t)(read_ms * 1000.0), std::memory_order_relaxed);
+        g_dvd_seek_us.fetch_add((uint64_t)((t_seek - t0) * 1000000.0), std::memory_order_relaxed);
         if (const double ms = read_ms; ms > 10.0) {
             char line[512];
             std::snprintf(line, sizeof line, "dvd    leer %.1f ms %s (%u KB)", ms, file->path.filename().string().c_str(),

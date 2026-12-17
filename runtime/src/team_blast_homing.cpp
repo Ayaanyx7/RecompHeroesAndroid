@@ -38,7 +38,7 @@ std::vector<uint32_t> g_tb_balloon_collis;
 std::vector<TeamBlastItembox> g_tb_itemboxes;
 
 bool IsValidGuestPtr(uint32_t ea, uint32_t size) {
-    return ea >= 0x80000000u && ea < 0x81800000u && sh::GuestPtr(ea, size) != nullptr;
+    return sh::IsGuestRam(ea) && sh::GuestPtr(ea, size) != nullptr;
 }
 
 bool IsBalloonInfoHeader(uint8_t* base, uint32_t info) {

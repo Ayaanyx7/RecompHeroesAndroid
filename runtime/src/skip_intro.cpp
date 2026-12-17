@@ -147,7 +147,7 @@ void DriveFileSelect(const Task& t) {
         case 7: {
             const uint32_t mgr = Read32(t.obj + 0x84);
             const uint32_t file = Read32(t.obj + 0xA0);
-            if (mgr < kMem1 || mgr >= kMem1 + kMem1Size || file >= 99u) {
+            if (!sh::IsGuestRam(mgr) || file >= 99u) {
                 return;
             }
             const uint32_t status = Read32(mgr + 0xD8u + file * 4u);
@@ -187,7 +187,7 @@ uint16_t SkipIntroButtons() { return g_buttons; }
 // select / main menu task alive (a freed title task keeps its last mode 2 / 3 or +0x80 = 1).
 int TitleQuitPhase() {
     const uint32_t ms = Read32(kModeSwitchPtr);
-    if (ms < kMem1 || ms + 0x40u >= kMem1 + kMem1Size)
+    if (!sh::IsGuestRam(ms, 0x40u))
         return 0;
     if (StageLoaded())
         return g_base[ms + 0x18u] != 0 ? 2 : 0;
@@ -268,7 +268,7 @@ void SkipIntroFrame(PPCContext& ctx, uint8_t* base) {
         }
         if (const uint32_t fs = g_tasks[1].obj) {
             const uint32_t mgr = Read32(fs + 0x84);
-            if (mgr >= kMem1 && mgr < kMem1 + kMem1Size)
+            if (sh::IsGuestRam(mgr))
                 p += std::snprintf(buf + p, sizeof buf - p, " | files %u %u %u %u (%08X)", Read32(mgr + 0xD8),
                                    Read32(mgr + 0xDC), Read32(mgr + 0xE0), Read32(mgr + 0xE4), mgr);
         }

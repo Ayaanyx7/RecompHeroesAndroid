@@ -120,6 +120,15 @@ Grep: `grep -n "STORYMANAGE" docs/re/funcs.txt`, address→unit: find `@unit a-b
   caller fn_800F2224+0xBEC = chained def path, +0x10 next def != -1 -> +0xE). Never share headers.
 - Sonic rail grinding: defs 0x46 (id 35), 0x47 (id 39), 0x48 (id 40); 0x4F seen on rail too. Sonic's 39
   resident in MEM1 at Rail Canyon start had prevs that are not plain absolute pointers: read it from ARAM.
+- Game heap allocator: ONE free list, address order, head r13-0x6CB4 (0x8042C0AC), tail r13-0x6CB8
+  (0x8042C0A8); r13-0x6CAC/-0x6CB0 (0x8042C0B4/B0) small-alloc sub-head/tail, r13-0x6CA8 address threshold.
+  malloc fn_80012994 -> sub_800129B4: (size+0x3F)&~0x1F, first fit from head, exact = unlink, else cut
+  from block END (new block +8 = old +8, +0xC = old). RwMalloc fn_800125F0 -> sub_80012A94: <= 0x100 from
+  the small tail, else from the list tail backwards. free fn_800126C8 -> sub_80012740: merges with +0xC
+  (down) / +8 (up) neighbours when free (+0 or +4 set: a lone free block looks allocated); no range checks.
+- Extra guest RAM: kExtraRamSize 40 MB (64 total, both builds) at 0x81800000 committed, added at the first
+  frame drawn (JoinExtraRam): fence 0x40 allocated at 0x81800000 (+0xC = old top block, top +8 = fence) + free
+  block after it, appended at list tail.
 - Crash log (runtime main.cpp LogGuestStack): PPC back chain from r1, saved LR at caller frame +4.
 
 ## Menus (advertiseD, RE 2026-12-12)

@@ -2,6 +2,23 @@
 
 Detalle de diseño e ingeniería inversa sacado de los comentarios del código (`runtime/src`). En el código queda un resumen y la referencia `notas_codigo.md#ancla`.
 
+## memory extra ram
+
+`runtime/src/memory.cpp`
+
+```
+Late stages leave the game heap little room (Lost Jungle: 2 MB free, biggest block 1.8 MB). At the
+first frame drawn, both builds give the heap the guest RAM above the console's 24 MB
+(kExtraRamSize, 40 MB: 64 MB in all; committed by MemoryInit, the game's OS still reports 24 MB): a block the heap
+(fn_80012994 / RwMalloc fn_800125F0 / free fn_800126C8) treats like its own. Heap: one free list
+in address order, head r13-0x6CB4 (0x8042C0AC), tail r13-0x6CB8 (0x8042C0A8); blocks of 0x20-byte
+headers {+0 prev free, +4 next free, +8 next block up, +0xC next block down, +0x10 size}, a block
+is free when +0 or +4 is set; allocations are cut from a free block's end, frees merge with free
+address neighbours. A fence block (allocated, never freed) at 0x81800000 keeps the top of the 24 MB
+from merging across the FST gap; the free block above it goes last in the free list (small
+mallocs search from the head, so the game's own memory is used first; big RwMallocs from the tail).
+```
+
 ## button_icons
 
 `runtime/src/button_icons.cpp`

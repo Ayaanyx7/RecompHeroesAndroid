@@ -6,6 +6,7 @@
 // Everything is cached for the life of the process (the menu uploads each image once). A thread
 // started at init decodes it all ahead, so the first opening does not wait for PNG decoding.
 #include "disc_assets.h"
+#include <aurora/recomp_bridge.h>
 #include "platform.h"
 #include "runtime.h"
 
@@ -25,28 +26,6 @@
 #include <vector>
 
 extern "C" {
-// Layout shared with lib/GXRuntime/graphics/aurora/lib/pc_menu.hpp.
-struct AuroraMenuImage {
-    const uint8_t* rgba;
-    uint32_t width, height;
-};
-struct AuroraMenuGlyph {
-    int16_t sheet;
-    uint16_t x0, x1;
-    uint16_t y0;
-};
-struct AuroraMenuFont {
-    AuroraMenuImage atlas[2];
-    int scale[2];
-    AuroraMenuGlyph glyphs[256];
-    float top, bottom;
-    float cap, base;
-};
-struct AuroraMenuAssets {
-    bool (*image)(const char* name, AuroraMenuImage* out);
-    bool (*word)(int lang, const char* id, const char* utf8, AuroraMenuImage* out);
-    bool (*font)(bool hd, AuroraMenuFont* out);
-};
 void aurora_pcmenu_set_assets(const AuroraMenuAssets* assets);
 }
 

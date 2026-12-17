@@ -2,6 +2,7 @@
 // applied on the game thread before PADRead.
 // Notas: docs/notas_codigo.md#coop
 #include <aurora/key_prompt.hpp>
+#include <aurora/recomp_bridge.h>
 #include <aurora/pad_prompt.hpp>
 #include <SDL3/SDL_gamepad.h>
 #include <SDL3/SDL_keyboard.h>
@@ -18,17 +19,6 @@
 #include "runtime.h"
 
 extern "C" {
-// Layout shared with lib/GXRuntime/graphics/aurora/lib/pc_menu.hpp.
-struct AuroraCoopState {
-    bool panel;            // the 2P mode list is on screen
-    int32_t pads;          // connected controllers (up to 4), by connection order
-    uint32_t pad_id[4];    // SDL joystick instance id (0x7FFFFFF0: the test input SH_AUTOINPUT)
-    int32_t pad_port[4];   // port it drives, -1 none
-    int32_t pad_type[4];   // PADControllerType
-    int32_t kb_port;       // port the keyboard drives, -1 none
-    int32_t start_key;     // SDL scancodes of the keyboard's START and GameCube X
-    int32_t x_key;
-};
 void aurora_coop_set_state(const AuroraCoopState* state);
 bool aurora_coop_take_assign(int32_t* p1, int32_t* p2);
 bool aurora_coop_menu_open();

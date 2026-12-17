@@ -534,24 +534,42 @@ std::filesystem::path g_card_path;
 uint8_t g_card_cmd[8];
 uint32_t g_card_ptr = 0;  // flash offset for the current read/program
 bool g_card_irq_enable = false;
-bool g_card_dirty = false;
 uint8_t g_card_status = 0x41;  // unlocked | ready
 
 uint64_t g_card_last_write = 0;  // timebase of the last flash change
-std::mutex g_card_io;            // serializes writes of the .raw file
+uint64_t g_card_next_try = 0;    // timebase before which no background save starts (game thread)
+uint64_t g_card_ver = 0;         // game thread: bumped by every flash change
+std::atomic<uint64_t> g_card_saved{0};  // version on disk (0: as loaded)
+std::mutex g_card_io;                   // serializes writes of the .raw file
 
-void CardWriteFile(const std::vector<uint8_t>& data) {
+// Writes a snapshot of version `ver` unless a newer one is already on disk (background saves can
+// finish in any order, the exit flush too). False when the file could not be written; the card
+// stays unsaved and is tried again.
+bool CardWriteFile(const std::vector<uint8_t>& data, uint64_t ver) {
     std::lock_guard lk(g_card_io);
+    if (ver <= g_card_saved.load(std::memory_order_acquire))
+        return true;
     std::error_code ec;
     std::filesystem::create_directories(g_card_path.parent_path(), ec);
     std::filesystem::path tmp = g_card_path;
     tmp += ".tmp";
+    bool ok = false;
     if (FILE* f = plat::Fopen(tmp, "wb")) {
-        const bool ok = std::fwrite(data.data(), 1, data.size(), f) == data.size();
-        std::fclose(f);
-        if (ok)
+        ok = std::fwrite(data.data(), 1, data.size(), f) == data.size();
+        ok = std::fclose(f) == 0 && ok;  // fclose flushes the last buffer: it can fail too
+        if (ok) {
             std::filesystem::rename(tmp, g_card_path, ec);  // atomic replace
+            ok = !ec;
+        }
+        if (!ok)
+            std::filesystem::remove(tmp, ec);
     }
+    if (!ok) {
+        Log("tarjeta: no se pudo guardar %s", g_card_path.string().c_str());
+        return false;
+    }
+    g_card_saved.store(ver, std::memory_order_release);
+    return true;
 }
 
 // A flash erase/program only marks the card dirty. Formatting or saving issues hundreds of
@@ -559,15 +577,16 @@ void CardWriteFile(const std::vector<uint8_t>& data) {
 // the game thread stalled the game (and starved audio: a loud pop). The file is written once
 // the card has been idle for a moment, from a snapshot, on a background thread.
 void CardMarkDirty() {
-    g_card_dirty = true;
+    ++g_card_ver;
     g_card_last_write = TimebaseNow();
 }
 
 void CardSaveIfIdle(uint64_t now) {
-    if (!g_card_dirty || g_card_path.empty() || now - g_card_last_write < kTimebaseHz / 4)
+    if (g_card_ver == g_card_saved.load(std::memory_order_acquire) || g_card_path.empty() ||
+        now - g_card_last_write < kTimebaseHz / 4 || now < g_card_next_try)
         return;
-    g_card_dirty = false;
-    std::thread([snapshot = g_card] { CardWriteFile(snapshot); }).detach();
+    g_card_next_try = now + kTimebaseHz * 2;  // at most one save each 2 s; a failed one retries
+    std::thread([snapshot = g_card, ver = g_card_ver] { CardWriteFile(snapshot, ver); }).detach();
 }
 
 uint32_t CardAddress() {
@@ -816,22 +835,27 @@ DolDiCommandResult DiExecute(void*, DolDiCommand* cmd) {
 
 // ---------------------------------------------------------------- AI
 uint32_t g_ai_cr = 0, g_ai_vr = 0, g_ai_scnt = 0, g_ai_it = 0;
-uint64_t g_ai_scnt_tb = 0;  // timebase when g_ai_scnt was last brought up to date
+uint64_t g_ai_scnt_tb = 0;   // timebase when g_ai_scnt was last brought up to date
+uint64_t g_ai_scnt_acc = 0;  // time since the last whole sample, in timebase ticks * rate (exact)
 
-// Streaming sample counter: runs while PSTAT is set, at 48 kHz (AISFR=1) or 32 kHz.
+// Streaming sample counter: runs while PSTAT is set, at 48 kHz (AISFR=1) or 32 kHz. A sample is
+// 843.75 timebase ticks at 48 kHz: the leftover is kept as ticks * rate, so the count never drifts.
 void AdvanceAiCounter(uint64_t now) {
     if (g_ai_cr & 1) {
         const uint64_t rate = (g_ai_cr & 2) ? 48000 : 32000;
-        const uint64_t samples = (now - g_ai_scnt_tb) * rate / kTimebaseHz;
+        g_ai_scnt_acc += (now - g_ai_scnt_tb) * rate;
+        g_ai_scnt_tb = now;
+        const uint64_t samples = g_ai_scnt_acc / kTimebaseHz;
         if (samples) {
+            g_ai_scnt_acc -= samples * kTimebaseHz;
             const uint32_t before = g_ai_scnt;
             g_ai_scnt += (uint32_t)samples;
-            g_ai_scnt_tb += samples * kTimebaseHz / rate;
             if ((g_ai_cr & 0x10) && before < g_ai_it && g_ai_scnt >= g_ai_it)
                 g_ai_cr |= 0x8;  // AIINT
         }
     } else {
         g_ai_scnt_tb = now;
+        g_ai_scnt_acc = 0;
     }
 }
 
@@ -865,10 +889,8 @@ uint16_t HostPadButtons(uint32_t port) {
 void SetMemoryCardPath(const std::filesystem::path& path) { g_card_path = path; }
 
 void MemoryCardFlush() {
-    if (g_card_dirty && !g_card_path.empty() && !g_card.empty()) {
-        g_card_dirty = false;
-        CardWriteFile(g_card);
-    }
+    if (g_card_ver != g_card_saved.load(std::memory_order_acquire) && !g_card_path.empty() && !g_card.empty())
+        CardWriteFile(g_card, g_card_ver);  // the latest: an older save finishing later is skipped
     std::lock_guard lk(g_card_io);  // wait for a background write still in flight
 }
 
@@ -1238,7 +1260,7 @@ void ppc_mmio_write(uint32_t ea, uint32_t value, uint32_t size) {
             AdvanceAiCounter(TimebaseNow());
             const uint32_t w1c = value & 0x8;
             g_ai_cr = (g_ai_cr & 0x8 & ~w1c) | (value & ~0x8u & 0x7F);
-            if (value & 0x20) g_ai_scnt = 0;
+            if (value & 0x20) g_ai_scnt = 0, g_ai_scnt_acc = 0;
             break;
         }
         case 0x04: g_ai_vr = value; break;

@@ -254,7 +254,7 @@ void ApplyHudMode() {
     const bool results = ms != 0u && Read32(ms + 0x38u) == 2u && action >= 12u && action <= 0x11u;
     // Split screen (2P: MODESWITCH +0x1E set): each viewport's HUD is built for its 4:3 half and
     // falls apart when anchored to the window edges: plain 4:3 there whatever the HUD mode.
-    const bool split = ms >= 0x80000000u && ms < 0x817FFFE0u && ppc_ld8(g_base, ms + 0x1Eu) != 0u;
+    const bool split = sh::IsGuestRam(ms, 0x20u) && ppc_ld8(g_base, ms + 0x1Eu) != 0u;
     gxruntime::gxcore::g_hud_widescreen =
         g_settings.hud_layout != 0 && gxruntime::gxcore::g_stage_active && !results && !split;
     gxruntime::gxcore::g_hud_area = g_settings.hud_layout == 1 ? 1.6f : 0.f;  // 16:10 area, or the window

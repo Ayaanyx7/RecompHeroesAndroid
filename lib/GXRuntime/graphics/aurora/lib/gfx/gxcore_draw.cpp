@@ -1502,7 +1502,7 @@ static bool submit_draw_plan_impl(const gxc::DrawPlan& plan) {
       static std::uint64_t s_movie_gen = 0;
       static std::uint32_t s_movie_w = 0, s_movie_h = 0;
       const gxc::MovieFrame mf = gxc::movie_frame();
-      if (mf.rgba != nullptr && ((mf.address ^ address) & 0x01FFFFFFu) == 0u) {
+      if (mf.rgba != nullptr && ((mf.address ^ address) & 0x3FFFFFFFu) == 0u) {
         if (mf.gen != s_movie_gen || !s_movie) {
           const ArrayRef<uint8_t> px{mf.rgba->data(), mf.rgba->size()};
           if (s_movie && s_movie_w == mf.w && s_movie_h == mf.h)
