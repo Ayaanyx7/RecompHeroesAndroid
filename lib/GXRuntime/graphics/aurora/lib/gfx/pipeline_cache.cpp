@@ -590,8 +590,16 @@ static PipelineRef find_pipeline_impl(ShaderType type, const PipelineConfig& con
   return hash;
 }
 
+// The file itself is damaged (the game killed while writing it, a power cut), not a passing error:
+// initialize_pipeline_cache starts it again.
+static bool g_pipelineCacheCorrupt = false;
+
 static void pipeline_cache_abort() {
   g_pipelineCacheBroken = true;
+  if (g_pipelineCacheDb != nullptr) {
+    const int err = sqlite3_errcode(g_pipelineCacheDb) & 0xFF;  // the failed call's primary code
+    g_pipelineCacheCorrupt = g_pipelineCacheCorrupt || err == SQLITE_CORRUPT || err == SQLITE_NOTADB;
+  }
   if (g_pipelineCacheLoadStmt != nullptr) {
     sqlite3_finalize(g_pipelineCacheLoadStmt);
     g_pipelineCacheLoadStmt = nullptr;
@@ -754,6 +762,10 @@ static void seed_pipeline_cache() {
   }
 }
 
+static std::filesystem::path pipeline_cache_db_path() {
+  return std::filesystem::path{reinterpret_cast<const char8_t*>(g_config.cachePath)} / "pipeline_cache.db";
+}
+
 static bool prepare_pipeline_cache_db() {
   if (g_pipelineCacheBroken) {
     return false;
@@ -762,7 +774,7 @@ static bool prepare_pipeline_cache_db() {
     return true;
   }
 
-  const auto path = fs_path_to_string(std::filesystem::path{reinterpret_cast<const char8_t*>(g_config.cachePath)} / "pipeline_cache.db");
+  const auto path = fs_path_to_string(pipeline_cache_db_path());
   auto ret = sqlite3_open(path.c_str(), &g_pipelineCacheDb);
   if (ret != SQLITE_OK) {
     Log.error("Failed to open pipeline cache database: {}", sqlite3_errmsg(g_pipelineCacheDb));
@@ -1188,7 +1200,8 @@ static size_t load_pipeline_cache_entries(ShaderType type, uint32_t configVersio
 
   if (ret != SQLITE_DONE) {
     Log.error("Failed to read pipeline cache rows: {}", sqlite3_errmsg(g_pipelineCacheDb));
-    pipeline_cache_abort();
+    pipeline_cache_abort();  // finalizes the statement: nothing left to reset
+    return acceptedRows;
   }
 
   sqlite3_reset(g_pipelineCacheLoadStmt);
@@ -1342,7 +1355,20 @@ void initialize_pipeline_cache() {
     g_pipelineThread = std::thread(pipeline_worker);
   }
 
-  const size_t loadedCount = load_pipeline_cache();
+  g_pipelineCacheCorrupt = false;
+  size_t loadedCount = load_pipeline_cache();
+  if (g_pipelineCacheBroken && g_pipelineCacheCorrupt) {
+    // Only a cache: a damaged one is started again (seeded from the bundled list as on a first
+    // run) instead of leaving the game without one on every launch from now on.
+    Log.warn("pipeline cache damaged: started again");
+    std::error_code ec;
+    const auto db = pipeline_cache_db_path();
+    for (const char* tail : {"", "-wal", "-shm", "-journal"})
+      std::filesystem::remove(std::filesystem::path{db}.concat(tail), ec);
+    g_pipelineCacheBroken = false;
+    g_pipelineCacheCorrupt = false;
+    loadedCount = load_pipeline_cache();
+  }
   if (!g_pipelineCacheBroken && loadedCount > 0) {
     g_gpuCachePrunePending = true;
   }
