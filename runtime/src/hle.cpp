@@ -129,7 +129,7 @@ void hle_OSResetSystem(PPCContext& ctx, uint8_t*) {
 void hle_ICFlashInvalidate(PPCContext&, uint8_t*) {}
 
 namespace gxruntime::gxcore {
-extern float g_perspective_x_scale;
+extern std::atomic<float> g_perspective_x_scale;  // same type as gxcore.hpp (the game thread reads it)
 }
 
 // Widescreen: widen the camera frustum side planes and corners by 1 / g_perspective_x_scale

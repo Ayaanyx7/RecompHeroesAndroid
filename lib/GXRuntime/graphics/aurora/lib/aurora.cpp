@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <array>
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -86,7 +87,15 @@ struct Job {
 std::string g_dir;
 std::vector<Window> g_windows;
 std::array<Slot, 16> g_slots;
-std::chrono::steady_clock::time_point g_start;
+// Start of the capture clock (steady_clock ns; 0 = not started). Set by init() on the render worker,
+// read by aurora_burst_elapsed() from the GX thread.
+std::atomic<int64_t> g_startNs{0};
+int64_t steady_ns() {
+  return std::max<int64_t>(1, std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                  std::chrono::steady_clock::now().time_since_epoch())
+                                  .count());
+}
+double since_start_s() { return double(steady_ns() - g_startNs.load(std::memory_order_acquire)) * 1e-9; }
 uint64_t g_frame = 0;
 uint32_t g_dropped = 0;
 bool g_init = false, g_enabled = false;
@@ -121,7 +130,7 @@ void writer() {
 
 void init() {
   g_init = true;
-  g_start = std::chrono::steady_clock::now();
+  g_startNs.store(steady_ns(), std::memory_order_release);
   const char* dir = std::getenv("SH_BURST_DIR");
   const char* spec = std::getenv("SH_BURST");
   if (dir == nullptr || spec == nullptr)
@@ -140,7 +149,7 @@ void init() {
     pos = end + 1;
   }
   g_enabled = !g_windows.empty();
-  g_start = std::chrono::steady_clock::now();
+  g_startNs.store(steady_ns(), std::memory_order_release);
   if (g_enabled)
     std::thread(writer).detach();
 }
@@ -167,7 +176,7 @@ void maybe_copy_tex(const wgpu::CommandEncoder& encoder, const wgpu::Texture& te
   if ((!g_enabled || !want_burst) && grab == nullptr)
     return;
   const uint64_t frame = want_burst ? g_frame++ : g_frame;
-  const double t = std::chrono::duration<double>(std::chrono::steady_clock::now() - g_start).count();
+  const double t = since_start_s();
   bool take = false;
   if (g_enabled && want_burst) {
     Window* win = nullptr;
@@ -275,9 +284,9 @@ void after_submit() {
 extern "C" unsigned long long aurora_burst_frame() { return burst::g_frame; }
 // Seconds since the first presented frame (the SH_BURST clock; -1 before it). Test hooks.
 extern "C" double aurora_burst_elapsed() {
-  if (!burst::g_init)
+  if (burst::g_startNs.load(std::memory_order_acquire) == 0)
     return -1.0;
-  return std::chrono::duration<double>(std::chrono::steady_clock::now() - burst::g_start).count();
+  return burst::since_start_s();
 }
 } // namespace aurora
 
@@ -863,15 +872,16 @@ void end_frame() noexcept {
     TracyPlotConfig("aurora: lastStorageSize", tracy::PlotFormatType::Memory, false, true, 0);
     TracyPlotConfig("aurora: lastTextureUploadSize", tracy::PlotFormatType::Memory, false, true, 0);
 
-    TracyPlot("aurora: queuedPipelines", static_cast<int64_t>(gfx::g_stats.queuedPipelines));
-    TracyPlot("aurora: createdPipelines", static_cast<int64_t>(gfx::g_stats.createdPipelines));
-    TracyPlot("aurora: drawCallCount", static_cast<int64_t>(gfx::g_stats.drawCallCount));
-    TracyPlot("aurora: mergedDrawCallCount", static_cast<int64_t>(gfx::g_stats.mergedDrawCallCount));
-    TracyPlot("aurora: lastVertSize", static_cast<int64_t>(gfx::g_stats.lastVertSize));
-    TracyPlot("aurora: lastUniformSize", static_cast<int64_t>(gfx::g_stats.lastUniformSize));
-    TracyPlot("aurora: lastIndexSize", static_cast<int64_t>(gfx::g_stats.lastIndexSize));
-    TracyPlot("aurora: lastStorageSize", static_cast<int64_t>(gfx::g_stats.lastStorageSize));
-    TracyPlot("aurora: lastTextureUploadSize", static_cast<int64_t>(gfx::g_stats.lastTextureUploadSize));
+    const AuroraStats tracyStats = aurora_get_stats();
+    TracyPlot("aurora: queuedPipelines", static_cast<int64_t>(tracyStats.queuedPipelines));
+    TracyPlot("aurora: createdPipelines", static_cast<int64_t>(tracyStats.createdPipelines));
+    TracyPlot("aurora: drawCallCount", static_cast<int64_t>(tracyStats.drawCallCount));
+    TracyPlot("aurora: mergedDrawCallCount", static_cast<int64_t>(tracyStats.mergedDrawCallCount));
+    TracyPlot("aurora: lastVertSize", static_cast<int64_t>(tracyStats.lastVertSize));
+    TracyPlot("aurora: lastUniformSize", static_cast<int64_t>(tracyStats.lastUniformSize));
+    TracyPlot("aurora: lastIndexSize", static_cast<int64_t>(tracyStats.lastIndexSize));
+    TracyPlot("aurora: lastStorageSize", static_cast<int64_t>(tracyStats.lastStorageSize));
+    TracyPlot("aurora: lastTextureUploadSize", static_cast<int64_t>(tracyStats.lastTextureUploadSize));
   });
 
 #endif

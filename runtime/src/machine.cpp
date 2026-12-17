@@ -7,6 +7,8 @@ namespace gxruntime::gxcore { extern std::uint64_t g_total_draws, g_total_vertic
 
 #include "platform.h"
 
+#include <aurora/gfx.h>
+
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
@@ -361,8 +363,6 @@ using namespace sh;
 
 namespace sh { extern uint32_t g_exc_count[16]; std::string DebugIrqState(); }
 extern uint32_t g_present_count;
-struct AuroraStatsView { uint32_t queued, created, draws; };
-extern "C" const AuroraStatsView* aurora_get_stats();
 static uint64_t g_idle_tb = 0;
 static std::atomic<uint64_t> g_idle_total_tb{0};  // never reset: perf.log idle share of a long frame
 double sh::GuestIdleSeconds() { return (double)g_idle_total_tb.load(std::memory_order_relaxed) / (double)kTimebaseHz; }
@@ -390,7 +390,7 @@ void ppc_interrupt_check(PPCContext& ctx, uint8_t*, uint32_t resume_pc) {
             Log("pc~%s lr=%s msr=%08X exc4=%u exc8=%u presents=%u retraces/s=%u draws=%u idle=%u%% frmode=%08X "
                 "perframe d=%llu v=%llu %s",
                 pc.c_str(), SymbolName(ctx.lr), ctx.msr, g_exc_count[4], g_exc_count[8], g_present_count,
-                retrace - last_retrace, aurora_get_stats()->draws, (unsigned)(g_idle_tb * 100 / kTimebaseHz), fr_mode,
+                retrace - last_retrace, aurora_get_stats().drawCallCount, (unsigned)(g_idle_tb * 100 / kTimebaseHz), fr_mode,
                 (unsigned long long)((td - last_draws) / np), (unsigned long long)((tv - last_verts) / np),
                 DebugIrqState().c_str());
             last_draws = td;

@@ -38,7 +38,7 @@ void aurora_set_recomp_menu(const AuroraRecompMenu* menu);
 void aurora_controls_apply(const char* pad, const char* keys);
 }
 namespace gxruntime::gxcore {
-extern float g_perspective_x_scale;
+extern std::atomic<float> g_perspective_x_scale;  // same type as gxcore.hpp (the game thread reads it)
 extern float g_perspective_min_width;
 extern std::uint32_t g_world_draw_count;
 extern std::uint32_t g_movie_draw_count;

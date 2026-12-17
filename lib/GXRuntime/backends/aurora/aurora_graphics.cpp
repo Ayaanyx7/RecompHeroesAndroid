@@ -244,18 +244,18 @@ void trace_close_and_log() {
 
 void trace_on_present() {
     if (g_trace_armed && trace_should_record()) {
-        const AuroraStats* stats = aurora_get_stats();
+        const AuroraStats stats = aurora_get_stats();
         gxruntime::aurora_recomp::trace::PresentStats ps{};
         ps.frame_index = static_cast<u32>(trace_current_frame());
-        ps.queued_pipelines = stats->queuedPipelines;
-        ps.created_pipelines = stats->createdPipelines;
-        ps.draw_call_count = stats->drawCallCount;
-        ps.merged_draw_call_count = stats->mergedDrawCallCount;
-        ps.last_vert_size = stats->lastVertSize;
-        ps.last_uniform_size = stats->lastUniformSize;
-        ps.last_index_size = stats->lastIndexSize;
-        ps.last_storage_size = stats->lastStorageSize;
-        ps.last_texture_upload_size = stats->lastTextureUploadSize;
+        ps.queued_pipelines = stats.queuedPipelines;
+        ps.created_pipelines = stats.createdPipelines;
+        ps.draw_call_count = stats.drawCallCount;
+        ps.merged_draw_call_count = stats.mergedDrawCallCount;
+        ps.last_vert_size = stats.lastVertSize;
+        ps.last_uniform_size = stats.lastUniformSize;
+        ps.last_index_size = stats.lastIndexSize;
+        ps.last_storage_size = stats.lastStorageSize;
+        ps.last_texture_upload_size = stats.lastTextureUploadSize;
         g_trace_writer.present_stats(ps);
     }
     if (g_trace_armed && g_present_count >= g_trace_last_frame)
@@ -669,26 +669,26 @@ void aurora_backend_present_impl(void) {
     ++gx_aurora::g_present_count;
     if (gx_aurora::g_frame_pacing_log &&
         (gx_aurora::g_present_count <= 10 || (gx_aurora::g_present_count % 60) == 0)) {
-        const AuroraStats* stats = aurora_get_stats();
+        const AuroraStats stats = aurora_get_stats();
         std::fprintf(stderr,
                      "[frame-pacing] frame=%llu fps=%.1f draws=%u "
                      "texture-upload=%u fifo=%llu\n",
-                     gx_aurora::g_present_count, aurora_get_fps(), stats->drawCallCount,
-                     stats->lastTextureUploadSize, gx_aurora::g_fifo_bytes);
+                     gx_aurora::g_present_count, aurora_get_fps(), stats.drawCallCount,
+                     stats.lastTextureUploadSize, gx_aurora::g_fifo_bytes);
     }
     if (gx_aurora::g_graphics_log) {
-        const AuroraStats* s = aurora_get_stats();
+        const AuroraStats s = aurora_get_stats();
         std::fprintf(stderr,
                      "[gfxN] present=%llu draws=%u merged=%u verts=%u indices=%u "
                      "fifo=%llu\n",
-                     gx_aurora::g_present_count, s->drawCallCount, s->mergedDrawCallCount,
-                     s->lastVertSize, s->lastIndexSize, gx_aurora::g_fifo_bytes);
+                     gx_aurora::g_present_count, s.drawCallCount, s.mergedDrawCallCount,
+                     s.lastVertSize, s.lastIndexSize, gx_aurora::g_fifo_bytes);
     }
 #if GXRUNTIME_HAS_AURORA_RECOMP
     gx_aurora::g_trace_present_scope_frame = gx_aurora::g_present_count;
     if (gx_aurora::g_shadow_frontend_enabled && !gx_aurora::g_gx_core_enabled) {
         gx_aurora::g_shadow_packet_sink.flush_assembly();
-        const AuroraStats* astats = aurora_get_stats();
+        const AuroraStats astats = aurora_get_stats();
         const unsigned long long fe_draw_total = gx_aurora::g_shadow_packet_sink.draw_packets();
         const unsigned long long fe_vtx_total = gx_aurora::g_shadow_packet_sink.vertex_inputs();
         const unsigned long long fe_zero_draw_total =
@@ -722,7 +722,7 @@ void aurora_backend_present_impl(void) {
             !have_prev ||
             (!gx_aurora::g_shadow_frontend_failed &&
              gx_aurora::g_shadow_prev_draws + gx_aurora::g_shadow_prev_zero_draws ==
-                 astats->drawCallCount);
+                 astats.drawCallCount);
         if (!draw_match)
             ++gx_aurora::g_shadow_draw_mismatch_frames;
         const unsigned long long vert_align_slack =
@@ -730,8 +730,8 @@ void aurora_backend_present_impl(void) {
         const bool vert_extent_match =
             !have_prev ||
             (!gx_aurora::g_shadow_frontend_failed &&
-             astats->lastVertSize >= gx_aurora::g_shadow_prev_rawvert &&
-             (astats->lastVertSize - gx_aurora::g_shadow_prev_rawvert) <=
+             astats.lastVertSize >= gx_aurora::g_shadow_prev_rawvert &&
+             (astats.lastVertSize - gx_aurora::g_shadow_prev_rawvert) <=
                  vert_align_slack);
         if (!vert_extent_match)
             ++gx_aurora::g_shadow_vert_extent_mismatch_frames;
@@ -760,7 +760,7 @@ void aurora_backend_present_impl(void) {
                          "fe_zdraws=%llu aurora_draws=%u match=%d "
                          "fe_verts=%llu mismatch_frames=%llu\n",
                          gx_aurora::g_shadow_prev_frame_index, gx_aurora::g_shadow_prev_draws,
-                         gx_aurora::g_shadow_prev_zero_draws, astats->drawCallCount,
+                         gx_aurora::g_shadow_prev_zero_draws, astats.drawCallCount,
                          draw_match ? 1 : 0, gx_aurora::g_shadow_prev_verts,
                          gx_aurora::g_shadow_draw_mismatch_frames);
             std::fprintf(stderr,
@@ -768,10 +768,10 @@ void aurora_backend_present_impl(void) {
                          "aurora_vertB=%u vmatch=%d vmiss=%llu | fe_idxB=%llu "
                          "aurora_idxB=%u | fe_storeB=%llu aurora_storeB=%u\n",
                          gx_aurora::g_shadow_prev_frame_index, gx_aurora::g_shadow_prev_rawvert,
-                         astats->lastVertSize, vert_extent_match ? 1 : 0,
+                         astats.lastVertSize, vert_extent_match ? 1 : 0,
                          gx_aurora::g_shadow_vert_extent_mismatch_frames,
-                         gx_aurora::g_shadow_prev_topoidx, astats->lastIndexSize,
-                         gx_aurora::g_shadow_prev_storage, astats->lastStorageSize);
+                         gx_aurora::g_shadow_prev_topoidx, astats.lastIndexSize,
+                         gx_aurora::g_shadow_prev_storage, astats.lastStorageSize);
         }
         gx_aurora::g_shadow_prev_frame_valid = true;
         gx_aurora::g_shadow_prev_frame_index = gx_aurora::g_present_count;
@@ -785,15 +785,15 @@ void aurora_backend_present_impl(void) {
     gx_aurora::trace_on_present();
 #endif
     if (gx_aurora::g_graphics_log && (gx_aurora::g_present_count <= 10 || gx_aurora::g_present_count % 60 == 0)) {
-        const AuroraStats* stats = aurora_get_stats();
+        const AuroraStats stats = aurora_get_stats();
         const auto& gx = aurora::gx::g_gxState;
         std::fprintf(stderr,
                      "[gfx] frame=%llu fifo=%llu draws=%u merged=%u verts=%u "
                      "uniforms=%u indices=%u textures=%u fps=%.1f\n",
-                     gx_aurora::g_present_count, gx_aurora::g_fifo_bytes, stats->drawCallCount,
-                     stats->mergedDrawCallCount, stats->lastVertSize,
-                     stats->lastUniformSize, stats->lastIndexSize,
-                     stats->lastTextureUploadSize, aurora_get_fps());
+                     gx_aurora::g_present_count, gx_aurora::g_fifo_bytes, stats.drawCallCount,
+                     stats.mergedDrawCallCount, stats.lastVertSize,
+                     stats.lastUniformSize, stats.lastIndexSize,
+                     stats.lastTextureUploadSize, aurora_get_fps());
         std::fprintf(
             stderr,
             "[gfx] parsed-state tev=%u texgen=%u chans=%u ind=%u cull=%u "

@@ -19,7 +19,7 @@ namespace gx_aurora {
 
 bool g_initialized = false;
 bool g_frame_open = false;
-bool g_should_quit = false;
+std::atomic<bool> g_should_quit{false};
 bool g_graphics_log = false;
 bool g_force_untextured = false;
 bool g_gx_core_enabled = true;

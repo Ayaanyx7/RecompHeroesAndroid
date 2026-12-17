@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstring>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -41,6 +42,30 @@ struct DrawData::Impl {
   ImDrawData drawData;
   std::vector<std::unique_ptr<ImDrawList>> drawLists;
 };
+
+// A frozen copy is read by the render worker, which often drops the last reference. Its lists use
+// ImGui's allocator, which counts into the context (IO.MetricsActiveAllocations) without a lock
+// while this thread builds the next frame: the copy comes back here and is freed at the next
+// freeze (or at shutdown), on the thread that owns the context.
+struct Retired {
+  void* data;
+  void (*free)(void*);
+};
+static std::mutex g_retiredMutex;
+static std::vector<Retired> g_retired;
+static void retire(void* data, void (*free)(void*)) noexcept {
+  std::lock_guard lock{g_retiredMutex};
+  g_retired.push_back(Retired{data, free});
+}
+static void free_retired() noexcept {
+  std::vector<Retired> retired;
+  {
+    std::lock_guard lock{g_retiredMutex};
+    retired.swap(g_retired);
+  }
+  for (const Retired& r : retired)
+    r.free(r.data);
+}
 
 void create_context() noexcept {
   IMGUI_CHECKVERSION();
@@ -94,6 +119,7 @@ void shutdown() noexcept {
     ImGui_ImplWGPU_Shutdown();
   }
   ImGui_ImplSDL3_Shutdown();
+  free_retired();
   ImGui::DestroyContext();
   for (const auto& texture : g_sdlTextures) {
     SDL_DestroyTexture(texture);
@@ -195,11 +221,14 @@ void new_frame(const AuroraWindowSize& size) noexcept {
 
 DrawData freeze() noexcept {
   ZoneScoped;
+  free_retired();
   ImGui::Render();
 
   auto* data = ImGui::GetDrawData();
   data->FramebufferScale = ImGui::GetIO().DisplayFramebufferScale;
-  auto frozen = std::make_shared<DrawData::Impl>();
+  std::shared_ptr<DrawData::Impl> frozen{new DrawData::Impl{}, [](DrawData::Impl* impl) {
+                                           retire(impl, [](void* p) { delete static_cast<DrawData::Impl*>(p); });
+                                         }};
   frozen->drawData = *data;
   frozen->drawLists.reserve(data->CmdListsCount);
   frozen->drawData.CmdLists.resize(data->CmdListsCount);

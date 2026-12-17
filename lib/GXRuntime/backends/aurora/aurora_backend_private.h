@@ -5,6 +5,8 @@
 #include "gxruntime/aurora_backend.h"
 #include "gxruntime/platform.h"
 #include <SDL3/SDL_audio.h>
+
+#include <atomic>
 #include <array>
 #include <chrono>
 #include <mutex>
@@ -73,7 +75,7 @@ namespace gx_aurora {
 
 extern bool g_initialized;
 extern bool g_frame_open;
-extern bool g_should_quit;
+extern std::atomic<bool> g_should_quit;  // set by the window thread, read by the game thread
 extern bool g_graphics_log;
 extern bool g_force_untextured;
 extern bool g_gx_core_enabled;

@@ -20,7 +20,7 @@ namespace gxruntime::gxcore {
 
 // Widescreen: horizontal scale applied to perspective projections whose viewport is at
 // least g_perspective_min_width EFB pixels wide (1 = untouched, 0.75 = 4:3 -> 16:9).
-extern float g_perspective_x_scale;
+extern std::atomic<float> g_perspective_x_scale;  // set by the settings, read by the game thread (camera)
 extern float g_perspective_min_width;
 // Perspective, full-width, z-writing draws seen so far (3D world content).
 extern std::uint32_t g_world_draw_count;

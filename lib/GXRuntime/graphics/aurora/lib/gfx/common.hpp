@@ -193,6 +193,10 @@ inline constexpr uint64_t StorageBufferSize = 8388608;   // 8mb
 inline constexpr uint64_t TextureUploadSize = 25165824;  // 24mb
 
 extern AuroraStats g_stats;
+// g_stats is updated by the render worker and the pipeline threads and read from any thread
+// (aurora_get_stats): each access is a relaxed atomic, the counters need no ordering.
+inline uint32_t stat_load(const uint32_t& field) noexcept { return __atomic_load_n(&field, __ATOMIC_RELAXED); }
+inline void stat_store(uint32_t& field, uint32_t value) noexcept { __atomic_store_n(&field, value, __ATOMIC_RELAXED); }
 // SH_ENC_STATS=1 (medición): llamadas de codificación por present en el render worker, media cada
 // 2000 presents en el log. Solo las cuenta el worker.
 struct EncStats {

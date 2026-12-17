@@ -1758,13 +1758,13 @@ void end_frame(EndFrameCallback callback) {
       g_enc = {};
     }
 
-    g_stats.drawCallCount = stats.drawCallCount;
-    g_stats.mergedDrawCallCount = stats.mergedDrawCallCount;
-    g_stats.lastVertSize = stats.lastVertSize;
-    g_stats.lastUniformSize = stats.lastUniformSize;
-    g_stats.lastIndexSize = stats.lastIndexSize;
-    g_stats.lastStorageSize = stats.lastStorageSize;
-    g_stats.lastTextureUploadSize = stats.lastTextureUploadSize;
+    stat_store(g_stats.drawCallCount, stats.drawCallCount);
+    stat_store(g_stats.mergedDrawCallCount, stats.mergedDrawCallCount);
+    stat_store(g_stats.lastVertSize, stats.lastVertSize);
+    stat_store(g_stats.lastUniformSize, stats.lastUniformSize);
+    stat_store(g_stats.lastIndexSize, stats.lastIndexSize);
+    stat_store(g_stats.lastStorageSize, stats.lastStorageSize);
+    stat_store(g_stats.lastTextureUploadSize, stats.lastTextureUploadSize);
     if (callback) {
       callback(encoder);
     }
@@ -2740,7 +2740,13 @@ void pop_debug_group() {
 #endif
 }
 
-const AuroraStats* aurora_get_stats() { return &aurora::gfx::g_stats; }
+AuroraStats aurora_get_stats() {
+  using aurora::gfx::stat_load;
+  const AuroraStats& s = aurora::gfx::g_stats;
+  return AuroraStats{stat_load(s.queuedPipelines), stat_load(s.createdPipelines),     stat_load(s.drawCallCount),
+                     stat_load(s.mergedDrawCallCount), stat_load(s.lastVertSize),     stat_load(s.lastUniformSize),
+                     stat_load(s.lastIndexSize),   stat_load(s.lastStorageSize),      stat_load(s.lastTextureUploadSize)};
+}
 
 void aurora_request_framebuffer_readback() { aurora::gfx::efb_readback::request(); }
 

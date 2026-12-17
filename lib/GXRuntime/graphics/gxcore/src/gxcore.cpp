@@ -22,7 +22,7 @@
 
 namespace gxruntime::gxcore {
 
-float g_perspective_x_scale = 1.f;
+std::atomic<float> g_perspective_x_scale{1.f};
 bool g_ui_smooth = false;
 int g_ui_filter = 1;  // HUD/menu art: 0 game sampling, 1 bilinear, 2 scale2x 4x upscale
 bool g_stage_active = false;
@@ -1832,7 +1832,7 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
         if (of)
           std::fprintf(of, "t=%.3f tex=%08X %ux%u f%u full=%d xs=%.3f verts=%u\n", t, draw.texture.address,
                        draw.texture.width, draw.texture.height, draw.texture.format, full_viewport ? 1 : 0,
-                       g_perspective_x_scale, plan.vertex_count);
+                       g_perspective_x_scale.load(), plan.vertex_count);
       }
     }
     if (g_perspective_x_scale != 1.f && full_viewport) {

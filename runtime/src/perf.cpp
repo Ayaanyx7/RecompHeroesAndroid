@@ -5,6 +5,8 @@
 #include "runtime.h"
 #include "platform.h"
 
+#include <aurora/gfx.h>
+
 #include <algorithm>
 #include <atomic>
 #include <cstdarg>
@@ -23,8 +25,6 @@
 #include <time.h>
 #endif
 
-struct AuroraStatsPerf { uint32_t queued, created, draws, merged, vert, uni, idx, stor, tex; };
-extern "C" const AuroraStatsPerf* aurora_get_stats();
 extern "C" void sh_texture_perf_take(unsigned* count, double ms[3]);
 extern "C" void dol_aurora_perf_take(double ms[2]);
 extern "C" void dol_aurora_fence_perf_take(unsigned* count, double* total_ms, double* max_ms);
@@ -586,8 +586,8 @@ void PerfGameFrame() {
 void PerfMenuMs(double ms) { g_menu_ms += ms; }
 
 uint32_t PipelinesQueued() {
-    const AuroraStatsPerf* st = aurora_get_stats();
-    return st ? st->queued : 0;
+    const AuroraStats st = aurora_get_stats();
+    return st.queuedPipelines;
 }
 
 // Render thread, once per presented frame.
@@ -595,8 +595,8 @@ void PerfPresent() {
     static double last = 0;
     static Second sec;
     const double t = Now();
-    const AuroraStatsPerf* st = aurora_get_stats();
-    const uint32_t created = st ? st->created : 0;
+    const AuroraStats st = aurora_get_stats();
+    const uint32_t created = st.createdPipelines;
     const uint32_t pipes = created - g_last_created.exchange(created);
     unsigned ntex = 0;
     double tms[3] = {};
@@ -608,7 +608,7 @@ void PerfPresent() {
     // Burst wall time: from the queue leaving 0 until it drains (frame resolution).
     static double q_start = 0;
     static uint32_t q_peak = 0;
-    const uint32_t queued = st ? st->queued : 0;
+    const uint32_t queued = st.queuedPipelines;
     if (queued != 0) {
         if (q_start == 0)
             q_start = t;
@@ -637,7 +637,7 @@ void PerfPresent() {
         }
         if (pn != 0 && t - pstart >= 0.5) {
             Line("%8.2f pipes  %u listos en %.0f ms | media %.1f ms, peor %.1f ms | cola %u | uber %u draws | %s", t,
-                 pn, (t - pstart) * 1000.0, ptotal / pn, pmax, st ? st->queued : 0, uber_draws, g_rel);
+                 pn, (t - pstart) * 1000.0, ptotal / pn, pmax, st.queuedPipelines, uber_draws, g_rel);
             pn = 0;
             uber_draws = 0;
             ptotal = pmax = 0;
@@ -658,7 +658,7 @@ void PerfPresent() {
         e.v[5] = float(imax);
         e.u[0] = pipes;
         e.u[1] = ntex;
-        e.u[2] = st ? st->draws : 0;
+        e.u[2] = st.drawCallCount;
         e.u[3] = std::min(in, 0xFFFu) << 20 | std::min(slot, 0x3FFu) << 10 | std::min(blk, 0x3FFu);
         DropPush(e);
         DropAnalyze();
@@ -667,7 +667,7 @@ void PerfPresent() {
         const double ms = (t - last) * 1000.0;
         if (ms > kSpikeMs)
             Line("%8.2f render %6.1f ms | pipes=%u (%u) tex=%uKB draws=%u | texnuevas=%u decode %.1f repl %.1f subida %.1f | parse %.1f present %.1f menu %.1f ms | %s",
-                 t, ms, pipes, st ? st->queued : 0, st ? st->tex / 1024u : 0, st ? st->draws : 0, ntex, tms[0], tms[1],
+                 t, ms, pipes, st.queuedPipelines, st.lastTextureUploadSize / 1024u, st.drawCallCount, ntex, tms[0], tms[1],
                  tms[2], rms[0], rms[1], menu, g_rel);
         Track(sec, "render", t, ms, pipes);
         static const bool avg_log = std::getenv("SH_PERF_AVG") != nullptr;
@@ -677,11 +677,11 @@ void PerfPresent() {
             // Frame staging buffers (GPU-mapped, fixed size): peak use this second, % of capacity
             // (verts 24 MB, uniforms 12 MB, indices 8 MB, storage 8 MB). Near 100 = draws dropped.
             static double b_v = 0, b_u = 0, b_i = 0, b_s = 0;
-            if (st) {
-                b_v = std::max(b_v, st->vert * 100.0 / 25165824.0);
-                b_u = std::max(b_u, st->uni * 100.0 / 12582912.0);
-                b_i = std::max(b_i, st->idx * 100.0 / 8388608.0);
-                b_s = std::max(b_s, st->stor * 100.0 / 8388608.0);
+            {
+                b_v = std::max(b_v, st.lastVertSize * 100.0 / 25165824.0);
+                b_u = std::max(b_u, st.lastUniformSize * 100.0 / 12582912.0);
+                b_i = std::max(b_i, st.lastIndexSize * 100.0 / 8388608.0);
+                b_s = std::max(b_s, st.lastStorageSize * 100.0 / 8388608.0);
             }
             {  // pacing at 60 on a 180 Hz display: presents not 3 refreshes apart (judder)
                 static long long s_slot = -1;
@@ -694,7 +694,7 @@ void PerfPresent() {
             a_present += rms[1];
             a_menu += menu;
             a_max = rms[0] + rms[1] > a_max ? rms[0] + rms[1] : a_max;
-            a_draws += st ? st->draws : 0;
+            a_draws += st.drawCallCount;
             ++a_n;
             if (a_start == 0)
                 a_start = t;

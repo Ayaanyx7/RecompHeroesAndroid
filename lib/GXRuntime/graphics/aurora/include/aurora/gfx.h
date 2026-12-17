@@ -28,7 +28,9 @@ typedef struct {
   uint32_t lastTextureUploadSize;
 } AuroraStats;
 
-const AuroraStats* aurora_get_stats();
+/* A copy of the counters, each one read atomically: the render worker and the pipeline threads
+   update them while any thread reads them. */
+AuroraStats aurora_get_stats(void);
 float aurora_get_fps();
 
 void aurora_enable_vsync(bool enabled);
