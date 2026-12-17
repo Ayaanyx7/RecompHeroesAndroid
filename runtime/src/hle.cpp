@@ -299,7 +299,7 @@ void hook_GXCopyDisp(PPCContext& ctx, uint8_t* base) {
     sh::CutsceneSkipFrame(ctx, base);
     if (const char* note = dol_aurora_interp_note())  // pace guard decisions (#96)
         Log("%s", note);
-    {  // Debug: SH_MEMDUMP_DIR=<dir> SH_MEMDUMP="s1,s2,..." writes MEM1 (24 MB) at those seconds.
+    {  // Debug: SH_MEMDUMP_DIR=<dir> SH_MEMDUMP="s1,s2,..." writes the guest RAM (64 MB) at those seconds.
         static const char* dir = std::getenv("SH_MEMDUMP_DIR");
         static const char* when = std::getenv("SH_MEMDUMP");
         static const auto t0 = std::chrono::steady_clock::now();
@@ -311,7 +311,7 @@ void hook_GXCopyDisp(PPCContext& ctx, uint8_t* base) {
             if (next < ts.size() && t >= ts[next]) {
                 char path[512];
                 std::snprintf(path, sizeof path, "%s/mem_%02zu.bin", dir, next);
-                if (FILE* f = std::fopen(path, "wb")) { std::fwrite(base + 0x80000000ull, 1, 24u << 20, f); std::fclose(f); }
+                if (FILE* f = std::fopen(path, "wb")) { std::fwrite(base + 0x80000000ull, 1, sh::kGuestRamSize, f); std::fclose(f); }
                 Log("memdump %zu at %.1fs", next, t);
                 ++next;
             }

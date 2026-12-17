@@ -1,10 +1,11 @@
 // Sonic Heroes Recomp - guest CPU context and primitives shared by the code HeroesRecomp
 // generates (ppc_recomp.*.cpp) and the native runtime.
 //
-// Guest memory model: one 4 GB host reservation `base`. Guest MEM1 (24 MB) is committed at
-// base + 0x80000000. The uncached mirror 0xC0000000 folds onto it by clearing bit 30.
-// Everything at or above 0xCC000000 (hardware registers, write-gather pipe, locked cache) goes
-// through the runtime's slow path.
+// Guest memory model: one 4 GB host reservation `base`. The guest RAM (64 MB: the console's 24 MB
+// and the heap's extra RAM) is one memory mapped twice, at base + 0x80000000 and at its uncached
+// mirror base + 0xC0000000 (plat::ReserveGuest), so the host address is base + ea. Everything at or
+// above 0xCC000000 (hardware registers, write-gather pipe, locked cache) goes through the runtime's
+// slow path in the functions [mmio] of recomp.ini lists.
 #pragma once
 
 #include <bit>

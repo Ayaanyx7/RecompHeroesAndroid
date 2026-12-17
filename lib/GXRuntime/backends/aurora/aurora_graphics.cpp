@@ -182,6 +182,7 @@ bool trace_open_now() {
                                      &available) &&
             data != nullptr && available >= sizeof header.game_id) {
             std::memcpy(header.game_id, data, sizeof header.game_id);
+            header.mem1_size = available;  // all the guest RAM from 0x80000000 (64 MB: the heap uses it all)
         }
     }
     if (!g_trace_writer.open(g_trace_path.c_str(), header)) {

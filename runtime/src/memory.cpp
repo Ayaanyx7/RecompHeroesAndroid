@@ -1,6 +1,6 @@
-// Guest memory: one 4 GB host reservation. MEM1 (24 MB) is committed at base + 0x80000000 and
-// is reached from both the cached (0x8xxxxxxx) and uncached (0xCxxxxxxx) mirrors because the
-// generated code masks addresses with 0xBFFFFFFF.
+// Guest memory: one 4 GB host reservation. The guest RAM (kGuestRamSize: the console's 24 MB and the
+// heap's extra RAM) is one memory mapped at base + 0x80000000 and at its uncached mirror
+// base + 0xC0000000 (plat::ReserveGuest): the generated code adds the address to base, no mask.
 #include "runtime.h"
 
 #include "platform.h"
