@@ -320,6 +320,23 @@ uint32_t clamp_scissor_coord(double value, uint32_t maximum) noexcept {
   return static_cast<uint32_t>(std::clamp(value, 0.0, static_cast<double>(maximum)));
 }
 
+// A lost or failed surface is configured again, as WebGPU asks for Lost; with none at all a new one is
+// made. Dropping the surface and making a new one for the window at once ended the game in D3D12:
+// the old flip swap chain still holds the window (E_ACCESSDENIED) and Dawn reports the device lost.
+// Without either, nothing reached the screen again (frozen picture while the game and its sound go
+// on) until a restart. At most twice a second while it keeps failing.
+static void request_surface_refresh(std::string_view why) {
+  static std::chrono::steady_clock::time_point s_last{};
+  static uint32_t s_requests = 0;
+  const auto now = std::chrono::steady_clock::now();
+  if (now - s_last < std::chrono::milliseconds(500))
+    return;
+  s_last = now;
+  if ((++s_requests & (s_requests - 1u)) == 0u)
+    Log.error("{}: surface configured again (request {})", why, s_requests);
+  window::push_custom_event(window::CustomEvent::RefreshSurface);
+}
+
 void set_present_viewport(const wgpu::RenderPassEncoder& pass, const gfx::Viewport& viewport, uint32_t surfaceWidth,
                           uint32_t surfaceHeight) noexcept {
   pass.SetViewport(viewport.left, viewport.top, viewport.width, viewport.height, viewport.znear, viewport.zfar);
@@ -645,7 +662,8 @@ void end_frame() noexcept {
     gfx::ptrace_mark(ptId, 2);
     gfx::render_worker::drain_submit();
     gfx::ptrace_mark(ptId, 3);
-    {  // debug: SH_SURFACE_LOSE=seconds releases the surface once, as a lost one (recovery test)
+    bool fakeLost = false;
+    {  // debug: SH_SURFACE_LOSE=seconds: the surface reports Lost once (recovery test)
       static const double s_lose = [] {
         const char* e = std::getenv("SH_SURFACE_LOSE");
         return e != nullptr ? std::atof(e) : -1.0;
@@ -655,8 +673,8 @@ void end_frame() noexcept {
       if (s_lose >= 0.0 && !s_lost &&
           std::chrono::duration<double>(std::chrono::steady_clock::now() - s_t0).count() >= s_lose) {
         s_lost = true;
-        Log.error("SH_SURFACE_LOSE: surface released");
-        webgpu::release_surface();
+        Log.error("SH_SURFACE_LOSE: surface lost");
+        fakeLost = true;
       }
     }
     wgpu::Texture currentTexture;
@@ -670,6 +688,8 @@ void end_frame() noexcept {
         g_surface.GetCurrentTexture(&surfaceTexture);
         surfaceStatus = surfaceTexture.status;
         gfx::ptrace_mark(ptId, 4);
+        if (fakeLost)
+          surfaceStatus = wgpu::SurfaceGetCurrentTextureStatus::Lost;
         if (surfaceStatus == wgpu::SurfaceGetCurrentTextureStatus::SuccessOptimal) {
           currentTexture = std::move(surfaceTexture.texture);
           currentView = currentTexture.CreateView();
@@ -804,8 +824,7 @@ void end_frame() noexcept {
                     std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - pf1).count(),
                     gfx::gpu_time_last_ms());
             } else {
-              Log.error("Surface present failed, releasing surface");
-              webgpu::release_surface();
+              request_surface_refresh("Surface present failed");
             }
           } else if (g_surface && !hold) {
             switch (surfaceStatus) {
@@ -818,9 +837,10 @@ void end_frame() noexcept {
               window::push_custom_event(window::CustomEvent::RefreshSurface);
               break;
             case wgpu::SurfaceGetCurrentTextureStatus::Lost:
+              request_surface_refresh("Surface texture is Lost");
+              break;
             case wgpu::SurfaceGetCurrentTextureStatus::Error:
-              Log.error("Surface texture is {}, releasing surface", magic_enum::enum_name(surfaceStatus));
-              webgpu::release_surface();
+              request_surface_refresh("Surface texture is Error");
               break;
             default:
               if (!window::is_presentable()) {
@@ -831,18 +851,7 @@ void end_frame() noexcept {
               break;
             }
           } else if (!g_surface && !hold && window::is_presentable()) {
-            // A released or failed surface is made again: without one nothing reaches the screen
-            // (frozen picture while the game and its sound go on) until a restart. At most twice a
-            // second while it keeps failing.
-            static std::chrono::steady_clock::time_point s_lastRequest{};
-            static uint32_t s_requests = 0;
-            const auto now = std::chrono::steady_clock::now();
-            if (now - s_lastRequest >= std::chrono::milliseconds(500)) {
-              s_lastRequest = now;
-              if ((++s_requests & (s_requests - 1u)) == 0u)
-                Log.error("No surface to present to: making a new one (request {})", s_requests);
-              window::push_custom_event(window::CustomEvent::RefreshSurface);
-            }
+            request_surface_refresh("No surface to present to");
           }
           gfx::after_submit();
         },
