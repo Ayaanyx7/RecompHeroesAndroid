@@ -73,6 +73,8 @@ static std::string pass_label(std::string_view kind) {
 // the frames of a load 7-9 MB, which grew every slot to 18 MB (90 MB for a few frames' worth). The
 // region stays at its floor; what does not fit goes to upload chunks of that frame (push_upload_chunk).
 // SH_STAGING_MAX=1: every slot at the maximum from the start (the old fixed size).
+// SH_STAGING_STRESS=1 (tests): every slot goes back to 64 KB regions each time it is mapped again, so
+// every frame starts small and grows while it is recorded (grow_recording_staging).
 // Notas: docs/notas_codigo.md#common-staging-sizes
 enum StagingRegion : size_t { StVerts, StUniforms, StIndices, StStorage, StTexture, StRegionCount };
 constexpr std::array<uint64_t, StRegionCount> StagingMax{VertexBufferSize, UniformBufferSize, IndexBufferSize,
@@ -188,6 +190,15 @@ enum class BufferMapState {
 static std::array<wgpu::Buffer, StagingBufferCount> g_stagingBuffers;
 static std::array<StagingLayout, StagingBufferCount> g_stagingLayout;  // each slot's regions (set while it is free)
 static std::array<std::atomic<uint64_t>, StRegionCount> g_stagingWant;  // the size slots are rebuilt at
+
+static bool staging_stress() {
+  static const bool on = [] {
+    const char* e = std::getenv("SH_STAGING_STRESS");
+    return e != nullptr && *e != '0';
+  }();
+  return on;
+}
+constexpr uint64_t StagingStressFloor = 64u << 10;
 
 // The sizes a slot should have now (each region the larger of its current want and floor).
 static StagingLayout staging_want() {
@@ -452,14 +463,18 @@ static void map_staging_buffer(size_t slot, bool releaseSlotOnCompletion = false
 
   // Outgrown (a region needs more than this slot has): a new buffer, mapped as it is made. The old
   // one is only released here, so the GPU work still reading it keeps it until done.
-  const StagingLayout want = staging_want();
+  StagingLayout want = staging_want();
+  if (staging_stress())  // back to the stress floor: the next frame in this slot grows again
+    for (size_t r = 0; r < StRegionCount; ++r)
+      want.size[r] = StagingMax[r] != 0 ? StagingStressFloor : 0;
   bool grow = false;
   for (size_t r = 0; r < StRegionCount; ++r)
-    grow = grow || want.size[r] > g_stagingLayout[slot].size[r];
+    grow = grow || want.size[r] > g_stagingLayout[slot].size[r] ||
+           (staging_stress() && want.size[r] != g_stagingLayout[slot].size[r]);
   if (grow) {
     StagingLayout l = g_stagingLayout[slot];
     for (size_t r = 0; r < StRegionCount; ++r)
-      l.size[r] = std::max(l.size[r], want.size[r]);
+      l.size[r] = staging_stress() ? want.size[r] : std::max(l.size[r], want.size[r]);
     const auto label = fmt::format("Staging Buffer {}", slot);
     const wgpu::BufferDescriptor desc{
         .label = label.c_str(),
@@ -1256,7 +1271,9 @@ void initialize() {
     return e != nullptr && *e != '0';
   }();
   for (size_t r = 0; r < StRegionCount; ++r)
-    g_stagingWant[r].store(std::max(g_stagingWant[r].load(), s_stagingMax ? StagingMax[r] : StagingFloor[r]));
+    g_stagingWant[r].store(std::max(g_stagingWant[r].load(), s_stagingMax    ? StagingMax[r]
+                                                             : staging_stress() ? std::min(StagingMax[r], StagingStressFloor)
+                                                                                : StagingFloor[r]));
   for (size_t i = 0; i < g_stagingBuffers.size(); ++i) {
     const auto label = fmt::format("Staging Buffer {}", i);
     g_stagingLayout[i] = staging_want();
@@ -2298,8 +2315,12 @@ static void render_pass(const wgpu::RenderPassEncoder& pass, FramePacket& frame,
     switch (cmd.type) {
     case CommandType::SetViewport: {
       const auto& vp = cmd.data.setViewport;
-      const float minDepth = gx::UseReversedZ ? 1.f - vp.zfar : vp.znear;
-      const float maxDepth = gx::UseReversedZ ? 1.f - vp.znear : vp.zfar;
+      // Depth in [0, 1], the hardware's 24-bit range and WebGPU's: the game's far plane (XF oz
+      // 16777216) comes out a float step past 1, a validation error (minDepth below 0, reversed Z).
+      const float znear = std::clamp(vp.znear, 0.f, 1.f);
+      const float zfar = std::clamp(vp.zfar, 0.f, 1.f);
+      const float minDepth = gx::UseReversedZ ? 1.f - zfar : znear;
+      const float maxDepth = gx::UseReversedZ ? 1.f - znear : zfar;
       ++g_enc.vp;
       pass.SetViewport(vp.left, vp.top, vp.width, vp.height, minDepth, maxDepth);
     } break;
@@ -2437,6 +2458,11 @@ static bool grow_recording_staging(size_t region, uint64_t need) {
   }
   g_stagingBuffers[slot].Unmap();
   g_stagingBuffers[slot] = std::move(buffer);
+  if (staging_stress()) {  // tests: proof the stress mode grows frames while they are recorded
+    static uint32_t grown = 0;
+    if ((++grown & 1023u) == 1u)
+      Log.info("SH_STAGING_STRESS: {} crecimientos a mitad de frame", grown);
+  }
   g_stagingLayout[slot] = l;
   return true;
 }

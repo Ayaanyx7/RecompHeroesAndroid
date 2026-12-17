@@ -1029,7 +1029,9 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
         std::getenv("SH_GL_NO_DEFER") == nullptr) {
       enableToggles.push_back("gl_defer");
     }
-    // Test hooks: SH_DAWN_TOGGLES / SH_DAWN_TOGGLES_OFF = comma-separated Dawn toggle names.
+#endif
+    // Test hooks: SH_DAWN_TOGGLES / SH_DAWN_TOGGLES_OFF = comma-separated Dawn toggle names (OFF also
+    // takes them out of the defaults: SH_DAWN_TOGGLES_OFF=skip_validation validates a release build).
     static std::vector<std::string> extraToggles[2];
     for (int i = 0; i < 2; ++i) {
       const char* env = std::getenv(i == 0 ? "SH_DAWN_TOGGLES" : "SH_DAWN_TOGGLES_OFF");
@@ -1043,10 +1045,12 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
           extraToggles[i].push_back(s.substr(pos, end - pos));
         pos = end + 1;
       }
-      for (const auto& t : extraToggles[i])
+      for (const auto& t : extraToggles[i]) {
+        if (i == 1)
+          std::erase_if(enableToggles, [&](const char* e) { return t == e; });
         (i == 0 ? enableToggles : disableToggles).push_back(t.c_str());
+      }
     }
-#endif
     wgpu::DawnTogglesDescriptor togglesDescriptor(wgpu::DawnTogglesDescriptor::Init{
         .nextInChain = &cacheDescriptor,
         .enabledToggleCount = enableToggles.size(),
