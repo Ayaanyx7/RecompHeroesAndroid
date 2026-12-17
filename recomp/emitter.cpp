@@ -297,7 +297,7 @@ bool Emitter::EmitInstruction(const Function& f, uint32_t pc, uint32_t raw, std:
     case 4:
         break;  // paired singles, below
     case 7:
-        Emit(o, "ctx.r[%u] = (uint32_t)((int32_t)ctx.r[%u] * (int32_t)%s);", d, a, IS.c_str());
+        Emit(o, "ctx.r[%u] = ctx.r[%u] * %s;", d, a, IS.c_str());  // modular: the low 32 bits, no signed overflow (UB)
         return true;
     case 8:
         Emit(o, "{ uint8_t ca = 1; ctx.r[%u] = ppc_adde(~ctx.r[%u], 0x%Xu, &ca); ctx.xer_ca = ca; }", d, a,
