@@ -454,6 +454,63 @@ static void pace_frame_start() {
   }
 }
 
+// Tests: SH_GPU_OOM_TEST="upload:1,staging:2" makes the first N attempts of each such allocation fail as
+// out of memory (upload = texture upload chunk, staging = staging buffer growth), to check the fallbacks.
+static bool forced_oom(const char* what, int attempt) {
+  static const std::string spec = [] {
+    const char* v = std::getenv("SH_GPU_OOM_TEST");
+    return std::string(v != nullptr ? v : "");
+  }();
+  if (spec.empty())
+    return false;
+  const std::string key = std::string(what) + ":";
+  const size_t at = spec.find(key);
+  return at != std::string::npos && attempt < std::atoi(spec.c_str() + at + key.size());
+}
+
+// A buffer, or a null one when the GPU has no memory for it. The device's uncaptured-error callback
+// ends the game on any error, an allocation failure too: it runs in an out-of-memory error scope so
+// the failure comes back here and the caller falls back.
+static wgpu::Buffer create_buffer_or_null(const wgpu::BufferDescriptor& desc, const char* what, int attempt = 0) {
+  static std::atomic<uint32_t> failures{0};
+  const auto logFailure = [&](std::string_view why) {  // the 1st, 2nd, 4th, 8th... failure: no flood
+    const uint32_t n = failures.fetch_add(1, std::memory_order_relaxed) + 1;
+    if ((n & (n - 1)) == 0)
+      Log.warn("{}: sin memoria de GPU para {} bytes ({} fallos): {}", what, desc.size, n, why);
+  };
+  if (forced_oom(what, attempt)) {
+    logFailure("SH_GPU_OOM_TEST");
+    return {};
+  }
+  g_device.PushErrorScope(wgpu::ErrorFilter::OutOfMemory);
+  wgpu::Buffer buffer = g_device.CreateBuffer(&desc);
+  bool oom = false;
+  const wgpu::Future future = g_device.PopErrorScope(
+      wgpu::CallbackMode::WaitAnyOnly,
+      [&](wgpu::PopErrorScopeStatus status, wgpu::ErrorType type, wgpu::StringView message) {
+        if (status == wgpu::PopErrorScopeStatus::Success && type != wgpu::ErrorType::NoError) {
+          oom = true;
+          logFailure(std::string_view(message));
+        }
+      });
+  g_instance.WaitAny(future, 1000000000ull);
+  return oom ? wgpu::Buffer{} : buffer;
+}
+
+static void wait_for_slot_progress(render_worker::FrameSlotPool& pool, size_t freeCount,
+                                   std::chrono::nanoseconds timeout);
+
+// Out of GPU memory: the frames already handed over are submitted and the GPU finishes them (their
+// upload chunks and staging buffers are freed once it is done), at most ~2 s.
+static void wait_gpu_frames_done() {
+  const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+  while (g_frameSlots.free_count() < FrameSlotCount - 1 && std::chrono::steady_clock::now() < until)
+    wait_for_slot_progress(g_frameSlots, FrameSlotCount - 1, std::chrono::milliseconds(5));
+  const wgpu::Future done = g_queue.OnSubmittedWorkDone(wgpu::CallbackMode::WaitAnyOnly,
+                                                        [](wgpu::QueueWorkDoneStatus, wgpu::StringView) {});
+  g_instance.WaitAny(done, 1000000000ull);
+}
+
 static void map_staging_buffer(size_t slot, bool releaseSlotOnCompletion = false) {
   auto expected = BufferMapState::Unmapped;
   if (!s_mappingStates[slot].compare_exchange_strong(expected, BufferMapState::Mapping, std::memory_order_acq_rel,
@@ -482,7 +539,7 @@ static void map_staging_buffer(size_t slot, bool releaseSlotOnCompletion = false
         .size = l.total(),
         .mappedAtCreation = true,
     };
-    if (wgpu::Buffer buffer = g_device.CreateBuffer(&desc)) {
+    if (wgpu::Buffer buffer = create_buffer_or_null(desc, "staging")) {
       g_stagingBuffers[slot] = std::move(buffer);
       g_stagingLayout[slot] = l;
       s_mappingStates[slot].store(BufferMapState::Mapped, std::memory_order_release);
@@ -707,7 +764,11 @@ static uint64_t push_upload_chunk(FramePacket& frame, uint64_t bytes) {
         .size = chunkSize,
         .mappedAtCreation = true,
     };
-    wgpu::Buffer buffer = g_device.CreateBuffer(&descriptor);
+    wgpu::Buffer buffer = create_buffer_or_null(descriptor, "upload");
+    if (!buffer) {  // no GPU memory: earlier frames done and freed, then once more
+      wait_gpu_frames_done();
+      buffer = create_buffer_or_null(descriptor, "upload", 1);
+    }
     auto* data = buffer ? static_cast<uint8_t*>(buffer.GetMappedRange(0, chunkSize)) : nullptr;
     if (data == nullptr) {
       Log.warn("texture upload chunk: could not make one of {} bytes, upload dropped", chunkSize);
@@ -2420,6 +2481,9 @@ static bool grow_recording_staging(size_t region, uint64_t need) {
   if (g_recordingFrame == nullptr || region >= StRegionCount || need > StagingMax[region])
     return false;
   FramePacket& f = *g_recordingFrame;
+  static uint64_t s_failedFrame = UINT64_MAX;  // no GPU memory: once a frame, not on every push
+  if (s_failedFrame == f.frameId)
+    return false;
   const size_t slot = f.stagingBuffer;
   const StagingLayout want = staging_want();
   StagingLayout l = g_stagingLayout[slot];
@@ -2434,9 +2498,11 @@ static bool grow_recording_staging(size_t region, uint64_t need) {
       .size = l.total(),
       .mappedAtCreation = true,
   };
-  wgpu::Buffer buffer = g_device.CreateBuffer(&desc);
-  if (!buffer)
+  wgpu::Buffer buffer = create_buffer_or_null(desc, "staging");
+  if (!buffer) {
+    s_failedFrame = f.frameId;
     return false;
+  }
   ByteBuffer* const regions[StRegionCount] = {&f.verts, &f.uniforms, &f.indices, &f.storage, &f.textureUpload};
   uint8_t* dst[StRegionCount] = {};
   for (size_t r = 0; r < StRegionCount; ++r) {
