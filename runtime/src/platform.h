@@ -56,6 +56,8 @@ bool FromRecompLauncher();
 // when the binary isn't inside its parent. Empty: not a launcher install. recompdata stays the launcher's.
 std::filesystem::path LauncherGameDir();
 FILE* Fopen(const std::filesystem::path& p, const char* mode);
+// Flushes `f` (C buffer and OS cache) to the disk: false on failure. Before replacing a file by rename.
+bool SyncFile(FILE* f);
 bool HasEnv(const char* name);
 std::filesystem::path PathFromUtf8(const std::string& s);
 std::filesystem::path FstName(const std::string& shift_jis);  // disc (Shift-JIS) name -> file name

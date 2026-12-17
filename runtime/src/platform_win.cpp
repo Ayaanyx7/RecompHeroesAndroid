@@ -5,6 +5,7 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include <io.h>
 #include <shellapi.h>
 
 #include <algorithm>
@@ -195,6 +196,10 @@ FILE* Fopen(const std::filesystem::path& p, const char* mode) {
         wmode[i] = (wchar_t)mode[i];
     wmode[i] = 0;
     return _wfopen(p.c_str(), wmode);
+}
+
+bool SyncFile(FILE* f) {
+    return std::fflush(f) == 0 && FlushFileBuffers((HANDLE)_get_osfhandle(_fileno(f))) != 0;
 }
 bool HasEnv(const char* name) { return GetEnvironmentVariableA(name, nullptr, 0) != 0; }
 std::filesystem::path PathFromUtf8(const std::string& s) {

@@ -209,6 +209,7 @@ std::filesystem::path UserDataDir() {
     return {};
 }
 FILE* Fopen(const std::filesystem::path& p, const char* mode) { return std::fopen(p.c_str(), mode); }
+bool SyncFile(FILE* f) { return std::fflush(f) == 0 && fsync(fileno(f)) == 0; }
 bool HasEnv(const char* name) { return std::getenv(name) != nullptr; }
 std::filesystem::path PathFromUtf8(const std::string& s) { return std::filesystem::path(s); }
 

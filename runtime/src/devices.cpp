@@ -556,7 +556,8 @@ bool CardWriteFile(const std::vector<uint8_t>& data, uint64_t ver) {
     bool ok = false;
     if (FILE* f = plat::Fopen(tmp, "wb")) {
         ok = std::fwrite(data.data(), 1, data.size(), f) == data.size();
-        ok = std::fclose(f) == 0 && ok;  // fclose flushes the last buffer: it can fail too
+        ok = plat::SyncFile(f) && ok;    // on the disk before the rename: a power cut keeps one whole card
+        ok = std::fclose(f) == 0 && ok;
         if (ok) {
             std::filesystem::rename(tmp, g_card_path, ec);  // atomic replace
             ok = !ec;
