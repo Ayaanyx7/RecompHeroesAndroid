@@ -316,9 +316,14 @@ void SettingsLoad(const std::filesystem::path& path) {
     // hud_16_9 (before 0.9.4) became hud: its value carries over instead of hud's default being added.
     if (auto it = kv.find("hud_16_9"); it != kv.end() && kv.find("hud") == kv.end())
         kv["hud"] = ParseBool(it->second) ? "16:9" : "4:3";
-    // pillarbox_2d (videos in 4:3 yes / no, before video_format): no = stretched, now 16:9.
-    if (auto it = kv.find("pillarbox_2d"); it != kv.end() && kv.find("video_format") == kv.end())
-        kv["video_format"] = ParseBool(it->second) ? "4:3" : "16:9";
+    // Before video_format: movie_fill_height (videos without black bars, dev builds only) = 10:7;
+    // pillarbox_2d (videos in 4:3 yes / no): no = stretched, now 16:9.
+    if (kv.find("video_format") == kv.end()) {
+        if (auto it = kv.find("movie_fill_height"); it != kv.end() && ParseBool(it->second))
+            kv["video_format"] = "10:7";
+        else if (auto it2 = kv.find("pillarbox_2d"); it2 != kv.end())
+            kv["video_format"] = ParseBool(it2->second) ? "4:3" : "16:9";
+    }
     AddMissingKeys(path, kv);
     Settings& s = g_settings;
     if (auto it = kv.find("aspect"); it != kv.end()) {
