@@ -293,13 +293,30 @@ gfx::Viewport map_logical_viewport(const gfx::Viewport& logicalViewport) noexcep
     return logicalViewport;
   }
 
-  const float scaleX = static_cast<float>(targetWidth) / static_cast<float>(logicalFbWidth);
-  const float scaleY = static_cast<float>(targetHeight) / static_cast<float>(logicalFbHeight);
+  // Edges are mapped, not origin and size: a viewport edge on the logical framebuffer's edge lands
+  // exactly on the target's edge, and the size is the smallest float whose sum with the origin
+  // reaches it. The rasterizer clips to the viewport rounded down: a right edge one float step
+  // short (3412.9998 of 3413, 16:9 at 4x with the 2D half-pixel stretch) lost the last column,
+  // left at the white EFB clear in menus.
+  const double scaleX = static_cast<double>(targetWidth) / static_cast<double>(logicalFbWidth);
+  const double scaleY = static_cast<double>(targetHeight) / static_cast<double>(logicalFbHeight);
+  const auto span = [](float from, float to) {
+    float size = to - from;
+    while (from + size < to)
+      size = std::nextafter(size, FLT_MAX);
+    return size;
+  };
+  const float left = static_cast<float>(logicalViewport.left * scaleX);
+  const float top = static_cast<float>(logicalViewport.top * scaleY);
+  const float right =
+      static_cast<float>((static_cast<double>(logicalViewport.left) + logicalViewport.width) * scaleX);
+  const float bottom =
+      static_cast<float>((static_cast<double>(logicalViewport.top) + logicalViewport.height) * scaleY);
   return {
-      .left = logicalViewport.left * scaleX,
-      .top = logicalViewport.top * scaleY,
-      .width = logicalViewport.width * scaleX,
-      .height = logicalViewport.height * scaleY,
+      .left = left,
+      .top = top,
+      .width = span(left, right),
+      .height = span(top, bottom),
       .znear = logicalViewport.znear,
       .zfar = logicalViewport.zfar,
   };
