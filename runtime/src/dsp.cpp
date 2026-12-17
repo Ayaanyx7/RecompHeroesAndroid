@@ -192,21 +192,20 @@ struct Fade {
 };
 std::vector<Fade> g_fades;
 constexpr int32_t kFadeLen = kAxFrame;  // 5 ms
-// Mixes fades into samples [from, kAxFrame) of this frame; a fade cut at the frame end goes on next frame.
-void MixFades(int from, std::vector<Fade>& fades) {
-    for (Fade& f : fades)
-        for (int i = from; i < kAxFrame && f.left > 0; i++, f.left--) {
-            g_mix_l[i] += f.l * f.left / kFadeLen;
-            g_mix_r[i] += f.r * f.left / kFadeLen;
-        }
+// Mixes a fade into samples [from, kAxFrame) of this frame; a fade cut at the frame end goes on next frame.
+void MixFade(int from, Fade& f) {
+    for (int i = from; i < kAxFrame && f.left > 0; i++, f.left--) {
+        g_mix_l[i] += f.l * f.left / kFadeLen;
+        g_mix_r[i] += f.r * f.left / kFadeLen;
+    }
 }
 void AddTail(int32_t l, int32_t r, int from = 0) {
     if (!(l | r))
         return;
-    std::vector<Fade> one{{l, r, kFadeLen}};
-    MixFades(from, one);
-    if (one[0].left > 0)
-        g_fades.push_back(one[0]);
+    Fade one{l, r, kFadeLen};
+    MixFade(from, one);
+    if (one.left > 0)
+        g_fades.push_back(one);
 }
 
 void ProcessVoice(const Voice& v) {
@@ -378,12 +377,14 @@ void ProcessVoice(const Voice& v) {
 void ProcessPbList(uint32_t addr) {
     ++g_depop_frame;
     {  // fades still going from earlier frames
-        std::vector<Fade> carry;
+        static std::vector<Fade> carry;  // kept between frames: both lists keep their capacity
+        carry.clear();
         carry.swap(g_fades);
-        MixFades(0, carry);
-        for (const Fade& f : carry)
+        for (Fade& f : carry) {
+            MixFade(0, f);
             if (f.left > 0)
                 g_fades.push_back(f);
+        }
     }
     for (int guard = 0; addr && guard < 256; guard++) {
         if (!GuestPtr(addr, 0xC0))

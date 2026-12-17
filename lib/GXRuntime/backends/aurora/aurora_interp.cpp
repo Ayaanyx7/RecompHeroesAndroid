@@ -753,48 +753,6 @@ void estimate_camera(const KeyIndex& by_key) {
     static const bool s_off = std::getenv("SH_INTERP_NOCAM") != nullptr;
     if (s_off || !g_prev->valid)
         return;
-    static KeyIndex count;
-    count.build(*g_cur);
-    struct Cand {
-        Affine d;
-        float weight, dist;
-    };
-    static std::vector<Cand> cand;
-    cand.clear();
-    // Spread the samples over the frame (the level first, objects and characters later).
-    const std::size_t stride = std::max<std::size_t>(1, g_cur->n / 256);
-    for (std::size_t i = 0; i < g_cur->n && cand.size() < 48; i += stride) {
-        const Entry& e = g_cur->e[i];
-        if (e.copy || !e.blend || count.find(e.key).size() != 1)
-            continue;
-        const KeyIndex::Span it = by_key.find(e.key);
-        if (it.size() != 1)
-            continue;
-        Affine inv, d;
-        if (!affine_inverse(g_prev->e[it[0]].pose.m, inv))
-            continue;
-        affine_mul(e.pose.m, inv, d);
-        const float dist = std::sqrt(e.pose.m[0][3] * e.pose.m[0][3] + e.pose.m[1][3] * e.pose.m[1][3] + e.pose.m[2][3] * e.pose.m[2][3]);
-        cand.push_back({d, 1.f + std::min(dist, 2000.f) / 200.f, dist});
-    }
-    int best = -1, best_votes = 0;
-    float best_score = 0.f;
-    for (std::size_t i = 0; i < cand.size(); ++i) {
-        int votes = 0;
-        float score = 0.f;
-        for (std::size_t j = 0; j < cand.size(); ++j) {
-            if (!affine_close(cand[i].d, cand[j].d, std::max(cand[i].dist, cand[j].dist)))
-                continue;
-            ++votes;
-            score += cand[j].weight;
-        }
-        if (score > best_score) {
-            best_score = score;
-            best_votes = votes;
-            best = static_cast<int>(i);
-        }
-    }
-    g_cam_votes = best_votes;
     // SH_INTERP_V2_TEST=1: the game's camera against the level's view (the farthest draw: the level on
     // the camera matrix, W = identity, its matrix is the view V). V_cam = F * inv(C), F = axis signs;
     // with this frame's camera (k=0), the previous one's (k=1: camera a frame behind) and the next
@@ -853,7 +811,7 @@ void estimate_camera(const KeyIndex& by_key) {
             std::memset(cnt, 0, sizeof cnt);
         }
     }
-    // interp v2 F0: the game's own camera (both frames have it) gives D exactly; the vote stays for
+    // interp v2 F0: the game's own camera (both frames have it) gives D exactly; the vote below stays for
     // frames without one (2P split, special stages, menus). SH_INTERP_CAMEXACT=0: the vote only.
     static const bool s_exact = [] {
         const char* e = std::getenv("SH_INTERP_CAMEXACT");
@@ -870,6 +828,49 @@ void estimate_camera(const KeyIndex& by_key) {
             return;
         }
     }
+    // No exact camera: vote among pieces drawn once in both frames (skipped above when it is exact).
+    static KeyIndex count;
+    count.build(*g_cur);
+    struct Cand {
+        Affine d;
+        float weight, dist;
+    };
+    static std::vector<Cand> cand;
+    cand.clear();
+    // Spread the samples over the frame (the level first, objects and characters later).
+    const std::size_t stride = std::max<std::size_t>(1, g_cur->n / 256);
+    for (std::size_t i = 0; i < g_cur->n && cand.size() < 48; i += stride) {
+        const Entry& e = g_cur->e[i];
+        if (e.copy || !e.blend || count.find(e.key).size() != 1)
+            continue;
+        const KeyIndex::Span it = by_key.find(e.key);
+        if (it.size() != 1)
+            continue;
+        Affine inv, d;
+        if (!affine_inverse(g_prev->e[it[0]].pose.m, inv))
+            continue;
+        affine_mul(e.pose.m, inv, d);
+        const float dist = std::sqrt(e.pose.m[0][3] * e.pose.m[0][3] + e.pose.m[1][3] * e.pose.m[1][3] + e.pose.m[2][3] * e.pose.m[2][3]);
+        cand.push_back({d, 1.f + std::min(dist, 2000.f) / 200.f, dist});
+    }
+    int best = -1, best_votes = 0;
+    float best_score = 0.f;
+    for (std::size_t i = 0; i < cand.size(); ++i) {
+        int votes = 0;
+        float score = 0.f;
+        for (std::size_t j = 0; j < cand.size(); ++j) {
+            if (!affine_close(cand[i].d, cand[j].d, std::max(cand[i].dist, cand[j].dist)))
+                continue;
+            ++votes;
+            score += cand[j].weight;
+        }
+        if (score > best_score) {
+            best_score = score;
+            best_votes = votes;
+            best = static_cast<int>(i);
+        }
+    }
+    g_cam_votes = best_votes;
     if (best >= 0 && best_votes >= 3) {
         g_cam = cand[best].d;
         g_cam_ok = affine_inverse(g_cam.m, g_cam_inv);
@@ -1387,23 +1388,26 @@ void pair_frames() {
             const std::uint64_t g = e.mh, pm = g_prev->e[s].mh;
             auto [fp, fresh_g] = first_pm.emplace(g, pm);
             split |= !fresh_g && fp->second != pm;
-            auto [v, fresh] = votes.emplace(mix(g, static_cast<std::uint32_t>(pm ^ (pm >> 32))), Vote{g, s, 0.f, misfit(e, s)});
+            auto [v, fresh] = votes.try_emplace(mix(g, static_cast<std::uint32_t>(pm ^ (pm >> 32))));
+            if (fresh)  // the first piece of a vote gives its source and misfit (later ones only add weight)
+                v->second = Vote{g, s, 0.f, misfit(e, s)};
             v->second.weight += static_cast<float>(std::max<std::uint32_t>(1u, e.plan.vertex_count));
         }
-        static std::unordered_map<std::uint64_t, float> best_w;
-        best_w.clear();
-        for (const auto& [key, v] : votes) {
-            auto [b, fresh] = best_src.emplace(v.group, std::make_pair(v.src, v.mf));
-            auto [w, wfresh] = best_w.emplace(v.group, v.weight);
-            if (fresh)
-                continue;
-            if (v.weight > w->second || (v.weight == w->second && v.mf < b->second.second)) {
-                b->second = {v.src, v.mf};
-                w->second = v.weight;
-            }
-        }
         static const bool s_nofix2 = std::getenv("SH_INTERP_NOFIX") != nullptr;
-        if ((split || orphan) && !best_src.empty() && !s_nofix2) {
+        if ((split || orphan) && !votes.empty() && !s_nofix2) {
+            // Winners only when some piece will use them (no split, no orphan: nothing to fix).
+            static std::unordered_map<std::uint64_t, float> best_w;
+            best_w.clear();
+            for (const auto& [key, v] : votes) {
+                auto [b, fresh] = best_src.emplace(v.group, std::make_pair(v.src, v.mf));
+                auto [w, wfresh] = best_w.emplace(v.group, v.weight);
+                if (fresh)
+                    continue;
+                if (v.weight > w->second || (v.weight == w->second && v.mf < b->second.second)) {
+                    b->second = {v.src, v.mf};
+                    w->second = v.weight;
+                }
+            }
             const auto apart = [](int x, int y) {
                 if (std::memcmp(g_prev->e[x].pose.m, g_prev->e[y].pose.m, sizeof(Pose::m)) != 0)
                     return true;
