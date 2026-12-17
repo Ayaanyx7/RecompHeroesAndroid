@@ -232,7 +232,7 @@ double g_period_ms = 1000.0 / 60.0;  // measured game frame period (EMA, log onl
 // The game logic runs on the emulated 60 Hz retrace: the blend steps by that, not by the (jittery)
 // arrival times of the frames.
 constexpr double kPeriodMs = 1000.0 / 60.0;
-bool g_done = true;        // the latest frame has been shown at alpha 1
+bool g_done = true;        // the latest frame is through: shown at alpha 1 (fractional cadence: its last step)
 bool g_first_pending = false;  // the latest frame has not been presented yet (full submit)
 bool g_retry = false;          // an in-between frame is due but no frame slot was free
 Clock::time_point g_next{};
@@ -243,11 +243,13 @@ Clock::time_point g_next{};
 // one before (the jitter at 180 FPS, seen in a 180 fps capture of the real display).
 int g_step = 0;  // presents of the shown frame so far (integer cadence)
 // Fractional cadence (#70) for rates that are not a whole multiple of 60 (144, 165): each present
-// advances the blend by 60/rate game-frames instead of following the clock, so the position steps
-// stay even. The frame-boundary present clamps to alpha 1 and carries the overshoot to the next
-// frame, keeping a constant step across frame boundaries.
-double g_fstep = 0.0;   // blend position of the shown frame in game-frame units (0..1)
-double g_carry = 0.0;   // overshoot past 1 carried into the next frame
+// advances the blend by 60/rate game-frames instead of following the clock. The position is a whole
+// count of 1/rate game-frames, so every step is exactly 60 of them, across frame boundaries too: a
+// frame is through when its next step would pass alpha 1 (not when it reaches 1), and the next frame
+// starts that step on. Clamping the boundary present to alpha 1 cut that step short and lengthened
+// the next (144 Hz: steps 0.20-1.80 of the even one).
+int g_phase = 0;  // blend position of the shown frame in 1/g_rate game-frames (alpha = g_phase / rate)
+int g_carry = 0;  // where the next frame starts (<= 0): the step that would have passed this one's end
 std::uint64_t g_merge_n = 0;      // 3D draws merged after pairing (interp.log)
 std::uint64_t g_split_n = 0;      // pieces of one object paired apart (cracks, interp.log)
 std::uint64_t g_adopt_n = 0;
@@ -2547,8 +2549,8 @@ void set_active(bool on) {
     g_ready_n = 0;
     g_done = true;
     g_step = 0;
-    g_fstep = 0.0;
-    g_carry = 0.0;
+    g_phase = 0;
+    g_carry = 0;
 }
 
 namespace {
@@ -2748,8 +2750,8 @@ void promote(bool newest = true) {
     g_first_pending = true;
     g_done = false;
     g_step = 0;
-    g_fstep = g_carry;  // continue the fractional cadence from where the last frame overshot
-    g_carry = 0.0;
+    g_phase = g_carry;  // continue the fractional cadence one even step after the last present
+    g_carry = 0;
 }
 
 // Present of a game frame: the recorded frame waits for its time (its retrace + g_lat_ms: the
@@ -2974,18 +2976,16 @@ void pump_body() {
         return;
     }
     float alpha;
+    bool through = false;  // fractional cadence: this frame's last present
     if (k != 0) {
         alpha = static_cast<float>(++g_step) / static_cast<float>(k);
     } else if (frac) {
-        g_fstep += 60.0 / static_cast<double>(g_rate);
-        if (g_fstep >= 0.999) {
-            g_carry = g_fstep - 1.0;  // show this frame fully, carry the overshoot to the next
-            if (g_carry < 0.0)
-                g_carry = 0.0;
-            alpha = 1.f;
-        } else {
-            alpha = static_cast<float>(g_fstep);
-        }
+        const int rate = g_rate;
+        g_phase += 60;
+        alpha = std::min(1.f, static_cast<float>(g_phase) / static_cast<float>(rate));
+        through = g_phase + 60 > rate;
+        if (through)
+            g_carry = std::min(0, g_phase - rate);  // (> 0 only if the rate dropped mid-frame)
     } else {
         // A first present that could not start early enough (its frame came late) reaches the screen
         // its extra cost after an in-between one would: blended for then, so the motion keeps its
@@ -2999,8 +2999,11 @@ void pump_body() {
         alpha = static_cast<float>((ms_between(g_cur->at, when) + sub_ms()) / kPeriodMs);
         alpha = std::max(alpha, 0.f);  // its time not reached yet (shown early): where the last one ended
     }
-    if (alpha >= 0.97f || g_snap_frame)
+    if (g_snap_frame || (!frac && alpha >= 0.97f)) {
         alpha = 1.f;
+        through = true;
+        g_carry = 0;
+    }
     if (g_first_pending) {
         g_first_pending = false;
         g_snap_n += g_snap_frame ? 1 : 0;
@@ -3031,7 +3034,7 @@ void pump_body() {
         g_again_max = std::max(g_again_max, ms);
         ++g_again_n;
     }
-    g_done = alpha >= 1.f;
+    g_done = frac ? through : alpha >= 1.f;
 }
 
 // How long the render thread may sleep waiting for FIFO before the next in-between frame.
