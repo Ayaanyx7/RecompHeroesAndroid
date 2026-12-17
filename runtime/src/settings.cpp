@@ -719,27 +719,23 @@ void SettingsUpdateFrame() {
         }
     }
     gxruntime::gxcore::g_perspective_x_scale = xs;
-    // Video playing (new FMV frames lately) in 4:3: black side bars over the EFB clear colour.
+    // Video or full-screen still in 4:3: black side bars over the EFB clear colour. Every video is a
+    // movieD object (REL 17, movie_player.cpp), so a video's bars last exactly while that module is
+    // linked; that also covers an ending video's last 14-41 s (the staff roll over black, after the
+    // video stops). A hold after the last video frame (30 frames) put the bars over the first half
+    // second of the title when a video ended or was skipped.
     static std::uint32_t s_movie_seen = 0;
-    // Off at the start: the boot logos' first frame gets its bars from aurora (aurora_set_logo_counter,
-    // #124); 30 frames on here covered the first second of PRESS START with skip_intro.
-    static int s_movie_hold = 0;
-    // Full-screen stills drawn in 4:3 count too (their texture is decoded once, then only drawn).
+    // Full-screen stills drawn in 4:3 count too (their texture is decoded once, then drawn every game
+    // frame; this runs once per game frame).
     const std::uint32_t movie_or_still = gxruntime::gxcore::g_movie_draw_count + gxruntime::gxcore::g_still_draw_count;
     static int s_full_recent = 0;  // a video frame or full-screen still in the last frames
     if (movie_or_still != s_movie_seen) {
         s_movie_seen = movie_or_still;
-        s_movie_hold = 30;
         s_full_recent = 3;
-    } else {
-        if (s_movie_hold > 0)
-            --s_movie_hold;
-        if (s_full_recent > 0)
-            --s_full_recent;
+    } else if (s_full_recent > 0) {
+        --s_full_recent;
     }
-    // Also while the movie module is linked: an ending video stops before the module does (its last
-    // 14-41 s, the staff roll over black) and the bars went away there, showing the white EFB clear.
-    const bool bars = s_movie_hold > 0 || MovieLoaded();
+    const bool bars = s_full_recent > 0 || MovieLoaded();
     // Menus (no level loaded) in 4:3 with the same bars; a video or still follows its own option.
     const bool menu43 = g_settings.menus_4x3 && !gxruntime::gxcore::g_stage_active && xs < 1.f;
     gxruntime::gxcore::g_menu_4x3 = menu43;
