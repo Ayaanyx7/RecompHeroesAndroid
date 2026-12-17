@@ -275,6 +275,9 @@ struct FrameOp {
   TextureCopy* textureCopy = nullptr;
   StagingHighWater highWater;
   std::vector<const TextureUpload*> textureUploads;
+  // The frame's staging buffer when this op was captured (grow_recording_staging may swap it later).
+  wgpu::Buffer staging;
+  StagingLayout stagingLayout{};
 };
 
 using RenderPassList = std::deque<RenderPass>;
@@ -547,6 +550,8 @@ static FrameOp capture_frame_op(FramePacket& frame, FrameOpType type, uint32_t i
                          : nullptr,
       .highWater = current_high_water(frame),
   };
+  op.staging = g_stagingBuffers[frame.stagingBuffer];
+  op.stagingLayout = g_stagingLayout[frame.stagingBuffer];
   op.textureUploads.reserve(op.highWater.textureUploadCount);
   for (size_t i = 0; i < op.highWater.textureUploadCount; ++i) {
     op.textureUploads.push_back(&frame.textureUploads[i]);
@@ -1541,7 +1546,8 @@ void finish() {
   }
 }
 
-static void encode_geom_copies(wgpu::CommandEncoder& cmd, const std::vector<GeomCopy>& copies, size_t stagingSlot);
+static void encode_geom_copies(wgpu::CommandEncoder& cmd, const std::vector<GeomCopy>& copies,
+                               const wgpu::Buffer& staging, const StagingLayout& layout);
 
 void end_frame(EndFrameCallback callback) {
   ZoneScoped;
@@ -1592,15 +1598,17 @@ void end_frame(EndFrameCallback callback) {
 #endif
 
   const size_t stagingSlot = frame.stagingBuffer;
-  render_worker::enqueue_end_frame(frameId, [frameSlot, stagingSlot, callback = std::move(callback)]() mutable {
+  render_worker::enqueue_end_frame(frameId, [frameSlot, stagingSlot, staging = g_stagingBuffers[stagingSlot],
+                                              stagingLayout = g_stagingLayout[stagingSlot],
+                                              callback = std::move(callback)]() mutable {
     auto& packet = g_framePackets[frameSlot];
-    g_stagingBuffers[stagingSlot].Unmap();
+    staging.Unmap();
     s_mappingStates[stagingSlot].store(BufferMapState::Unmapped, std::memory_order_release);
     auto encoder = std::move(packet.encoder);
     // After every pass of this frame (they drew these bytes from the shared buffers) and before
     // the next frame's passes (which draw them from the cache).
     if (encoder && !packet.geomCopies.empty())
-      encode_geom_copies(encoder, packet.geomCopies, stagingSlot);
+      encode_geom_copies(encoder, packet.geomCopies, staging, stagingLayout);
     const auto stats = packet.stats;
     recycle_command_lists(packet.renderPasses);
     packet = {};
@@ -1660,19 +1668,30 @@ GeometryMark geometry_mark() {
           static_cast<uint32_t>(f.indices.size()), static_cast<uint32_t>(f.storage.size())};
 }
 
+static bool grow_recording_staging(size_t region, uint64_t need);
+
 // Right after begin_frame: the previous present's first bytes (up to the mark) are still in the GPU
-// buffers at the same offsets; this frame starts after them and does not copy them again.
+// buffers at the same offsets; this frame starts after them and does not copy them again. The mark
+// can be past this frame's staging region when the previous present's slot had grown and this one
+// not yet: this slot grows now (skipping past the region aborted, 2026-12-17). If it cannot, only
+// what fits is kept (this present may then overwrite some of those bytes: a wrong picture, not a crash).
 void keep_geometry(const GeometryMark& m) {
   auto& f = current_frame_packet();
-  const auto keep = [](ByteBuffer& b, uint32_t n, uint32_t& copied) {
+  const auto keep = [](ByteBuffer& b, size_t region, uint32_t n, uint32_t& copied) {
+    if (!b.owned() && n > b.capacity() && !grow_recording_staging(region, n)) {
+      static uint32_t s_count = 0;
+      if (s_count++ % 1000 == 0)
+        Log.warn("keep_geometry: mark {} past staging region {} ({} bytes)", n, region, b.capacity());
+      n = static_cast<uint32_t>(b.capacity());
+    }
     if (b.size() < n)
       b.skip(n - b.size());
     copied = std::max(copied, n);
   };
-  keep(f.verts, m.verts, f.copied.verts);
-  keep(f.uniforms, m.uniforms, f.copied.uniforms);
-  keep(f.indices, m.indices, f.copied.indices);
-  keep(f.storage, m.storage, f.copied.storage);
+  keep(f.verts, StVerts, m.verts, f.copied.verts);
+  keep(f.uniforms, StUniforms, m.uniforms, f.copied.uniforms);
+  keep(f.indices, StIndices, m.indices, f.copied.indices);
+  keep(f.storage, StStorage, m.storage, f.copied.storage);
 }
 
 static void expire_cached_bind_groups() {
@@ -1694,9 +1713,8 @@ static void expire_cached_bind_groups() {
 
 static constexpr uint32_t align_down_copy_offset(uint32_t value) noexcept { return value & ~3u; }
 
-static void encode_geom_copies(wgpu::CommandEncoder& cmd, const std::vector<GeomCopy>& copies, size_t stagingSlot) {
-  const auto& staging = g_stagingBuffers[stagingSlot];
-  const StagingLayout& layout = g_stagingLayout[stagingSlot];
+static void encode_geom_copies(wgpu::CommandEncoder& cmd, const std::vector<GeomCopy>& copies,
+                               const wgpu::Buffer& staging, const StagingLayout& layout) {
   for (const auto& c : copies) {
     if (c.vsize != 0)
       cmd.CopyBufferToBuffer(staging, layout.offset(StVerts) + c.vsrc, g_geomVertexBuffer, c.vdst, c.vsize);
@@ -1705,7 +1723,7 @@ static void encode_geom_copies(wgpu::CommandEncoder& cmd, const std::vector<Geom
   }
 }
 
-static void copy_staging_buffer_range(wgpu::CommandEncoder& cmd, const FramePacket& frame, uint32_t& copied,
+static void copy_staging_buffer_range(wgpu::CommandEncoder& cmd, const wgpu::Buffer& staging, uint32_t& copied,
                                       uint32_t highWater, uint64_t stagingOffset, const wgpu::Buffer& dst) {
   if (highWater <= copied) {
     return;
@@ -1713,7 +1731,7 @@ static void copy_staging_buffer_range(wgpu::CommandEncoder& cmd, const FramePack
   const uint32_t copyStart = align_down_copy_offset(copied);
   const uint32_t copyEnd = AURORA_ALIGN(highWater, 4);
   ++g_enc.bufCopies;
-  cmd.CopyBufferToBuffer(g_stagingBuffers[frame.stagingBuffer], stagingOffset + copyStart, dst, copyStart,
+  cmd.CopyBufferToBuffer(staging, stagingOffset + copyStart, dst, copyStart,
                          copyEnd - copyStart);
   copied = highWater;
 }
@@ -1736,17 +1754,17 @@ static void copy_staging_to_high_water(wgpu::CommandEncoder& cmd, FramePacket& f
   }
   const webgpu::gpu_prof::Zone zone{cmd, "Staging copies"};
   const auto& highWater = op.highWater;
-  const StagingLayout& layout = g_stagingLayout[frame.stagingBuffer];
+  const StagingLayout& layout = op.stagingLayout;
   if (g_vertexStorageBuffer.Get() != g_vertexBuffer.Get()) {
     uint32_t copiedVerts = frame.copied.verts;
-    copy_staging_buffer_range(cmd, frame, copiedVerts, highWater.verts, layout.offset(StVerts), g_vertexStorageBuffer);
+    copy_staging_buffer_range(cmd, op.staging, copiedVerts, highWater.verts, layout.offset(StVerts), g_vertexStorageBuffer);
   }
-  copy_staging_buffer_range(cmd, frame, frame.copied.verts, highWater.verts, layout.offset(StVerts), g_vertexBuffer);
-  copy_staging_buffer_range(cmd, frame, frame.copied.uniforms, highWater.uniforms, layout.offset(StUniforms),
+  copy_staging_buffer_range(cmd, op.staging, frame.copied.verts, highWater.verts, layout.offset(StVerts), g_vertexBuffer);
+  copy_staging_buffer_range(cmd, op.staging, frame.copied.uniforms, highWater.uniforms, layout.offset(StUniforms),
                             g_uniformBuffer);
-  copy_staging_buffer_range(cmd, frame, frame.copied.indices, highWater.indices, layout.offset(StIndices),
+  copy_staging_buffer_range(cmd, op.staging, frame.copied.indices, highWater.indices, layout.offset(StIndices),
                             g_indexBuffer);
-  copy_staging_buffer_range(cmd, frame, frame.copied.storage, highWater.storage, layout.offset(StStorage),
+  copy_staging_buffer_range(cmd, op.staging, frame.copied.storage, highWater.storage, layout.offset(StStorage),
                             g_storageBuffer);
 
   if constexpr (UseTextureBuffer) {
@@ -1759,7 +1777,7 @@ static void copy_staging_to_high_water(wgpu::CommandEncoder& cmd, FramePacket& f
                   .bytesPerRow = AURORA_ALIGN(item.layout.bytesPerRow, 256),
                   .rowsPerImage = item.layout.rowsPerImage,
               },
-          .buffer = item.buffer ? item.buffer : g_stagingBuffers[frame.stagingBuffer],
+          .buffer = item.buffer ? item.buffer : op.staging,
       };
       ++g_enc.texCopies;
       cmd.CopyBufferToTexture(&buf, &item.tex, &item.size);
@@ -2312,23 +2330,77 @@ bool bind_pipeline(PipelineRef ref, const wgpu::RenderPassEncoder& pass) {
 
 // A mapped (not owned) staging buffer can't grow: ByteBuffer::resize would abort. Report it and
 // hand back an in-bounds range at 0; g_pushOverflow drops the draw that asked for it.
+// A region of the recording frame's staging buffer is full: the slot gets a bigger buffer now, so no
+// draw is dropped until later frames get one (a scene that suddenly pushes more: special stage 33 went
+// from 4 to 7.5 MB of vertices a frame, 2026-12-17). What the frame wrote is copied over at the same
+// offsets in each region; the ops already handed to the render worker keep the old buffer
+// (FrameOp::staging), unmapped here so the frame's submit can read it. Up to each region's maximum
+// (the old fixed size), as before.
+static bool grow_recording_staging(size_t region, uint64_t need) {
+  if (region < StRegionCount)
+    staging_need(region, need);  // next frames: room for it
+  if (g_recordingFrame == nullptr || region >= StRegionCount || need > StagingMax[region])
+    return false;
+  FramePacket& f = *g_recordingFrame;
+  const size_t slot = f.stagingBuffer;
+  const StagingLayout want = staging_want();
+  StagingLayout l = g_stagingLayout[slot];
+  for (size_t r = 0; r < StRegionCount; ++r)
+    l.size[r] = std::max(l.size[r], want.size[r]);
+  if (l.size[region] < need)
+    return false;
+  const auto label = fmt::format("Staging Buffer {}", slot);
+  const wgpu::BufferDescriptor desc{
+      .label = label.c_str(),
+      .usage = wgpu::BufferUsage::MapWrite | wgpu::BufferUsage::CopySrc,
+      .size = l.total(),
+      .mappedAtCreation = true,
+  };
+  wgpu::Buffer buffer = g_device.CreateBuffer(&desc);
+  if (!buffer)
+    return false;
+  ByteBuffer* const regions[StRegionCount] = {&f.verts, &f.uniforms, &f.indices, &f.storage, &f.textureUpload};
+  uint8_t* dst[StRegionCount] = {};
+  for (size_t r = 0; r < StRegionCount; ++r) {
+    if (l.size[r] == 0)
+      continue;
+    dst[r] = static_cast<uint8_t*>(buffer.GetMappedRange(l.offset(r), l.size[r]));
+    if (dst[r] == nullptr)
+      return false;
+  }
+  for (size_t r = 0; r < StRegionCount; ++r) {
+    if (dst[r] == nullptr)
+      continue;
+    const size_t used = regions[r]->size();
+    if (used != 0)
+      std::memcpy(dst[r], regions[r]->data(), used);
+    *regions[r] = ByteBuffer{dst[r], static_cast<size_t>(l.size[r])};
+    if (used != 0)  // skip(0) -> resize(0) would set the capacity to 0
+      regions[r]->skip(used);
+  }
+  g_stagingBuffers[slot].Unmap();
+  g_stagingBuffers[slot] = std::move(buffer);
+  g_stagingLayout[slot] = l;
+  return true;
+}
+
 static bool staging_overflow(const ByteBuffer& target, size_t length, size_t alignment) {
   if (target.owned())
     return false;
   const size_t begin = alignment != 0 ? AURORA_ALIGN(target.size(), alignment) : target.size();
   if (begin + length <= target.capacity())
     return false;
-  g_pushOverflow = true;
-  if (g_recordingFrame != nullptr) {  // next frames: room for it
+  if (g_recordingFrame != nullptr) {
     const FramePacket& f = *g_recordingFrame;
     const size_t region = &target == &f.verts      ? StVerts
                           : &target == &f.uniforms ? StUniforms
                           : &target == &f.indices  ? StIndices
                           : &target == &f.storage  ? StStorage
                                                    : StRegionCount;
-    if (region != StRegionCount)
-      staging_need(region, begin + length);
+    if (grow_recording_staging(region, begin + length))
+      return false;
   }
+  g_pushOverflow = true;
   static uint32_t s_count = 0;
   if (s_count++ % 1000 == 0)
     Log.warn("frame staging buffer full ({} + {} > {}): draw dropped ({} so far)", target.size(), length,
@@ -2372,9 +2444,11 @@ static Range map(ByteBuffer& target, size_t length, size_t alignment) {
 
 bool frame_has_room(size_t vertBytes, size_t indexBytes, size_t uniformBytes) {
   const FramePacket& f = current_frame_packet();
-  const auto fits = [](const ByteBuffer& b, size_t n) { return b.owned() || b.size() + n + 256 <= b.capacity(); };
-  if (fits(f.verts, vertBytes) && fits(f.indices, indexBytes) && fits(f.uniforms, uniformBytes) &&
-      fits(f.storage, uniformBytes))
+  const auto fits = [](const ByteBuffer& b, size_t region, size_t n) {
+    return b.owned() || b.size() + n + 256 <= b.capacity() || grow_recording_staging(region, b.size() + n + 256);
+  };
+  if (fits(f.verts, StVerts, vertBytes) && fits(f.indices, StIndices, indexBytes) &&
+      fits(f.uniforms, StUniforms, uniformBytes) && fits(f.storage, StStorage, uniformBytes))
     return true;
   static uint32_t s_skipped = 0;
   if (s_skipped++ % 1000 == 0)
