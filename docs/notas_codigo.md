@@ -1017,8 +1017,17 @@ region they go through their own buffer). Now each region starts at a floor (8/4
 grows: a frame that fills a region past half, or a push that does not fit, raises the wanted size
 to twice the use (whole MB, never above the old maximum); a slot is rebuilt at that size when it
 next comes free (map_staging_buffer: new buffer mapped at creation, the old one released, Dawn
-keeps it alive for GPU work still reading it). Only a push past the current size in one frame
-drops that draw (as before past 76 MB), and the next frames have room. Private RAM in a stage:
-stage 2 1167 -> 960 MB, stage 16 961 -> 738 MB (slots at 32-33 MB). SH_STAGING_MAX=1: the old
-fixed sizes (A/B).
+keeps it alive for GPU work still reading it). A push past the current size grows the recording
+slot in that frame (grow_recording_staging: new buffer, the bytes written so far copied, the old
+one unmapped; each FrameOp keeps the buffer and layout it was captured with), so nothing is
+dropped below the old maximum. Private RAM in a stage: stage 2 1167 -> 960 MB, stage 16
+961 -> 738 MB (slots at 32-33 MB). SH_STAGING_MAX=1: the old fixed sizes (A/B).
+
+Texture uploads do not grow the region (floor 4 MB). Measured per frame (4 runs, 30 s): in play
+~16 KB (p99 0.1 MB), an FMV frame 1.0 MB, a load 6.7-8.7 MB in 1-2 frames. Growing to twice the
+load left every slot at 13-18 MB (60-90 MB in RAM for those few frames). What does not fit goes
+to the frame's upload chunk (push_upload_chunk: 4 MB, or the upload's size if larger, mapped at
+creation, unmapped when the next one starts and at frame end, before the Submit); a load takes
+2-3 chunks, and Dawn frees them once the GPU read them. Staging in RAM 165 -> 95 MB; working set
+stage 2 577 -> 507 MB, stage 9 581 -> 492, stage 16 591 -> 516.
 ```

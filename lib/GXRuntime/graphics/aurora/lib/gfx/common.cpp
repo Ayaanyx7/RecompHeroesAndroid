@@ -69,13 +69,16 @@ static std::string pass_label(std::string_view kind) {
 // RAM, of which a frame used at most ~18 MB (2026-12-17: verts 5 MB, uniforms 1.8, indices 0.3,
 // storage 0, texture uploads 11.4 at loads, in 7 stages). A region filled past half, or that ran
 // out, raises the size every slot is rebuilt at when it next comes free, up to the maximum.
+// Texture uploads are the exception: in play a frame uploads ~16 KB, an FMV frame 1 MB, and only
+// the frames of a load 7-9 MB, which grew every slot to 18 MB (90 MB for a few frames' worth). The
+// region stays at its floor; what does not fit goes to upload chunks of that frame (push_upload_chunk).
 // SH_STAGING_MAX=1: every slot at the maximum from the start (the old fixed size).
 // Notas: docs/notas_codigo.md#common-staging-sizes
 enum StagingRegion : size_t { StVerts, StUniforms, StIndices, StStorage, StTexture, StRegionCount };
 constexpr std::array<uint64_t, StRegionCount> StagingMax{VertexBufferSize, UniformBufferSize, IndexBufferSize,
                                                           StorageBufferSize, UseTextureBuffer ? TextureUploadSize : 0};
 constexpr std::array<uint64_t, StRegionCount> StagingFloor{8u << 20, 4u << 20, 2u << 20, 1u << 20,
-                                                            UseTextureBuffer ? 12u << 20 : 0};
+                                                            UseTextureBuffer ? 4u << 20 : 0};
 struct StagingLayout {
   std::array<uint64_t, StRegionCount> size{};
   uint64_t offset(size_t region) const {
@@ -295,6 +298,12 @@ struct FramePacket {
   ByteBuffer indices;
   ByteBuffer storage;
   ByteBuffer textureUpload;
+  // Texture uploads past the textureUpload region: the frame's current upload chunk, mapped while
+  // the frame records (unmapped when the next one starts and at frame end, before the Submit).
+  wgpu::Buffer uploadChunk;
+  uint8_t* uploadChunkData = nullptr;
+  uint64_t uploadChunkSize = 0;
+  uint64_t uploadChunkUsed = 0;
   wgpu::CommandEncoder encoder;
   uint64_t frameId = 0;
   uint32_t frameIndex = 0;
@@ -655,6 +664,47 @@ void queue_texture_upload(TextureUpload upload) {
   current_frame_packet().textureUploads.emplace_back(std::move(upload));
 }
 
+// Unmaps the frame's upload chunk (its uploads only reach the GPU with the frame's Submit).
+static void close_upload_chunk(FramePacket& frame) {
+  if (frame.uploadChunkData == nullptr)
+    return;
+  frame.uploadChunk.Unmap();
+  frame.uploadChunkData = nullptr;
+}
+
+// Room for `bytes` in the frame's upload chunk, starting a new one (4 MB, or the upload's size if
+// larger) when it does not fit. Returns the offset, or UINT64_MAX if no buffer could be made.
+// A load's 7-9 MB past the region take 2-3 chunks instead of one buffer per texture; Dawn frees
+// each once the GPU has read it.
+static uint64_t push_upload_chunk(FramePacket& frame, uint64_t bytes) {
+  constexpr uint64_t ChunkSize = 4u << 20;
+  constexpr uint64_t Align = 256;  // as the rows: a valid copy offset for every texture format
+  const uint64_t at = AURORA_ALIGN(frame.uploadChunkUsed, Align);
+  if (frame.uploadChunkData == nullptr || at + bytes > frame.uploadChunkSize) {
+    close_upload_chunk(frame);
+    const uint64_t chunkSize = std::max(ChunkSize, AURORA_ALIGN(bytes, Align));
+    const wgpu::BufferDescriptor descriptor{
+        .label = "Texture Upload Chunk",
+        .usage = wgpu::BufferUsage::MapWrite | wgpu::BufferUsage::CopySrc,
+        .size = chunkSize,
+        .mappedAtCreation = true,
+    };
+    wgpu::Buffer buffer = g_device.CreateBuffer(&descriptor);
+    auto* data = buffer ? static_cast<uint8_t*>(buffer.GetMappedRange(0, chunkSize)) : nullptr;
+    if (data == nullptr) {
+      Log.warn("texture upload chunk: could not make one of {} bytes, upload dropped", chunkSize);
+      return UINT64_MAX;
+    }
+    frame.uploadChunk = std::move(buffer);
+    frame.uploadChunkData = data;
+    frame.uploadChunkSize = chunkSize;
+    frame.uploadChunkUsed = bytes;
+    return 0;
+  }
+  frame.uploadChunkUsed = at + bytes;
+  return at;
+}
+
 void queue_texture_upload_data(const uint8_t* data, uint32_t bytesPerRow, uint32_t rowsPerImage,
                                wgpu::TexelCopyTextureInfo tex, wgpu::Extent3D size) {
   const auto copyBytesPerRow = AURORA_ALIGN(bytesPerRow, 256);
@@ -679,28 +729,21 @@ void queue_texture_upload_data(const uint8_t* data, uint32_t bytesPerRow, uint32
   }
 
   const uint64_t uploadSize = copyBytesPerRow * rowsPerImage;
-  staging_need(StTexture, frame.textureUpload.size() + uploadSize);  // next frames: room for it in staging
-  const wgpu::BufferDescriptor descriptor{
-      .label = "Overflow Texture Upload Buffer",
-      .usage = wgpu::BufferUsage::MapWrite | wgpu::BufferUsage::CopySrc,
-      .size = uploadSize,
-      .mappedAtCreation = true,
-  };
-  auto buffer = g_device.CreateBuffer(&descriptor);
-  auto* dst = static_cast<uint8_t*>(buffer.GetMappedRange(0, uploadSize));
+  const uint64_t offset = push_upload_chunk(frame, uploadSize);
+  if (offset == UINT64_MAX)
+    return;  // could not make an upload buffer (logged): the texture keeps its old contents
+  uint8_t* dst = frame.uploadChunkData + offset;
   for (uint32_t row = 0; row < rowsPerImage; ++row) {
     memcpy(dst, data, bytesPerRow);
     data += bytesPerRow;
     dst += copyBytesPerRow;
   }
-  buffer.Unmap();
-
   const wgpu::TexelCopyBufferLayout layout{
-      .offset = 0,
+      .offset = offset,
       .bytesPerRow = bytesPerRow,
       .rowsPerImage = rowsPerImage,
   };
-  queue_texture_upload(TextureUpload{layout, std::move(tex), size, std::move(buffer)});
+  queue_texture_upload(TextureUpload{layout, std::move(tex), size, frame.uploadChunk});
 }
 
 void queue_texture_copy(wgpu::TexelCopyTextureInfo src, wgpu::TexelCopyTextureInfo dst, wgpu::Extent3D size) {
@@ -1581,7 +1624,8 @@ void end_frame(EndFrameCallback callback) {
   staging_need(StUniforms, frame.uniforms.size());
   staging_need(StIndices, frame.indices.size());
   staging_need(StStorage, frame.storage.size());
-  staging_need(StTexture, frame.textureUpload.size());
+  // Not the texture region: it stays at its floor (StagingFloor); peaks go to upload chunks.
+  close_upload_chunk(frame);
 
   const size_t frameSlot = g_recordingFrameSlot;
   const uint64_t frameId = frame.frameId;
