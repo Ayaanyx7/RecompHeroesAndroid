@@ -458,14 +458,18 @@ static void map_staging_buffer(size_t slot, bool releaseSlotOnCompletion = false
         .size = l.total(),
         .mappedAtCreation = true,
     };
-    g_stagingBuffers[slot] = g_device.CreateBuffer(&desc);
-    g_stagingLayout[slot] = l;
-    s_mappingStates[slot].store(BufferMapState::Mapped, std::memory_order_release);
-    if (releaseSlotOnCompletion) {
-      g_stagingSlots.release(slot);
+    if (wgpu::Buffer buffer = g_device.CreateBuffer(&desc)) {
+      g_stagingBuffers[slot] = std::move(buffer);
+      g_stagingLayout[slot] = l;
+      s_mappingStates[slot].store(BufferMapState::Mapped, std::memory_order_release);
+      if (releaseSlotOnCompletion) {
+        g_stagingSlots.release(slot);
+      }
+      g_stagingSlots.notify();  // wait_for_staging_buffer
+      return;
     }
-    g_stagingSlots.notify();  // wait_for_staging_buffer
-    return;
+    Log.warn("staging buffer {}: could not make one of {} bytes, keeping {}", slot, l.total(),
+             g_stagingLayout[slot].total());  // mapped again below at its size
   }
 
   g_stagingBuffers[slot].MapAsync(
@@ -1529,6 +1533,9 @@ bool begin_frame() {
   return true;
 }
 
+static bool grow_recording_staging(size_t region, uint64_t need);
+static bool staging_overflow(const ByteBuffer& target, size_t length, size_t alignment);
+
 void finish() {
   ZoneScoped;
   if (g_recordingFrame == nullptr) {
@@ -1537,7 +1544,10 @@ void finish() {
   ASSERT(!g_inOffscreen, "finish called while offscreen rendering is active");
   if (g_currentRenderPass != UINT32_MAX) {
     auto& frame = current_frame_packet();
-    frame.uniforms.append_zeroes(gx::MaxUniformSize);
+    // Room for a full-size read at the last uniform's offset. Through staging_overflow, which grows
+    // the region if the frame filled it: appending past the mapped region aborted.
+    if (!staging_overflow(frame.uniforms, gx::MaxUniformSize, 0))
+      frame.uniforms.append_zeroes(gx::MaxUniformSize);
     auto& pass = frame.renderPasses[g_currentRenderPass];
     pass.observable = true;
     pass.captureDepthSnapshot = true;
@@ -1668,7 +1678,6 @@ GeometryMark geometry_mark() {
           static_cast<uint32_t>(f.indices.size()), static_cast<uint32_t>(f.storage.size())};
 }
 
-static bool grow_recording_staging(size_t region, uint64_t need);
 
 // Right after begin_frame: the previous present's first bytes (up to the mark) are still in the GPU
 // buffers at the same offsets; this frame starts after them and does not copy them again. The mark
