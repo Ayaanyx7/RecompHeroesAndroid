@@ -319,8 +319,10 @@ void SettingsLoad(const std::filesystem::path& path) {
     // Before video_format: movie_fill_height (videos without black bars, dev builds only) = 10:7;
     // pillarbox_2d (videos in 4:3 yes / no): no = stretched, now 16:9.
     if (kv.find("video_format") == kv.end()) {
+        // movie_fill_height with pillarbox_2d = false: stretched and whole height, which is 16:9 now.
+        const auto pb = kv.find("pillarbox_2d");
         if (auto it = kv.find("movie_fill_height"); it != kv.end() && ParseBool(it->second))
-            kv["video_format"] = "10:7";
+            kv["video_format"] = pb != kv.end() && !ParseBool(pb->second) ? "16:9" : "10:7";
         else if (auto it2 = kv.find("pillarbox_2d"); it2 != kv.end())
             kv["video_format"] = ParseBool(it2->second) ? "4:3" : "16:9";
     }

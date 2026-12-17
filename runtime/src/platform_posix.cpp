@@ -10,6 +10,7 @@
 #include <time.h>
 #include <ucontext.h>
 #include <unistd.h>
+#include <cerrno>
 #if defined(__has_feature)
 #if __has_feature(thread_sanitizer)
 #define SH_TSAN_FIBERS 1
@@ -241,7 +242,15 @@ std::filesystem::path UserDataDir() {
     return {};
 }
 FILE* Fopen(const std::filesystem::path& p, const char* mode) { return std::fopen(p.c_str(), mode); }
-bool SyncFile(FILE* f) { return std::fflush(f) == 0 && fsync(fileno(f)) == 0; }
+// A file system without fsync (some FUSE / network mounts: EINVAL, ENOTSUP) still gets the file:
+// best effort there, or the card would never be saved.
+bool SyncFile(FILE* f) {
+    if (std::fflush(f) != 0)
+        return false;
+    if (fsync(fileno(f)) == 0)
+        return true;
+    return errno == EINVAL || errno == ENOTSUP || errno == EOPNOTSUPP || errno == EROFS;
+}
 bool HasEnv(const char* name) { return std::getenv(name) != nullptr; }
 std::filesystem::path PathFromUtf8(const std::string& s) { return std::filesystem::path(s); }
 

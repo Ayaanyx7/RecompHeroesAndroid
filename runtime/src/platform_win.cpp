@@ -198,8 +198,15 @@ FILE* Fopen(const std::filesystem::path& p, const char* mode) {
     return _wfopen(p.c_str(), wmode);
 }
 
+// A drive that cannot flush (some network / virtual drives: ERROR_INVALID_FUNCTION,
+// ERROR_NOT_SUPPORTED) still gets the file: best effort there, or the card would never be saved.
 bool SyncFile(FILE* f) {
-    return std::fflush(f) == 0 && FlushFileBuffers((HANDLE)_get_osfhandle(_fileno(f))) != 0;
+    if (std::fflush(f) != 0)
+        return false;
+    if (FlushFileBuffers((HANDLE)_get_osfhandle(_fileno(f))) != 0)
+        return true;
+    const DWORD err = GetLastError();
+    return err == ERROR_INVALID_FUNCTION || err == ERROR_NOT_SUPPORTED;
 }
 bool HasEnv(const char* name) { return GetEnvironmentVariableA(name, nullptr, 0) != 0; }
 std::filesystem::path PathFromUtf8(const std::string& s) {

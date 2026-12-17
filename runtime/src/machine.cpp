@@ -18,7 +18,7 @@ namespace gxruntime::gxcore { extern std::uint64_t g_total_draws, g_total_vertic
 #include <unordered_map>
 #include <vector>
 
-std::atomic<int32_t> g_ppc_irq_pending{0};
+PpcIrqFlag g_ppc_irq_pending;
 uint32_t g_rel_sec[64][32];
 
 namespace sh {
@@ -87,7 +87,7 @@ void TimerThread(void*) {
     plat::TimerResolution1ms();
     for (;;) {
         plat::SleepMs(1);
-        g_ppc_irq_pending.store(1, std::memory_order_release);
+        g_ppc_irq_pending.raise();
     }
 }
 }  // namespace
@@ -101,7 +101,7 @@ uint64_t TimebaseNow() {
     return HostTicksToTimebase(plat::Ticks() - g_qpc_start) + g_tb_offset;
 }
 
-void RaiseIrq() { g_ppc_irq_pending.store(1, std::memory_order_release); }
+void RaiseIrq() { g_ppc_irq_pending.raise(); }
 
 // Wakes the guest idle wait early (another host thread made an interrupt pending, e.g. the render
 // thread finishing a GX fence) instead of letting it sleep until its timer.
@@ -369,7 +369,7 @@ double sh::GuestIdleSeconds() { return (double)g_idle_total_tb.load(std::memory_
 void ppc_interrupt_check(PPCContext& ctx, uint8_t*, uint32_t resume_pc) {
     // Cleared with a full barrier before the interrupt state is read: a plain store could land after
     // those reads and wipe a RaiseIrq made in between (the interrupt waited for the next timer tick).
-    g_ppc_irq_pending.exchange(0, std::memory_order_acq_rel);
+    g_ppc_irq_pending.take();
     PollPeAsync();
     const uint64_t now = TimebaseNow();
     {

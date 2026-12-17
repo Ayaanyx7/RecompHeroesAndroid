@@ -88,9 +88,12 @@ std::deque<SubmitJob> g_subJobs;
 bool g_subBusy = false;
 bool g_subStop = false;
 std::atomic_bool g_subRunning = false;
-std::thread::id g_submitThreadId;
+// Set by the submit thread itself before its first job (only it can find its own id there), read
+// from any thread: atomic, relaxed.
+std::atomic<std::thread::id> g_submitThreadId{};
 
 void submit_main() {
+  g_submitThreadId.store(std::this_thread::get_id(), std::memory_order_relaxed);
 #ifdef _WIN32
   SetThreadDescription(GetCurrentThread(), L"render-submit");
   boost_thread();
@@ -135,7 +138,6 @@ void start_submit_thread() {
     g_subBusy = false;
   }
   g_submitThread = std::thread(submit_main);
-  g_submitThreadId = g_submitThread.get_id();
   g_subRunning = true;
 }
 
@@ -430,7 +432,7 @@ void enqueue_work(WorkCallback work) {
 void synchronize() {
   // El hilo de envío es parte del worker (release_surface tras un Present fallido): esperar al worker
   // desde ahí se bloquearía, porque el worker puede estar esperando a este hilo en drain_submit.
-  if (is_worker_thread() || std::this_thread::get_id() == g_submitThreadId) {
+  if (is_worker_thread() || std::this_thread::get_id() == g_submitThreadId.load(std::memory_order_relaxed)) {
     return;
   }
 
@@ -467,7 +469,7 @@ bool submit_async(uint64_t frameId) noexcept {
 }
 
 void post_submit(uint64_t frameId, WorkCallback job, bool async) {
-  if (!async || !g_subRunning || std::this_thread::get_id() == g_submitThreadId) {
+  if (!async || !g_subRunning || std::this_thread::get_id() == g_submitThreadId.load(std::memory_order_relaxed)) {
     drain_submit();
     job();
     return;
@@ -480,7 +482,7 @@ void post_submit(uint64_t frameId, WorkCallback job, bool async) {
 }
 
 void drain_submit() {
-  if (!g_subRunning || std::this_thread::get_id() == g_submitThreadId) {
+  if (!g_subRunning || std::this_thread::get_id() == g_submitThreadId.load(std::memory_order_relaxed)) {
     return;
   }
   ZoneScopedN("Drain submit");

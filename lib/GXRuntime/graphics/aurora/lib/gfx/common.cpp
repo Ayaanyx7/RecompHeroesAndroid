@@ -550,8 +550,11 @@ static void map_staging_buffer(size_t slot, bool releaseSlotOnCompletion = false
       g_stagingSlots.notify();  // wait_for_staging_buffer
       return;
     }
-    Log.warn("staging buffer {}: could not make one of {} bytes, keeping {}", slot, l.total(),
-             g_stagingLayout[slot].total());  // mapped again below at its size
+    // No GPU memory for a while: tried again at each remap; told at powers of two, not every frame.
+    static std::atomic<uint32_t> s_kept{0};
+    if (const uint32_t n = s_kept.fetch_add(1, std::memory_order_relaxed) + 1; (n & (n - 1u)) == 0u)
+      Log.warn("staging buffer {}: could not make one of {} bytes, keeping {} ({} times)", slot, l.total(),
+               g_stagingLayout[slot].total(), n);  // mapped again below at its size
   }
 
   g_stagingBuffers[slot].MapAsync(
@@ -765,14 +768,25 @@ static uint64_t push_upload_chunk(FramePacket& frame, uint64_t bytes) {
         .size = chunkSize,
         .mappedAtCreation = true,
     };
-    wgpu::Buffer buffer = create_buffer_or_null(descriptor, "upload");
-    if (!buffer) {  // no GPU memory: earlier frames done and freed, then once more
-      wait_gpu_frames_done();
-      buffer = create_buffer_or_null(descriptor, "upload", 1);
+    // No GPU memory: earlier frames done and freed, then once more. Once a frame: after that the
+    // frame's other uploads are dropped at once (a wait per texture stalled the game for seconds);
+    // they are not cached, so the next frame uploads them again.
+    static std::atomic<uint64_t> s_failedFrame{UINT64_MAX};
+    wgpu::Buffer buffer;
+    if (s_failedFrame.load(std::memory_order_relaxed) != frame.frameId) {
+      buffer = create_buffer_or_null(descriptor, "upload");
+      if (!buffer) {
+        wait_gpu_frames_done();
+        buffer = create_buffer_or_null(descriptor, "upload", 1);
+      }
+      if (!buffer)
+        s_failedFrame.store(frame.frameId, std::memory_order_relaxed);
     }
     auto* data = buffer ? static_cast<uint8_t*>(buffer.GetMappedRange(0, chunkSize)) : nullptr;
     if (data == nullptr) {
-      Log.warn("texture upload chunk: could not make one of {} bytes, upload dropped", chunkSize);
+      static std::atomic<uint32_t> s_dropped{0};
+      if (const uint32_t n = s_dropped.fetch_add(1, std::memory_order_relaxed) + 1; (n & (n - 1u)) == 0u)
+        Log.warn("texture upload chunk: could not make one of {} bytes, upload dropped ({} so far)", chunkSize, n);
       g_uploadFailures.fetch_add(1, std::memory_order_relaxed);
       return UINT64_MAX;
     }
@@ -1841,7 +1855,9 @@ static void expire_cached_bind_groups(uint32_t frameIndex) {
 
   ZoneScoped;
   for (auto it = g_cachedBindGroups.begin(); it != g_cachedBindGroups.end();) {
-    if (frameIndex - it->second.lastUsedFrame > BindGroupCacheRetainFrames) {
+    // Signed: the GX thread records ahead of the worker, so an entry it marked for a later frame is
+    // newer than this sweep (unsigned, N - (N+1) wrapped to 4e9 and erased bind groups still in use).
+    if (static_cast<int32_t>(frameIndex - it->second.lastUsedFrame) > static_cast<int32_t>(BindGroupCacheRetainFrames)) {
       g_cachedBindGroups.erase(it++);
     } else {
       ++it;

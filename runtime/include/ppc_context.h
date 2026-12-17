@@ -127,9 +127,17 @@ void ppc_mmio_write64(uint32_t ea, uint64_t value);
 
 void ppc_call_indirect(PPCContext& ctx, uint8_t* base, uint32_t target);
 void ppc_interrupt_check(PPCContext& ctx, uint8_t* base, uint32_t resume_pc);
-// Set by any host thread (timer, RaiseIrq), cleared by the game thread at its next check. Atomic:
-// a plain read in the generated code (`if (g_ppc_irq_pending)`) is still one mov on x86.
-extern std::atomic<int32_t> g_ppc_irq_pending;
+// Set by any host thread (timer, RaiseIrq), cleared by the game thread at its next check
+// (ppc_interrupt_check: exchange with acq_rel, the synchronisation point). The generated code tests
+// it at every backward branch (`if (g_ppc_irq_pending)`): that test is a relaxed load, so the
+// compiler keeps optimising around it (a plain std::atomic read is seq_cst, a barrier to LLVM).
+struct PpcIrqFlag {
+    std::atomic<int32_t> value{0};
+    explicit operator bool() const noexcept { return value.load(std::memory_order_relaxed) != 0; }
+    void raise() noexcept { value.store(1, std::memory_order_release); }
+    int32_t take() noexcept { return value.exchange(0, std::memory_order_acq_rel); }
+};
+extern PpcIrqFlag g_ppc_irq_pending;
 
 uint32_t ppc_mfspr(PPCContext& ctx, uint32_t spr);
 void ppc_mtspr(PPCContext& ctx, uint8_t* base, uint32_t spr, uint32_t value);
