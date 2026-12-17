@@ -86,7 +86,8 @@ struct Word {
     bool art = false;   // letters over disc art: the boxes are cleaned, the texture upscaled, the layer on top
     int period = 0;     // "art/<p>": a bar of repeating cells, rebuilt from the same cell column p, 2p... away
     std::vector<Box> boxes;
-    std::vector<uint8_t> rgba;  // the player's texture, decoded here
+    PackedPtr src;              // the player's texture, decoded here, packed (379 words: 20 MB of RGBA);
+                                // FindWord and Build unpack it
     PackedPtr hd;               // built ahead (g_pack_mu); valid for these exact texels
 };
 
@@ -201,6 +202,7 @@ void Load(LangWords& L) {
     std::string all(txt.begin(), txt.end());
     size_t pos = 0;
     int found = 0, missing = 0;
+    size_t src_raw = 0, src_packed = 0;
     while (pos < all.size()) {
         size_t end = all.find('\n', pos);
         if (end == std::string::npos)
@@ -247,11 +249,18 @@ void Load(LangWords& L) {
         wd.layer = LayerPath(L.dir, id);
         wd.arc = arc;
         wd.w = w, wd.h = h;
-        wd.rgba = std::move(dt.rgba);
+        wd.src = Pack(dt.rgba, w, h);
+        if (!wd.src) {
+            Log("menu words: %s no se pudo comprimir", layer.c_str());
+            ++missing;
+            continue;
+        }
+        src_raw += dt.rgba.size(), src_packed += wd.src->z.size();
         L.words.emplace(XXH3_64bits(texels.data(), texels.size()), std::move(wd));
         ++found;
     }
-    Log("menu words: %s%d texturas HD (%d no encontradas en el disco)", L.dir.c_str() + 11, found, missing);
+    Log("menu words: %s%d texturas HD (%d no encontradas en el disco), originales %.1f MB en %.1f MB",
+        L.dir.c_str() + 11, found, missing, src_raw / 1048576.0, src_packed / 1048576.0);
     LoadMissions(L);
     L.ready.store(found > 0 || !L.missions.empty(), std::memory_order_release);
 }
@@ -600,10 +609,11 @@ void Build(LangWords& L) {
                      [](const Word* x, const Word* y) { return ArcRank(x->arc) < ArcRank(y->arc); });
     size_t raw = 0, packed = 0;
     int words = 0, missions = 0;
+    std::vector<uint8_t> src;
     for (Word* wd : order) {
         std::vector<uint8_t> out;
-        uint32_t ow = 0, oh = 0;
-        if (!ComposeWord(*wd, wd->rgba.data(), out, ow, oh))
+        uint32_t ow = 0, oh = 0, sw = 0, sh = 0;
+        if (!Unpack(*wd->src, src, sw, sh) || !ComposeWord(*wd, src.data(), out, ow, oh))
             continue;
         PackedPtr p = Pack(out, ow, oh);
         if (!p)
@@ -649,13 +659,15 @@ const Word* FindWord(const LangWords& L, uint64_t hash, uint32_t w, uint32_t h, 
     const auto range = L.words.equal_range(hash);
     const Word* best = nullptr;
     uint64_t best_d = ~0ull;
+    thread_local std::vector<uint8_t> src;
     for (auto it = range.first; it != range.second && best_d != 0; ++it) {
         const Word& wd = it->second;
-        if (wd.w != w || wd.h != h)
+        uint32_t sw = 0, sh = 0;
+        if (wd.w != w || wd.h != h || !Unpack(*wd.src, src, sw, sh))
             continue;
         uint64_t d = 0;
-        for (size_t i = 0; i < wd.rgba.size() && d < best_d; ++i)
-            d += uint64_t(std::abs(int(wd.rgba[i]) - int(rgba[i])));
+        for (size_t i = 0; i < src.size() && d < best_d; ++i)
+            d += uint64_t(std::abs(int(src[i]) - int(rgba[i])));
         if (d < best_d)
             best_d = d, best = &wd;
     }
