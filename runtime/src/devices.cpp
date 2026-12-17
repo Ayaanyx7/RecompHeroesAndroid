@@ -935,6 +935,9 @@ long long LastRetraceSteadyNs() {
                std::chrono::steady_clock::now().time_since_epoch()).count() - ago_ns;
 }
 
+uint32_t g_retraces_skipped = 0;
+uint32_t RetracesSkipped() { return g_retraces_skipped; }
+
 void RequestEarlyRetrace() {
     const uint64_t now = TimebaseNow();
     if (g_next_retrace > now)
@@ -958,8 +961,11 @@ void DevicesUpdate(uint64_t now) {
     if (now >= g_next_retrace) {
         // Skip retraces we missed while the game was busy instead of bursting them.
         g_retrace_start = g_next_retrace;
-        while (g_next_retrace <= now)
+        g_next_retrace += kRetraceTicks;
+        while (g_next_retrace <= now) {
             g_next_retrace += kRetraceTicks;
+            ++g_retraces_skipped;
+        }
         VideoRetraceTick();
         if (dol_platform_available() && dol_platform_should_quit()) {
             MemoryCardFlush();

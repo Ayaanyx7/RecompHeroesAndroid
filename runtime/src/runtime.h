@@ -102,6 +102,8 @@ void CheatFreecamApply(PPCContext& ctx, uint32_t camera);  // F4: the main camer
 extern bool g_cheat_hide_ui;  // F10: the game's 2D and FPS counter hidden
 bool MovesetEnabled();  // moveset.cpp: the option as applied this game frame
 void MovesetFrame();  // moveset.cpp: per game frame, full_speed_moveset
+uint32_t RetracesSkipped();
+inline uint64_t g_frames_drawn = 0;  // hle.cpp GXCopyDisp: frames the game drew (game thread)  // devices.cpp: retraces dropped because the game was late (game thread)
 void Pal60ModeFrame();  // hle.cpp: per game frame, PAL EUR MODESWITCH +0x11 (pal60_speed)
 void TeamBlastGateFrame();      // team_blast_homing.cpp: per game frame, nitpick_team_blast_gate
 void TeamBlastHomingUnlinked();  // team_blast_homing.cpp: a REL unlinked (stage gone: forget the capsules)
@@ -215,6 +217,7 @@ struct Settings {
     bool full_speed_moveset = false;  // Amy and Espio get the full Speed moveset (issue #25)
     int rumble_strength = 100;  // controller rumble, percent (0 = off)
     bool pal60_speed = false;  // PAL EUR 60 Hz behaviour: gameplay 120 %, menus normal (issue #22)
+    bool steady_speed = false;  // 1P below 60 FPS: the ticks of skipped retraces run, no slow motion
     bool nitpick_team_blast_gate = false;    // formation gates do nothing during a Team Blast (no softlock)
     bool menu_keep_bgm = false;  // music in Options and Save Files, as the PC release (menu_bgm.cpp)
     bool cheat_f4 = false, cheat_f12 = false, cheat_f5 = false, cheat_f10 = false;  // Otros > Trucos: F-key cheats on

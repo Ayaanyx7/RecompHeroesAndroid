@@ -2,6 +2,24 @@
 
 Detalle de diseño e ingeniería inversa sacado de los comentarios del código (`runtime/src`). En el código queda un resumen y la referencia `notas_codigo.md#ancla`.
 
+## hle steady speed
+
+`runtime/src/hle.cpp` SteadySpeedTick
+
+```
+The game runs one world tick per VI retrace it sees (1P tick table 1,1,1,1,1; PAL60 1,1,1,1,2).
+A frame waits for the next retrace, so a frame longer than one loses the retraces it spanned (the
+guest's VI retraceCount counts the ones delivered meanwhile, DevicesUpdate drops the rest when it
+was late: RetracesSkipped) and below 60 FPS the whole game is in slow motion, as on the console.
+steady_speed (Otros, off by default): after a 1P frame's own ticks, fn_800215A8's hook adds the
+ticks owed (retraces elapsed x ticks per retrace - ticks run, PAL60 1.2 per retrace) to the game
+manager's count (+0x268): fn_8001AB48 reads it again after the call and ticks while it is above 0
+(when it is not +0x264 - 1, the 2P second-tick path: in 1P +0x264 is 1). More than 5 retraces in
+one frame (a load, a hitch) catches nothing up. Split screen keeps its two_player_60 accumulator.
+Only counting dropped retraces was not enough: 15 FPS reached 44 ticks/s, 30 FPS none.
+Tests: SH_TICK_LOG=1 logs ticks/s.
+```
+
 ## recomp mmio
 
 `recomp/emitter.cpp`, `config/recomp.ini [mmio]`

@@ -284,6 +284,7 @@ static void PublishCamera() {
 }
 void hook_GXCopyDisp(PPCContext& ctx, uint8_t* base) {
     FrameTrace("copydisp", 0);
+    ++sh::g_frames_drawn;
     if (static bool s_joined = false; !s_joined)  // the heap is built at boot, before the logos
         s_joined = sh::JoinExtraRam();
     PublishCamera();  // interp: this frame's camera to the interpolation
@@ -387,20 +388,82 @@ void hook_fn_801AD5E0(PPCContext& ctx, uint8_t*) {
     if (sh::g_settings.two_player_60 && ctx.r[3] == 2u)
         ctx.r[3] = 1u;
 }
+// Steady speed (Otros steady_speed), 1P: the game runs one world tick per frame and a frame waits
+// for the next VI retrace, so a frame longer than a retrace loses the retraces it spanned (seen by
+// the guest's retrace count, or dropped by DevicesUpdate when it was late) and the whole game runs
+// in slow motion. Here, once the frame's own ticks are done, the ticks owed (retraces elapsed x
+// ticks per retrace - ticks run) run too: fn_8001AB48 reads the count again after fn_800215A8 and
+// ticks while it is above 0. More than 5 retraces in one frame (a load, a hitch): nothing caught up.
+// Notas: docs/notas_codigo.md#hle-steady-speed
+static void SteadySpeedTick(uint32_t mgr) {
+    constexpr uint32_t kRetraceCount = 0x80432D60u - 0x60E4u;  // VI retraceCount (r13-0x60E4)
+    static uint32_t s_rc = 0, s_skip = 0;
+    static unsigned s_own = 0;    // ticks the game ran this frame
+    static bool s_extra = false;  // this frame's extra ticks are running
+    static double s_debt = 0.0;   // ticks owed
+    if (!sh::g_settings.steady_speed) {
+        s_extra = false, s_own = 0, s_debt = 0.0;
+        return;
+    }
+    if (!s_extra)
+        ++s_own;
+    if ((int32_t)sh::Read32(mgr + 0x268u) > 0)
+        return;  // this frame's ticks are not done yet
+    if (s_extra) {  // the extra ticks just ran
+        s_extra = false;
+        return;
+    }
+    const uint32_t rc = sh::Read32(kRetraceCount), skip = sh::RetracesSkipped();
+    const uint32_t elapsed = (rc - s_rc) + (skip - s_skip);
+    const unsigned own = s_own;
+    s_rc = rc, s_skip = skip, s_own = 0;
+    if (elapsed == 0 || elapsed > 5u) {
+        s_debt = 0.0;
+        return;
+    }
+    s_debt += elapsed * (sh::g_settings.pal60_speed ? 1.2 : 1.0) - own;  // PAL60: 1.2 ticks per retrace
+    s_debt = std::clamp(s_debt, -2.0, 4.0);
+    const uint32_t extra = s_debt >= 1.0 ? static_cast<uint32_t>(s_debt) : 0u;
+    if (extra != 0) {
+        s_debt -= extra;
+        sh::Write32(mgr + 0x268u, extra);
+        s_extra = true;
+    }
+}
+
 void hook_fn_800215A8(PPCContext& ctx, uint8_t*) {
     constexpr uint32_t kTickLoopRet = 0x8001AE9Cu;  // fn_8001AB48, after the count's decrement
-    if (!sh::g_settings.two_player_60 || ctx.lr != kTickLoopRet)
+    if (ctx.lr != kTickLoopRet)
         return;
     const uint32_t mgr = ctx.r[25];  // game manager (0x8029C310)
-    if (!sh::IsGuestRam(mgr, 0x100u) || sh::Read32(mgr + 0x264u) < 2u)
+    if (!sh::IsGuestRam(mgr, 0x100u))
+        return;
+    // Split screen (MODESWITCH +0x1E, the game's own 2-retrace switch) or 1P: with pal60_speed the
+    // 1P tick table also has 2-tick frames, which must stay as they are.
+    const uint32_t ms = sh::Read32(0x8042C180u);
+    if (!sh::IsGuestRam(ms, 0x2Cu) || ppc_ld8(g_base, ms + 0x1Eu) == 0) {
+        SteadySpeedTick(mgr);
+        // Tests: SH_TICK_LOG=1 logs 1P world ticks and drawn frames per second (with steady_speed
+        // ticks stay ~60 on a slow PC); every call of this hook is one world tick.
+        static const bool s_log1 = std::getenv("SH_TICK_LOG") != nullptr;
+        if (s_log1) {
+            using clock = std::chrono::steady_clock;
+            static clock::time_point s_t0 = clock::now();
+            static unsigned s_ticks = 0;
+            static uint64_t s_f0 = sh::g_frames_drawn;
+            ++s_ticks;
+            if (clock::now() - s_t0 >= std::chrono::seconds(1)) {
+                sh::Log("1P: %u ticks de mundo/s, %llu frames/s", s_ticks,
+                        (unsigned long long)(sh::g_frames_drawn - s_f0));
+                s_t0 = clock::now(), s_ticks = 0, s_f0 = sh::g_frames_drawn;
+            }
+        }
+        return;
+    }
+    if (!sh::g_settings.two_player_60 || sh::Read32(mgr + 0x264u) < 2u)
         return;
     const uint32_t left = sh::Read32(mgr + 0x268u);
     if ((int32_t)left <= 0)
-        return;
-    // Split screen only (MODESWITCH +0x1E, the game's own 2-retrace switch): with pal60_speed the 1P
-    // tick table also has 2-tick frames, which must stay as they are.
-    const uint32_t ms = sh::Read32(0x8042C180u);
-    if (!sh::IsGuestRam(ms, 0x2Cu) || ppc_ld8(g_base, ms + 0x1Eu) == 0)
         return;
     // Once per frame (first tick done, one left). Below 60 FPS the game must not slow down: real time
     // is accumulated and the second tick runs whenever two ticks' worth has passed (the original's

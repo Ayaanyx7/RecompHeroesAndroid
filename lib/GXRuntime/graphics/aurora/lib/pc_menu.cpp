@@ -413,6 +413,8 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
         T("Como la versión PAL europea en modo 60 Hz: las fases van un 20 % más rápidas y los menús mantienen la velocidad normal. Activado: se reproduce ese comportamiento. Desactivado: velocidad original."));
     add(better, m.two_player_60, T("2 jugadores a 60 FPS"),
         T("En el modo 2 jugadores, el juego original baja a 30 fotogramas por segundo. Esta opción activa los 60 FPS en ese modo."));
+    add(better, m.steady_speed, T("Velocidad constante con PC lento"),
+        T("En el juego original, si no llega a 60 fotogramas por segundo, todo va a cámara lenta. Activado: el juego recupera los fotogramas perdidos y mantiene su velocidad, aunque la imagen vaya a saltos. Solo en 1 jugador. Desactivado: como el juego original."));
     add(better, m.pad_led, T("Luz del mando por equipo"),
         T("Solo para mandos con barra de luz (PS4, PS5 y otros). En las fases, la luz toma el color del líder del equipo: azul si es el de velocidad, amarillo el de vuelo y rojo el de potencia. En la selección de historia, el color del equipo marcado. Desactivado: el mando mantiene su color."));
     add(better, m.menu_keep_bgm, T("Música en Opciones y Archivos de guardado"),

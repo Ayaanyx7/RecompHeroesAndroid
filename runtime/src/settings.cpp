@@ -176,6 +176,8 @@ const char kDefaultIni[] =
     "full_speed_moveset = false\n"
     "; pal60_speed: como la version PAL EUR a 60 Hz: fases al 120 %, menus a velocidad normal\n"
     "pal60_speed = false\n"
+    "; steady_speed: 1 jugador por debajo de 60 FPS sin camara lenta (la logica recupera los fotogramas perdidos)\n"
+    "steady_speed = false\n"
     "; rumble_strength: fuerza de la vibracion del mando 0-100 (0 = sin vibracion; el juego la pide si esta activada en sus Opciones)\n"
     "rumble_strength = 100\n"
     "; menu_keep_bgm: musica en Opciones y Archivos de guardado, como en la version de PC\n"
@@ -407,6 +409,8 @@ void SettingsLoad(const std::filesystem::path& path) {
         s.full_speed_moveset = ParseBool(it->second);
     if (auto it = kv.find("pal60_speed"); it != kv.end())
         s.pal60_speed = ParseBool(it->second);
+    if (auto it = kv.find("steady_speed"); it != kv.end())
+        s.steady_speed = ParseBool(it->second);
     if (auto it = kv.find("rumble_strength"); it != kv.end())
         s.rumble_strength = std::clamp(std::atoi(it->second.c_str()), 0, 100);
     if (auto it = kv.find("menu_keep_bgm"); it != kv.end())
@@ -549,6 +553,7 @@ void SettingsSave() {
         {"nitpick_team_blast_gate", s.nitpick_team_blast_gate ? "true" : "false"},
         {"full_speed_moveset", s.full_speed_moveset ? "true" : "false"},
         {"pal60_speed", s.pal60_speed ? "true" : "false"},
+        {"steady_speed", s.steady_speed ? "true" : "false"},
         {"rumble_strength", std::to_string(s.rumble_strength)},
         {"menu_keep_bgm", s.menu_keep_bgm ? "true" : "false"},
         {"cheat_f4", s.cheat_f4 ? "true" : "false"},
@@ -681,7 +686,8 @@ void SettingsApplyRenderer() {
                 &g_settings.nitpick_team_blast_gate,
                 &g_settings.cheat_f4, &g_settings.cheat_f12, &g_settings.cheat_f5, &g_settings.cheat_f10,
                 &g_settings.full_speed_moveset, &g_settings.pal60_speed, &g_settings.rumble_strength,
-                &g_settings.cheat_rings999, &g_settings.cheat_moonjump, &g_settings.cheat_flyinf, &g_settings.cheat_spboost, &g_settings.cheat_sptime};
+                &g_settings.cheat_rings999, &g_settings.cheat_moonjump, &g_settings.cheat_flyinf, &g_settings.cheat_spboost, &g_settings.cheat_sptime,
+                &g_settings.steady_speed};
         aurora_set_recomp_menu(&menu);
         aurora_controls_apply(g_settings.controls_pad, g_settings.controls_keys);  // Controles remap
         aurora_set_logo_counter(&gxruntime::gxcore::g_logo_draw_count);
