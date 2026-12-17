@@ -217,7 +217,8 @@ static void staging_need(size_t region, uint64_t bytes) {
 }
 static std::array<std::atomic<BufferMapState>, StagingBufferCount> s_mappingStates;
 static wgpu::Limits g_cachedLimits;
-static uint32_t g_frameIndex = UINT32_MAX;
+// Advanced by the GX thread once per frame; read by the render worker and the pipeline threads.
+static std::atomic<uint32_t> g_frameIndex{UINT32_MAX};
 static PipelineRef g_currentPipeline;
 wgpu::BindGroupLayout g_staticBindGroupLayout;
 wgpu::BindGroup g_staticBindGroup;
@@ -704,7 +705,7 @@ static void seal_pass(FramePacket& frame, uint32_t passIndex) {
 static void encode_op(wgpu::CommandEncoder& cmd, FramePacket& frame, const FrameOp& op);
 static void render(wgpu::CommandEncoder& cmd, FramePacket& frame, RenderPass& passInfo, uint32_t passIndex);
 static void render_pass(const wgpu::RenderPassEncoder& pass, FramePacket& frame, const RenderPass& passInfo);
-static void expire_cached_bind_groups();
+static void expire_cached_bind_groups(uint32_t frameIndex);
 static void push_command(CommandType type, const Command::Data& data);
 
 static void enqueue_op(FramePacket& frame, size_t frameSlot, uint32_t opIndex) {
@@ -1251,7 +1252,7 @@ PipelineRef pipeline_ref(const rmlui::PipelineConfig& config) {
 #endif
 
 void initialize() {
-  g_frameIndex = 0;
+  g_frameIndex.store(0, std::memory_order_relaxed);
   g_processEventsQueued.store(false, std::memory_order_release);
   g_lastPresentNs.store(0, std::memory_order_release);
   g_presentPeriodNs.store(0, std::memory_order_release);
@@ -1525,7 +1526,7 @@ void shutdown() {
   g_vsStorageBindGroup = {};
   g_vsStorageBindGroupLayout = {};
   g_inOffscreen = false;
-  g_frameIndex = UINT32_MAX;
+  g_frameIndex.store(UINT32_MAX, std::memory_order_relaxed);
   g_frameSlots.reset();
   g_stagingSlots.reset();
   for (auto& state : s_mappingStates) {
@@ -1605,7 +1606,7 @@ bool begin_frame() {
   auto& frame = g_framePackets[frameSlot];
   frame = {};
   frame.frameId = g_nextFrameId++;
-  frame.frameIndex = g_frameIndex;
+  frame.frameIndex = g_frameIndex.load(std::memory_order_relaxed);
   frame.stagingBuffer = *stagingSlot;
   g_recordingFrame = &frame;
   g_recordingFrameSlot = frameSlot;
@@ -1717,7 +1718,7 @@ void end_frame(EndFrameCallback callback) {
     array.cachedRange = {};
   }
   end_pipeline_frame();
-  ++g_frameIndex;
+  g_frameIndex.fetch_add(1, std::memory_order_relaxed);
   g_recordingFrame = nullptr;
 
 #if defined(AURORA_GFX_DEBUG_GROUPS)
@@ -1734,7 +1735,8 @@ void end_frame(EndFrameCallback callback) {
 #endif
 
   const size_t stagingSlot = frame.stagingBuffer;
-  render_worker::enqueue_end_frame(frameId, [frameSlot, stagingSlot, staging = g_stagingBuffers[stagingSlot],
+  render_worker::enqueue_end_frame(frameId, [frameSlot, stagingSlot, frameIndex = frame.frameIndex,
+                                              staging = g_stagingBuffers[stagingSlot],
                                               stagingLayout = g_stagingLayout[stagingSlot],
                                               callback = std::move(callback)]() mutable {
     auto& packet = g_framePackets[frameSlot];
@@ -1769,7 +1771,7 @@ void end_frame(EndFrameCallback callback) {
       callback(encoder);
     }
     g_frameSlots.release(frameSlot);
-    expire_cached_bind_groups();
+    expire_cached_bind_groups(frameIndex);
     // Después del Submit que lo usa: con el hilo de envío, detrás de él en la misma cola.
     render_worker::post_submit(render_worker::g_curFrameId, [stagingSlot] { map_staging_buffer(stagingSlot, true); },
                                submit_async());
@@ -1777,7 +1779,7 @@ void end_frame(EndFrameCallback callback) {
   });
 }
 
-uint32_t current_frame() noexcept { return g_frameIndex; }
+uint32_t current_frame() noexcept { return g_frameIndex.load(std::memory_order_relaxed); }
 
 Viewport current_viewport() noexcept { return g_cachedViewport; }
 // A frame can begin without waiting for the GPU / render worker to free a slot.
@@ -1792,7 +1794,7 @@ bool frame_slot_free() noexcept {
     const char* v = std::getenv("SH_INTERP_DEPTH");
     return v != nullptr ? std::atoi(v) : 1;
   }();
-  const bool two = s_depth == 1 || (s_depth == 2 && (g_frameIndex & 1u) != 0);
+  const bool two = s_depth == 1 || (s_depth == 2 && (g_frameIndex.load(std::memory_order_relaxed) & 1u) != 0);
   return g_frameSlots.free_count() >= (two ? 2u : 3u) && g_stagingSlots.free_count() >= 2;
 }
 ClipRect current_scissor() noexcept { return g_cachedScissor; }
@@ -1829,15 +1831,17 @@ void keep_geometry(const GeometryMark& m) {
   keep(f.storage, StStorage, m.storage, f.copied.storage);
 }
 
-static void expire_cached_bind_groups() {
+// On the render worker, with the index of the frame it has just encoded (the GX thread is already
+// recording a later one).
+static void expire_cached_bind_groups(uint32_t frameIndex) {
   std::lock_guard lock{g_bindGroupCacheMutex};
-  if (g_cachedBindGroups.empty() || g_frameIndex == UINT32_MAX || g_frameIndex % BindGroupCacheSweepPeriod != 0) {
+  if (g_cachedBindGroups.empty() || frameIndex == UINT32_MAX || frameIndex % BindGroupCacheSweepPeriod != 0) {
     return;
   }
 
   ZoneScoped;
   for (auto it = g_cachedBindGroups.begin(); it != g_cachedBindGroups.end();) {
-    if (g_frameIndex - it->second.lastUsedFrame > BindGroupCacheRetainFrames) {
+    if (frameIndex - it->second.lastUsedFrame > BindGroupCacheRetainFrames) {
       g_cachedBindGroups.erase(it++);
     } else {
       ++it;
@@ -2662,7 +2666,7 @@ BindGroupRef bind_group_ref(const WGPUBindGroupDescriptor& descriptor) {
   };
   thread_local std::array<Marked, 64> t_marked{};
   Marked& marked = t_marked[id & 63u];
-  const uint32_t frame = g_frameIndex;
+  const uint32_t frame = g_frameIndex.load(std::memory_order_relaxed);
   const uint32_t gen = g_bindGroupGeneration.load(std::memory_order_acquire);
   if (marked.id == id && marked.frame == frame && marked.gen == gen)
     return id;
