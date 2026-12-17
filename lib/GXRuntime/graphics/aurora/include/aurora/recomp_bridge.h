@@ -73,6 +73,7 @@ extern "C" struct AuroraRecompMenu {
   bool* cheat_spboost;   // endless boost in the special stages
   bool* cheat_sptime;    // the special stages' clock does not run
   bool* steady_speed;    // Otros: 1P below 60 FPS keeps the game's speed (runtime hle.cpp)
+  bool* movie_fill_height;  // Otros: videos without their black bars (whole window height, own aspect)
 };
 
 // Art of the PC menu, provided by the game runtime (runtime/src/menu_assets.cpp; layout shared with

@@ -31,6 +31,7 @@ extern std::uint32_t g_movie_draw_count;
 // no guest copy, hash or decode. gen changes with each new frame. address 0: none.
 struct MovieFrame {
   std::uint32_t address = 0, w = 0, h = 0;
+  float used_v = 1.f;  // fraction of the guest texture's height the video fills (448 / 512 rows)
   std::uint64_t gen = 0;
   std::shared_ptr<const std::vector<std::uint8_t>> rgba;
 };
@@ -112,6 +113,9 @@ void set_opt_texture_mipped(unsigned slot, std::uint32_t w, std::uint32_t h, con
 extern bool g_texture_smooth;
 // Full-screen videos in 4:3 with side bars (else zoomed to fill a wider window).
 extern bool g_movie_pillarbox;
+// Videos without black bars (Otros): the video's own rows fill the window height, same scale across.
+extern bool g_movie_fill_height;
+extern std::atomic<float> g_movie_fill_scale;  // that scale in the last video draw (1 = none)
 extern bool g_menu_4x3;
 extern unsigned g_texture_anisotropy;
 // Texture substitution (e.g. controller button icons). Called once per newly decoded texture

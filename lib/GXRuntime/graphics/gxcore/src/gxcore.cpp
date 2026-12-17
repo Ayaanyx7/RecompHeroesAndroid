@@ -256,6 +256,8 @@ int g_subtitle_bg = 0;
 float g_subtitle_scale = 1.f;
 bool g_texture_smooth = true;
 bool g_movie_pillarbox = true;
+bool g_movie_fill_height = false;
+std::atomic<float> g_movie_fill_scale{1.f};
 // Menus in 4:3 (option menus_4_3, set per frame outside levels): every 2D element keeps the 4:3
 // layout, centred (no anchoring or stretching to the window edges); the 3D view stays hor+ and the
 // black side bars cover what lies outside the 4:3 area.
@@ -1812,6 +1814,7 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
   const bool picture_tex = (draw.texture.width == 512u || draw.texture.width == 1024u) &&
                            draw.texture.height == 512u && draw.texture.format == 6u;  // FMV frames
   float yz = 1.f;
+  float yo = 0.f;  // orthographic: NDC shift after yz (videos without black bars)
   if (draw.projection_type == 1u) { // orthographic
     plan.ui_2d = true;
     {  // debug: SH_SKIP_TEX=ortho drops the orthographic draws
@@ -1869,6 +1872,47 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
         } else {
           oa = 1.f, ob = 0.f;  // stretched over the whole window
         }
+        if (picture_tex && g_movie_fill_height) {
+          // Videos without black bars (Otros): the game draws the video's raster at 1:1, the video
+          // 640x448 (10:7) from line 16 of the 640x480 screen, 16 black lines above and below. The
+          // video's own rows (raster v 0..used_v, from the player) are mapped onto the whole window
+          // height, with the same scale across: its own aspect, nothing cut off. The plain quads the
+          // game draws with the same texture (v constant: black under the video) stay as they are.
+          const MovieFrame mf = movie_frame();
+          float v0 = 1e9f, v1 = -1e9f, y0 = 0.f, y1 = 0.f;
+          for (std::uint32_t v = 0; v < plan.vertex_count; ++v) {
+            const float* vx = plan.vertices.data() + static_cast<std::size_t>(v) * kVertexFloats;
+            std::uint32_t row = 0;
+            std::memcpy(&row, vx + 3, sizeof row);
+            if (row > 60u)
+              continue;
+            const float* m1 = c.transformmatrices[row + 1u];
+            const float ny = pr[2] * (m1[0] * vx[0] + m1[1] * vx[1] + m1[2] * vx[2] + m1[3]) + pr[3];
+            const float tv = vx[kVertexUvOffset / 4u + 1u];
+            if (tv < v0)
+              v0 = tv, y0 = ny;
+            if (tv > v1)
+              v1 = tv, y1 = ny;
+          }
+          if (mf.rgba != nullptr && ((mf.address ^ draw.texture.address) & 0x3FFFFFFFu) == 0u &&
+              v1 - v0 > 0.25f && mf.used_v > 0.25f && mf.used_v <= 1.f) {
+            // Edges at the centre of the first and last row (half a texel in): the filtered edge row
+            // never mixes with the raster's transparent padding (a dark line at the window edge).
+            const float per_v = (y1 - y0) / (v1 - v0);  // NDC per unit of v
+            const float e = 0.5f / static_cast<float>(std::max(1u, draw.texture.height));
+            const float top = y0 + per_v * (e - v0), bot = y0 + per_v * (mf.used_v - e - v0);
+            const float h = std::fabs(top - bot);
+            // No wider than the window (4:3 to 10:7 windows: a little less, still uncut).
+            const float s = h > 1.f ? std::min(2.f / h, g_movie_pillarbox ? 1.f / oa : 1e9f) : 1.f;
+            if (s > 1.001f) {
+              yz = s;
+              yo = -0.5f * (top + bot) * s;  // the video's centre on the window's
+              if (g_movie_pillarbox)
+                oa *= s;
+              g_movie_fill_scale.store(s, std::memory_order_relaxed);
+            }
+          }
+        }
       } else if (g_menu_4x3) {
         oa = g_perspective_x_scale, ob = 0.f;  // menus in 4:3: uniform, centred
       }
@@ -1876,7 +1920,7 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
     c.projection[0][0] = pr[0] * oa;
     c.projection[0][3] = pr[1] * oa + ob;
     c.projection[1][1] = pr[2] * yz;
-    c.projection[1][3] = pr[3] * yz;
+    c.projection[1][3] = pr[3] * yz + yo;
     c.projection[2][2] = pr[4];
     c.projection[2][3] = pr[5];
     c.projection[3][3] = 1.f;

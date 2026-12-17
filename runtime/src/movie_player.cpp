@@ -27,8 +27,9 @@
 // gxcore (lib/GXRuntime/graphics/gxcore/include/gxruntime/gxcore/gxcore.hpp; the runtime does not see
 // that include path): the renderer's movie frame.
 namespace gxruntime::gxcore {
-struct MovieFrame {
+struct MovieFrame {  // same layout as gxcore.hpp
     std::uint32_t address = 0, w = 0, h = 0;
+    float used_v = 1.f;
     std::uint64_t gen = 0;
     std::shared_ptr<const std::vector<std::uint8_t>> rgba;
 };
@@ -499,6 +500,7 @@ void Present(PPCContext& ctx, uint8_t* base, Player& p, uint32_t m, const Frame&
     mf.address = p.pixels;
     mf.w = uint32_t(p.hw);
     mf.h = uint32_t(p.hh);
+    mf.used_v = float(p.hgt) / float(p.h2);  // the video's rows in the raster (padded to a power of 2)
     mf.gen = ++p.gen;
     mf.rgba = fr.rgba;
     gxruntime::gxcore::set_movie_frame(mf);

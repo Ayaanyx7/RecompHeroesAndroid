@@ -50,6 +50,8 @@ extern float g_subtitle_scale;
 extern bool g_hud_widescreen;
 extern bool g_texture_smooth;
 extern bool g_movie_pillarbox;
+extern bool g_movie_fill_height;
+extern std::atomic<float> g_movie_fill_scale;
 extern bool g_menu_4x3;
 extern bool g_stage_active;
 extern bool g_ui_smooth;
@@ -182,6 +184,8 @@ const char kDefaultIni[] =
     "rumble_strength = 100\n"
     "; menu_keep_bgm: musica en Opciones y Archivos de guardado, como en la version de PC\n"
     "menu_keep_bgm = false\n"
+    "; movie_fill_height: videos sin las bandas negras de arriba y abajo (todo el alto, sin recortar ni deformar)\n"
+    "movie_fill_height = false\n"
     "; cheat_f4 / _f12 / _f5 / _f10: trucos de teclado activos (camara libre, Team Blast lleno,\n"
     ";   victoria instantanea, ocultar HUD)\n"
     "cheat_f4 = false\n"
@@ -411,6 +415,8 @@ void SettingsLoad(const std::filesystem::path& path) {
         s.pal60_speed = ParseBool(it->second);
     if (auto it = kv.find("steady_speed"); it != kv.end())
         s.steady_speed = ParseBool(it->second);
+    if (auto it = kv.find("movie_fill_height"); it != kv.end())
+        s.movie_fill_height = ParseBool(it->second);
     if (auto it = kv.find("rumble_strength"); it != kv.end())
         s.rumble_strength = std::clamp(std::atoi(it->second.c_str()), 0, 100);
     if (auto it = kv.find("menu_keep_bgm"); it != kv.end())
@@ -556,6 +562,7 @@ void SettingsSave() {
         {"steady_speed", s.steady_speed ? "true" : "false"},
         {"rumble_strength", std::to_string(s.rumble_strength)},
         {"menu_keep_bgm", s.menu_keep_bgm ? "true" : "false"},
+        {"movie_fill_height", s.movie_fill_height ? "true" : "false"},
         {"cheat_f4", s.cheat_f4 ? "true" : "false"},
         {"cheat_f12", s.cheat_f12 ? "true" : "false"},
         {"cheat_f5", s.cheat_f5 ? "true" : "false"},
@@ -687,7 +694,7 @@ void SettingsApplyRenderer() {
                 &g_settings.cheat_f4, &g_settings.cheat_f12, &g_settings.cheat_f5, &g_settings.cheat_f10,
                 &g_settings.full_speed_moveset, &g_settings.pal60_speed, &g_settings.rumble_strength,
                 &g_settings.cheat_rings999, &g_settings.cheat_moonjump, &g_settings.cheat_flyinf, &g_settings.cheat_spboost, &g_settings.cheat_sptime,
-                &g_settings.steady_speed};
+                &g_settings.steady_speed, &g_settings.movie_fill_height};
         aurora_set_recomp_menu(&menu);
         aurora_controls_apply(g_settings.controls_pad, g_settings.controls_keys);  // Controles remap
         aurora_set_logo_counter(&gxruntime::gxcore::g_logo_draw_count);
@@ -745,7 +752,14 @@ void SettingsUpdateFrame() {
     // (aurora_set_logo_counter): a hold here kept them over the first frames of the title.
     const bool side = (bars && g_settings.pillarbox_2d) ||
                       (menu43 && (g_settings.pillarbox_2d || s_full_recent == 0));
-    aurora_set_side_bars(side && xs < 1.f ? (1.f - xs) * 0.5f : 0.f);
+    // Videos without black bars (Otros): the video is drawn wider than 4:3 (gxcore measures its
+    // scale on the video's draw); the bars only cover what lies beside it.
+    gxruntime::gxcore::g_movie_fill_height = g_settings.movie_fill_height;
+    if (!MovieLoaded() || !g_settings.movie_fill_height)
+        gxruntime::gxcore::g_movie_fill_scale.store(1.f, std::memory_order_relaxed);
+    const float fill = gxruntime::gxcore::g_movie_fill_scale.load(std::memory_order_relaxed);
+    const float shown = MovieLoaded() ? (std::min)(1.f, xs * fill) : xs;
+    aurora_set_side_bars(side && shown < 1.f ? (1.f - shown) * 0.5f : 0.f);
     // Videos (#95): while the movie module is linked, a second without a new frame is logged (a black
     // video), and the total at the end. SH_MOVIE_LOG=1: every second.
     static bool s_mv = false;

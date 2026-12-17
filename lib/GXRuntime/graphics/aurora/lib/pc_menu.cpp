@@ -417,6 +417,8 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
         T("En el juego original, si no llega a 60 fotogramas por segundo, todo va a cámara lenta. Activado: el juego recupera los fotogramas perdidos y mantiene su velocidad, aunque la imagen vaya a saltos. Solo en 1 jugador. Desactivado: como el juego original."));
     add(better, m.pad_led, T("Luz del mando por equipo"),
         T("Solo para mandos con barra de luz (PS4, PS5 y otros). En las fases, la luz toma el color del líder del equipo: azul si es el de velocidad, amarillo el de vuelo y rojo el de potencia. En la selección de historia, el color del equipo marcado. Desactivado: el mando mantiene su color."));
+    add(better, m.movie_fill_height, T("Vídeos sin bandas negras"),
+        T("Los vídeos del juego llevan bandas negras arriba y abajo. Activado: se amplían hasta ocupar todo el alto de la pantalla, sin recortar ni deformar la imagen. Desactivado: como el juego original."));
     add(better, m.menu_keep_bgm, T("Música en Opciones y Archivos de guardado"),
         T("En la versión de GameCube, la música se corta al entrar en Opciones y en Archivos de guardado. Activado: suena la música de esos menús (SNG_SYS4), como en la versión de PC del juego. Desactivado: como el juego original de GameCube."));
     add(comfort, m.skip_intro, T("Saltar logos de la intro"),
