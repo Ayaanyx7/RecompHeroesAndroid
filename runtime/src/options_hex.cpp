@@ -378,11 +378,12 @@ bool TxdTexture(const std::vector<uint8_t>& t, const char* name, Tex& out) {
     return found;
 }
 
-// A C4/C8 or RGB5A3 texture's raw GameCube texels (level 0, as the game uploads them: the texture hook's
-// XXH3 key) plus its RGBA decode, the hook's own (gxcore: its colour expansion differs from
-// TxdTexture's by a step here and there), so what is built from it matches the game's texture exactly.
+// A C4/C8, RGB5A3/RGB565 or CMPR texture's raw GameCube texels (level 0, as the game uploads them: the
+// texture hook's XXH3 key) plus its RGBA decode, the hook's own (gxcore, with the texture's own TLUT
+// format: its colour expansion differs from TxdTexture's by a step here and there), so what is built
+// from it matches the game's texture exactly.
 bool TxdTexels(const std::vector<uint8_t>& t, const char* name, Tex& out, std::vector<uint8_t>& texels) {
-    const bool decoded = TxdTexture(t, name, out);  // CMPR is not decoded here: its texels and size only
+    const bool decoded = TxdTexture(t, name, out);  // TxdTexture leaves CMPR out: decoded below only
     bool found = false;
     auto walk = [&](auto&& self, size_t p, size_t end, int depth) -> void {
         while (!found && p + 12 <= end) {
@@ -413,14 +414,13 @@ bool TxdTexels(const std::vector<uint8_t>& t, const char* name, Tex& out, std::v
                     out.rgba.clear();
                 }
                 texels.assign(s + q + 4, s + q + 4 + l0);
-                if (decoded) {
-                    std::vector<uint8_t> rgba =
-                        colors != 0 ? gxruntime::gxcore::decode_ci(fmt, w, h, texels.data(), texels.size(), 2u /* RGB5A3 */,
-                                                                   colors, s + 0x68, size_t(colors) * 2)
-                                    : gxruntime::gxcore::decode_texture(fmt, w, h, texels.data(), texels.size());
-                    if (rgba.size() == size_t(w) * h * 4)
-                        out.rgba = std::move(rgba);
-                }
+                const uint32_t tlut = s[0x63] <= 2u ? s[0x63] : 2u;  // IA8, RGB565, RGB5A3 (0xFF: no palette)
+                std::vector<uint8_t> rgba =
+                    colors != 0 ? gxruntime::gxcore::decode_ci(fmt, w, h, texels.data(), texels.size(), tlut, colors,
+                                                               s + 0x68, size_t(colors) * 2)
+                                : gxruntime::gxcore::decode_texture(fmt, w, h, texels.data(), texels.size());
+                if (rgba.size() == size_t(w) * h * 4)
+                    out.rgba = std::move(rgba);
                 found = true;
                 return;
             }

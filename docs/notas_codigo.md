@@ -194,6 +194,11 @@ on top (one box per word: a plate has "TEAM" on its tab and the team name in its
 over a glow that must stay has no box, the layer only goes over the upscaled texture). Nothing of
 the disc is in the pak.
 
+The stage and boss title cards (stage names, their katakana, STAGE 01..., team and boss letters)
+are listed apart, in menu_words/<lang>/titles.txt (same format as words.txt), with mode "trace": no layer, their font is not one we have, so
+TraceTitle draws the 4x texture from the player's own (silhouette and face coverages upsampled and
+cut sharp, each filled with the disc's own colours). A texture words.txt already has keeps that one.
+
 The textures are recognised the way the texture hook sees them: XXH3 of their GameCube texels,
 computed at start from the player's disc archives (game\files). Textures with the same texels
 and other palettes (dim / lit buttons) are told apart by their decoded colours.

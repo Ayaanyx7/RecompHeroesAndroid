@@ -84,6 +84,7 @@ struct Word {
     std::string arc;    // disc archive (build order)
     uint32_t w = 0, h = 0;
     bool art = false;   // letters over disc art: the boxes are cleaned, the texture upscaled, the layer on top
+    bool trace = false; // "trace" (title cards): no layer, the 4x texture is drawn from the player's own (TraceTitle)
     int period = 0;     // "art/<p>": a bar of repeating cells, rebuilt from the same cell column p, 2p... away
     std::vector<Box> boxes;
     PackedPtr src;              // the player's texture, decoded here, packed (379 words: 20 MB of RGBA);
@@ -193,13 +194,18 @@ const Mission* FindMission(const LangWords& L, const uint8_t* rgba) {
 std::atomic<bool> g_active{false};  // HD fonts on and words for the game's language (read by the render thread)
 
 void Load(LangWords& L) {
-    std::vector<uint8_t> txt;
-    if (!PakFile(L.dir + "words.txt", txt)) {
-        Log("menu words: SonicHeroes.pak sin %swords.txt", L.dir.c_str());
+    // words.txt (menu words) and titles.txt (stage / boss title cards): same format, two lists.
+    std::string all;
+    for (const char* list : {"words.txt", "titles.txt"}) {
+        std::vector<uint8_t> txt;
+        if (PakFile(L.dir + list, txt))
+            all.append(txt.begin(), txt.end()).push_back('\n');
+    }
+    if (all.empty()) {
+        Log("menu words: sin %swords.txt ni titles.txt", L.dir.c_str());
         return;
     }
     std::map<std::string, std::vector<uint8_t>> txds;  // "<archive>|<txd>"
-    std::string all(txt.begin(), txt.end());
     size_t pos = 0;
     int found = 0, missing = 0;
     size_t src_raw = 0, src_packed = 0;
@@ -218,6 +224,7 @@ void Load(LangWords& L) {
         if (!(ls >> arc >> txd >> tex >> w >> h >> layer >> mode))
             continue;
         wd.art = mode.compare(0, 3, "art") == 0;
+        wd.trace = mode == "trace";
         if (wd.art && mode.size() > 4 && mode[3] == '/')
             wd.period = std::atoi(mode.c_str() + 4);
         bool bad = false;
@@ -237,7 +244,8 @@ void Load(LangWords& L) {
         }
         disc::Tex dt;
         std::vector<uint8_t> texels;
-        if (it->second.empty() || !disc::TxdTexels(it->second, tex.c_str(), dt, texels) || dt.w != w || dt.h != h) {
+        if (it->second.empty() || !disc::TxdTexels(it->second, tex.c_str(), dt, texels) || dt.w != w || dt.h != h ||
+            dt.rgba.size() != size_t(w) * h * 4) {
             Log("menu words: %s no está en el disco", layer.c_str());
             ++missing;
             continue;
@@ -530,10 +538,190 @@ void HudDigits(const uint8_t* rgba, std::vector<uint8_t>& out) {
         }
 }
 
+// ---- Stage / boss title cards ------------------------------------------------------------------
+// Notas: docs/notas_codigo.md#menu_words. The title font is not one we have, so the 4x texture is
+// drawn from the player's own: two coverages, every inked texel (silhouette: letters + dark drop
+// edge) and the lit ones (face), are upsampled (Catmull-Rom) and cut at 0.5 with 4x4 samples per
+// output pixel: sharp letters with the disc's shapes. The face takes the disc's face colours and the
+// rest the dark edge colours, each upsampled on its own (normalized convolution: neither bleeds into
+// the other).
+
+// Catmull-Rom taps of an n -> n * k upsample, texel centres aligned; taps past the border are left
+// out and the rest renormalized (as Pillow's BICUBIC, which the generator uses).
+struct UpTaps {
+    int i0 = 0;
+    float k[4] = {};
+};
+std::vector<UpTaps> UpsampleTaps(uint32_t n, uint32_t k) {
+    auto cubic = [](float t) {
+        t = std::fabs(t);
+        constexpr float a = -0.5f;
+        if (t < 1.f)
+            return ((a + 2.f) * t - (a + 3.f)) * t * t + 1.f;
+        if (t < 2.f)
+            return ((a * t - 5.f * a) * t + 8.f * a) * t - 4.f * a;
+        return 0.f;
+    };
+    std::vector<UpTaps> out(size_t(n) * k);
+    for (uint32_t X = 0; X < n * k; ++X) {
+        const float f = (X + 0.5f) / float(k) - 0.5f;
+        const int x0 = int(std::floor(f));
+        UpTaps& tp = out[X];
+        tp.i0 = x0 - 1;
+        float sum = 0.f;
+        for (int j = 0; j < 4; ++j) {
+            const int i = x0 - 1 + j;
+            tp.k[j] = (i < 0 || i >= int(n)) ? 0.f : cubic(f - float(i));
+            sum += tp.k[j];
+        }
+        for (float& v : tp.k)
+            v /= sum;
+    }
+    return out;
+}
+
+// src (w x h, c channels) upsampled k x.
+std::vector<float> UpsampleF(const std::vector<float>& src, uint32_t w, uint32_t h, int c, uint32_t k) {
+    const uint32_t W = w * k, H = h * k;
+    const std::vector<UpTaps> tx = UpsampleTaps(w, k), ty = UpsampleTaps(h, k);
+    std::vector<float> mid(size_t(W) * h * c, 0.f), out(size_t(W) * H * c, 0.f);
+    for (uint32_t y = 0; y < h; ++y)
+        for (uint32_t X = 0; X < W; ++X)
+            for (int j = 0; j < 4; ++j)
+                if (tx[X].k[j] != 0.f)
+                    for (int ch = 0; ch < c; ++ch)
+                        mid[(size_t(y) * W + X) * c + ch] += src[(size_t(y) * w + tx[X].i0 + j) * c + ch] * tx[X].k[j];
+    for (uint32_t Y = 0; Y < H; ++Y)
+        for (int j = 0; j < 4; ++j) {
+            const float kk = ty[Y].k[j];
+            if (kk == 0.f)
+                continue;
+            const float* s = &mid[size_t(ty[Y].i0 + j) * W * c];
+            float* o = &out[size_t(Y) * W * c];
+            for (size_t i = 0; i < size_t(W) * c; ++i)
+                o[i] += s[i] * kk;
+        }
+    return out;
+}
+
+// Coverage at kScale x of cov > 0.5 (cov upsampled kScale * 4 x, 4 x 4 samples per output pixel).
+std::vector<float> CutCoverage(const std::vector<float>& cov, uint32_t w, uint32_t h) {
+    constexpr uint32_t kSs = 4, kF = kScale * kSs;
+    const uint32_t W = w * kScale, H = h * kScale, FW = w * kF;
+    const std::vector<UpTaps> tx = UpsampleTaps(w, kF), ty = UpsampleTaps(h, kF);
+    std::vector<float> mid(size_t(FW) * h, 0.f), row(FW), out(size_t(W) * H, 0.f);
+    for (uint32_t y = 0; y < h; ++y)
+        for (uint32_t X = 0; X < FW; ++X) {
+            float v = 0.f;
+            for (int j = 0; j < 4; ++j)
+                if (tx[X].k[j] != 0.f)
+                    v += cov[size_t(y) * w + tx[X].i0 + j] * tx[X].k[j];
+            mid[size_t(y) * FW + X] = v;
+        }
+    for (uint32_t Y = 0; Y < h * kF; ++Y) {
+        std::fill(row.begin(), row.end(), 0.f);
+        for (int j = 0; j < 4; ++j) {
+            const float kk = ty[Y].k[j];
+            if (kk == 0.f)
+                continue;
+            const float* s = &mid[size_t(ty[Y].i0 + j) * FW];
+            for (uint32_t X = 0; X < FW; ++X)
+                row[X] += s[X] * kk;
+        }
+        float* o = &out[size_t(Y / kSs) * W];
+        for (uint32_t X = 0; X < FW; ++X)
+            if (row[X] > 0.5f)
+                o[X / kSs] += 1.f / (kSs * kSs);
+    }
+    return out;
+}
+
+// The colours under weight wgt at kScale x, at the pixels of need (the rest is never shown). Where
+// the upsampled weight is too thin (a cut a little wider than the texels) they are carried in from
+// around: the weighted mean over a square of radius 2, 4, 8... (output pixels, clipped to the
+// texture) until it holds enough weight.
+std::vector<float> FillColour(const uint8_t* rgba, const std::vector<float>& wgt, uint32_t w, uint32_t h,
+                              const std::vector<uint8_t>& need) {
+    const uint32_t W = w * kScale, H = h * kScale;
+    std::vector<float> nw(size_t(w) * h * 4);
+    for (size_t i = 0; i < size_t(w) * h; ++i) {
+        for (int ch = 0; ch < 3; ++ch)
+            nw[i * 4 + ch] = rgba[i * 4 + ch] * wgt[i];
+        nw[i * 4 + 3] = wgt[i];
+    }
+    const std::vector<float> up = UpsampleF(nw, w, h, 4, kScale);
+    std::vector<double> sat;  // summed-area table of up, (W + 1) x (H + 1) x 4, built on first need
+    auto mean = [&](uint32_t x, uint32_t y, int r, float* o) {
+        if (sat.empty()) {
+            sat.assign(size_t(W + 1) * (H + 1) * 4, 0.0);
+            for (uint32_t Y = 0; Y < H; ++Y)
+                for (uint32_t X = 0; X < W; ++X)
+                    for (int ch = 0; ch < 4; ++ch)
+                        sat[(size_t(Y + 1) * (W + 1) + X + 1) * 4 + ch] = up[(size_t(Y) * W + X) * 4 + ch] +
+                                                                        sat[(size_t(Y) * (W + 1) + X + 1) * 4 + ch] +
+                                                                        sat[(size_t(Y + 1) * (W + 1) + X) * 4 + ch] -
+                                                                        sat[(size_t(Y) * (W + 1) + X) * 4 + ch];
+        }
+        const uint32_t x0 = uint32_t(std::max(0, int(x) - r)), y0 = uint32_t(std::max(0, int(y) - r));
+        const uint32_t x1 = std::min(W, x + r + 1), y1 = std::min(H, y + r + 1);
+        const double area = double(x1 - x0) * (y1 - y0);
+        for (int ch = 0; ch < 4; ++ch)
+            o[ch] = float((sat[(size_t(y1) * (W + 1) + x1) * 4 + ch] - sat[(size_t(y0) * (W + 1) + x1) * 4 + ch] -
+                           sat[(size_t(y1) * (W + 1) + x0) * 4 + ch] + sat[(size_t(y0) * (W + 1) + x0) * 4 + ch]) /
+                          area);
+    };
+    std::vector<float> res(size_t(W) * H * 3, 0.f);
+    for (uint32_t y = 0; y < H; ++y)
+        for (uint32_t x = 0; x < W; ++x) {
+            const size_t i = size_t(y) * W + x;
+            if (!need[i])
+                continue;
+            float v[4] = {up[i * 4], up[i * 4 + 1], up[i * 4 + 2], up[i * 4 + 3]};
+            for (int r = 2; v[3] < 0.05f && r <= 64; r *= 2)
+                mean(x, y, r, v);
+            for (int ch = 0; ch < 3; ++ch)
+                res[i * 3 + ch] = std::clamp(v[ch] / std::max(v[3], 1e-4f), 0.f, 255.f);
+        }
+    return res;
+}
+
+std::vector<uint8_t> TraceTitle(const uint8_t* rgba, uint32_t w, uint32_t h) {
+    constexpr float kDarkL = 96.f;  // luma under this: the dark drop edge / outline
+    const size_t n = size_t(w) * h;
+    std::vector<float> al(n), face(n), dark(n);
+    for (size_t i = 0; i < n; ++i) {
+        const uint8_t* p = rgba + i * 4;
+        const float lu = 0.299f * p[0] + 0.587f * p[1] + 0.114f * p[2];
+        al[i] = p[3] / 255.f;
+        face[i] = al[i] * std::clamp((lu - kDarkL) / 32.f + 0.5f, 0.f, 1.f);
+        dark[i] = std::max(al[i] - face[i], 1e-3f * al[i]);
+    }
+    const std::vector<float> ms = CutCoverage(al, w, h), mf = CutCoverage(face, w, h);
+    std::vector<uint8_t> need_face(ms.size()), need_dark(ms.size());
+    for (size_t i = 0; i < ms.size(); ++i) {
+        need_face[i] = mf[i] > 0.f;
+        need_dark[i] = ms[i] > 0.f && mf[i] < 1.f;
+    }
+    const std::vector<float> cf = FillColour(rgba, face, w, h, need_face), cd = FillColour(rgba, dark, w, h, need_dark);
+    std::vector<uint8_t> out(ms.size() * 4);
+    for (size_t i = 0; i < ms.size(); ++i) {
+        for (int ch = 0; ch < 3; ++ch)
+            out[i * 4 + ch] = uint8_t(std::lround(cf[i * 3 + ch] * mf[i] + cd[i * 3 + ch] * (1.f - mf[i])));
+        out[i * 4 + 3] = uint8_t(std::lround(std::clamp(std::max(ms[i], mf[i]), 0.f, 1.f) * 255.f));
+    }
+    return out;
+}
+
 // ---- Built ahead ----------------------------------------------------------------------------
 
 // The final texture of a word, from the player's texture (rgba, w x h) and its layer.
 bool ComposeWord(const Word& wd, const uint8_t* rgba, std::vector<uint8_t>& out, uint32_t& out_w, uint32_t& out_h) {
+    if (wd.trace) {
+        out = TraceTitle(rgba, wd.w, wd.h);
+        out_w = wd.w * kScale;
+        out_h = wd.h * kScale;
+        return true;
+    }
     std::vector<uint8_t> layer;
     uint32_t lw = 0, lh = 0;
     if (!PakLoad(wd.layer, layer, lw, lh) || lw != wd.w * kScale || lh != wd.h * kScale)
