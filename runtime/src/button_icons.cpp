@@ -85,7 +85,7 @@ std::atomic_uint g_route{0};
 std::atomic_int g_requested_style{0};
 std::atomic_bool g_refresh{true};
 std::array<int, 4> g_native{-2, -2, -2, -2};
-uint64_t g_revision = 0;
+uint64_t g_prompt_state = 0;  // PromptKey: hash of what the prompts are drawn from (UpdatePromptState)
 #ifdef _WIN32
 ULONG_PTR g_gdiplus = 0;
 #else
@@ -696,6 +696,29 @@ struct FormationArt {
 };
 FormationArt g_formation[2];
 
+// The prompts' cache key: a hash of everything they are drawn from. Going back to a style already
+// shown (player 1 moving between pad and keyboard) finds its textures in the cache: no decode,
+// upload or recycled texture per switch. A counter here made every switch new content, and a few
+// dozen switches recycled old prompt textures (the dark Team Blast back) into the prompt.
+void UpdatePromptState() {
+    uint64_t h = 0x84222325cbf29ce4ull;
+    const auto mix = [&h](uint64_t v) {
+        h = (h ^ v) * 0x9e3779b97f4a7c15ull;
+        h ^= h >> 29;
+    };
+    mix(uint64_t(g_style));
+    mix(g_swap_back ? 1u : 0u);
+    for (const int v : g_native)
+        mix(uint64_t(uint32_t(v)));
+    for (const std::string& label : g_key_labels) {
+        for (const unsigned char c : label)
+            mix(c);
+        mix(0x100u);
+    }
+    mix((g_formation[0].w != 0 ? 1u : 0u) | (g_formation[1].w != 0 ? 2u : 0u));
+    g_prompt_state = h;
+}
+
 // Which original a formation slot shows: 0 the game's Y, 1 its X; -1 another input (drawn as usual).
 int GameCubeSide(const Slot& s) {
     if (g_style != 1 || s.kind != Kind::Full || (s.hash != kFormationHash[0] && s.hash != kFormationHash[1]))
@@ -718,7 +741,7 @@ bool GameCubeFormation(const Slot& s, uint32_t w, uint32_t h, const uint8_t* rgb
     if (mine.w == 0) {
         mine.rgba.assign(rgba, rgba + size_t(w) * h * 4);
         mine.w = w, mine.h = h;
-        ++g_revision;  // the other slot may be waiting for this art: both are drawn again (once)
+        UpdatePromptState();  // the other slot may be waiting for this art: both are drawn again (once)
     }
     const int show = GameCubeSide(s);
     *handled = show >= 0;
@@ -726,7 +749,7 @@ bool GameCubeFormation(const Slot& s, uint32_t w, uint32_t h, const uint8_t* rgb
         return false;
     const FormationArt& src = g_formation[show];
     if (src.w == 0)
-        return false;  // not seen yet: the next frame draws it (g_revision)
+        return false;  // not seen yet: drawn again once it is (UpdatePromptState)
     out_w = src.w, out_h = src.h;
     out.resize(size_t(out_w) * out_h * 4);
     for (uint32_t y = 0; y < out_h; ++y)
@@ -1143,7 +1166,7 @@ void RefreshPrompts() {
     g_swap_back = swap;
     g_native = inputs;
     g_key_labels.swap(labels);
-    ++g_revision;
+    UpdatePromptState();
 }
 
 uint64_t PromptKey(uint64_t hash, uint64_t frame) {
@@ -1163,7 +1186,7 @@ uint64_t PromptKey(uint64_t hash, uint64_t frame) {
         if (g_refresh.exchange(false))
             RefreshPrompts();
     }
-    return g_revision * 0x9e3779b97f4a7c15ULL;
+    return g_prompt_state;
 }
 
 }  // namespace

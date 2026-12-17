@@ -277,6 +277,7 @@ bool hd_atlas_upload(const std::vector<uint8_t>& rgba, const uint64_t* sig, cons
   if (best == nullptr)
     return false;
   HdAtlasSlot& s = *best;
+  const uint64_t fails0 = texture_upload_failures();
   if (!s.tex) {
     s.tex = new_static_texture_2d(kHdAtlasW, kHdAtlasW, 1, GX_TF_RGBA8_PC, ArrayRef<uint8_t>{rgba.data(), rgba.size()},
                                   false, "HD Font Atlas");
@@ -314,6 +315,8 @@ bool hd_atlas_upload(const std::vector<uint8_t>& rgba, const uint64_t* sig, cons
       }
   }
   s.sig.assign(sig, sig + size_t(kHdAtlasGrid) * kHdAtlasGrid);
+  if (texture_upload_failures() != fails0)
+    s.sig.clear();  // some cells were not written: contents unknown, the next text rewrites them all
   s.key = key;
   s.keyed = true;
   out = s.tex;
@@ -1690,6 +1693,7 @@ static bool submit_draw_plan_impl(const gxc::DrawPlan& plan) {
     // upload it as a pre-decoded PC texture (no substrate re-conversion).
     using PerfClock = std::chrono::steady_clock;
     const auto perf_t0 = PerfClock::now();
+    const uint64_t upload_fails0 = texture_upload_failures();
     ++g_texPerfCount;
     std::vector<uint8_t> decoded;
     uint32_t level_offset = 0;
@@ -1926,6 +1930,8 @@ static bool submit_draw_plan_impl(const gxc::DrawPlan& plan) {
     }
     if (handle)
       handle->lastUse = g_texSeq;
+    if (texture_upload_failures() != upload_fails0)
+      return handle;  // its upload was dropped (logged): not cached, the next frame decodes and uploads it again
     g_textureCache.emplace(key, handle);
     g_textureAddrKey[addr_slot].push(key);  // evicts that address's oldest content past its limit
     return handle;

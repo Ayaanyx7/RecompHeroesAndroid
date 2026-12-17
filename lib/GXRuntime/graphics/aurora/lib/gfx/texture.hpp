@@ -21,6 +21,9 @@ struct TextureUpload {
 void queue_texture_upload(TextureUpload upload);
 void queue_texture_upload_data(const uint8_t* data, uint32_t bytesPerRow, uint32_t rowsPerImage,
                                wgpu::TexelCopyTextureInfo tex, wgpu::Extent3D size);
+// Texture uploads dropped so far (no upload buffer could be made): a texture written while this
+// changed keeps old contents, so it must not be cached as holding the new ones.
+uint64_t texture_upload_failures() noexcept;
 
 struct TextureFormatInfo {
   uint8_t blockWidth;

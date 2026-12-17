@@ -676,6 +676,9 @@ static void close_upload_chunk(FramePacket& frame) {
 // larger) when it does not fit. Returns the offset, or UINT64_MAX if no buffer could be made.
 // A load's 7-9 MB past the region take 2-3 chunks instead of one buffer per texture; Dawn frees
 // each once the GPU has read it.
+static std::atomic<uint64_t> g_uploadFailures{0};
+uint64_t texture_upload_failures() noexcept { return g_uploadFailures.load(std::memory_order_relaxed); }
+
 static uint64_t push_upload_chunk(FramePacket& frame, uint64_t bytes) {
   constexpr uint64_t ChunkSize = 4u << 20;
   constexpr uint64_t Align = 256;  // as the rows: a valid copy offset for every texture format
@@ -693,6 +696,7 @@ static uint64_t push_upload_chunk(FramePacket& frame, uint64_t bytes) {
     auto* data = buffer ? static_cast<uint8_t*>(buffer.GetMappedRange(0, chunkSize)) : nullptr;
     if (data == nullptr) {
       Log.warn("texture upload chunk: could not make one of {} bytes, upload dropped", chunkSize);
+      g_uploadFailures.fetch_add(1, std::memory_order_relaxed);
       return UINT64_MAX;
     }
     frame.uploadChunk = std::move(buffer);
