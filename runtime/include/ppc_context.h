@@ -145,7 +145,9 @@ void ppc_idle_wait(PPCContext& ctx, uint8_t* base, uint32_t resume_pc);
 // Memory access.
 // ---------------------------------------------------------------------------------------------
 #define PPC_IS_IO(ea) PPC_UNLIKELY((uint32_t)(ea) >= 0xCC000000u)
-#define PPC_HOST(base, ea) ((base) + ((uint32_t)(ea) & 0xBFFFFFFFu))
+// The guest RAM is mapped at both 0x8xxxxxxx and its uncached mirror 0xCxxxxxxx (plat::ReserveGuest):
+// the host address is base + ea, nothing to mask.
+#define PPC_HOST(base, ea) ((base) + (uint32_t)(ea))
 
 PPC_FORCEINLINE uint8_t ppc_ld8(uint8_t* base, uint32_t ea) {
     if (PPC_IS_IO(ea)) return (uint8_t)ppc_mmio_read(ea, 1);

@@ -526,12 +526,12 @@ void StartHangWatchdog() {
 
 // Guest call chain at a crash: PPC EABI back chain from r1 (frame +0 = caller's frame, caller's
 // frame +4 = saved LR). Only meaningful for the main guest thread (g_ctx).
-// A hardware register (0xCC00xxxx) reached by a load/store emitted without the MMIO check lands at
-// guest 0x8C00xxxx (PPC_HOST's mask), never committed: name it. Notas: docs/notas_codigo.md#recomp-mmio
+// A hardware register (0xCC00xxxx) reached by a load/store emitted without the MMIO check lands on
+// the reservation's never-mapped 0xCC00xxxx: name it. Notas: docs/notas_codigo.md#recomp-mmio
 void LogUncheckedMmio(uint64_t guest) {
-    if (guest >= 0x8C000000u && guest < 0x8C010000u)
+    if (guest >= 0xCC000000u && guest < 0xCC010000u)
         Log("CRASH: registro de hardware %08llX accedido sin comprobacion MMIO: la funcion debe ir en [mmio] de "
-            "config/recomp.ini", (unsigned long long)(guest + 0x40000000u));
+            "config/recomp.ini", (unsigned long long)guest);
 }
 
 void LogGuestStack() {

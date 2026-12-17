@@ -14,8 +14,9 @@ without it). Only the SDK and middleware build or hold those pointers: of 40830 
 (__piReg/__cpReg/__peReg/__memReg, r13-0x5EC0..-0x5EB4) are used by 28 SDK functions only.
 [mmio] lists the ranges that keep the check (RenderWare, runtime, SDK, CRI: 0x8013BE00..
 0x80300000); game code (< 0x8013BE00) and the RELs (0x9xxxxxxx, 85 % of the code) use the _ram
-accessors. A miss shows as a crash at guest 0x8C00xxxx (PPC_HOST masks 0xCC -> 0x8C, never
-committed), logged by name in main.cpp LogUncheckedMmio.
+accessors. A miss shows as a crash at guest 0xCC00xxxx (never mapped: the RAM is mapped at 0x8 and
+0xC only up to its size), logged by name in main.cpp LogUncheckedMmio. Since the RAM is mapped
+twice (plat::ReserveGuest), PPC_HOST is base + ea: no 0xBFFFFFFF mask on every access (-7 % code).
 ```
 
 ## memory extra ram
