@@ -1002,3 +1002,23 @@ read guest memory; when everything before it in the queued chunks just sets regi
 direct XF, BP, vertex-cache invalidate: nothing read from guest memory), it is completed now.
 Caller holds g_mutex.
 ```
+
+## common staging sizes
+
+`lib/GXRuntime/graphics/aurora/lib/gfx/common.cpp`
+
+```
+Each frame writes its vertices, uniforms, indices, storage and texture uploads into a mapped upload
+buffer (5 slots: frames in flight plus the interpolation presents). Fixed at the most a frame could
+need (24 + 12 + 8 + 8 + 24 MB = 76 MB), the 5 slots were 380 MB of write-combined upload memory,
+all resident. Measured 2026-12-17 (7 stages, 30 s each): a frame used at most verts 5.0 MB,
+uniforms 1.8, indices 0.26, storage 0 (gxcore path), texture uploads 11.4 (at loads; past the
+region they go through their own buffer). Now each region starts at a floor (8/4/2/1/12 MB) and
+grows: a frame that fills a region past half, or a push that does not fit, raises the wanted size
+to twice the use (whole MB, never above the old maximum); a slot is rebuilt at that size when it
+next comes free (map_staging_buffer: new buffer mapped at creation, the old one released, Dawn
+keeps it alive for GPU work still reading it). Only a push past the current size in one frame
+drops that draw (as before past 76 MB), and the next frames have room. Private RAM in a stage:
+stage 2 1167 -> 960 MB, stage 16 961 -> 738 MB (slots at 32-33 MB). SH_STAGING_MAX=1: the old
+fixed sizes (A/B).
+```
