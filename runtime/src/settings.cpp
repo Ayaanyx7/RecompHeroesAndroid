@@ -79,8 +79,9 @@ const char kDefaultIni[] =
     "; aspect: 4:3 (original, con bandas laterales), 16:9 o auto (panoramico real con el\n"
     ";         aspecto de la ventana; amplia el campo de vision horizontal)\n"
     "aspect = 4:3\n"
-    "; pillarbox_2d: en 16:9/auto, muestra los videos en 4:3 (bandas laterales)\n"
-    "pillarbox_2d = true\n"
+    "; video_format: en 16:9/auto, formato de los videos: 4:3 (original, con bandas), 16:9 (toda la\n"
+    ";               pantalla, estirados) o 10:7 (su formato real, todo el alto, bandas solo a los lados)\n"
+    "video_format = 4:3\n"
     "; menus_4_3: en 16:9/auto, muestra los menus en 4:3 (bandas laterales)\n"
     "menus_4_3 = true\n"
     "; hd_font: textos del juego redibujados en HD con la fuente Nunito\n"
@@ -184,8 +185,6 @@ const char kDefaultIni[] =
     "rumble_strength = 100\n"
     "; menu_keep_bgm: musica en Opciones y Archivos de guardado, como en la version de PC\n"
     "menu_keep_bgm = false\n"
-    "; movie_fill_height: videos sin las bandas negras de arriba y abajo (todo el alto, sin recortar ni deformar)\n"
-    "movie_fill_height = false\n"
     "; cheat_f4 / _f12 / _f5 / _f10: trucos de teclado activos (camara libre, Team Blast lleno,\n"
     ";   victoria instantanea, ocultar HUD)\n"
     "cheat_f4 = false\n"
@@ -317,6 +316,9 @@ void SettingsLoad(const std::filesystem::path& path) {
     // hud_16_9 (before 0.9.4) became hud: its value carries over instead of hud's default being added.
     if (auto it = kv.find("hud_16_9"); it != kv.end() && kv.find("hud") == kv.end())
         kv["hud"] = ParseBool(it->second) ? "16:9" : "4:3";
+    // pillarbox_2d (videos in 4:3 yes / no, before video_format): no = stretched, now 16:9.
+    if (auto it = kv.find("pillarbox_2d"); it != kv.end() && kv.find("video_format") == kv.end())
+        kv["video_format"] = ParseBool(it->second) ? "4:3" : "16:9";
     AddMissingKeys(path, kv);
     Settings& s = g_settings;
     if (auto it = kv.find("aspect"); it != kv.end()) {
@@ -365,8 +367,8 @@ void SettingsLoad(const std::filesystem::path& path) {
     if (auto it = kv.find("hud"); it != kv.end())
         s.hud_layout = it->second == "16:9" ? 2 : it->second == "16:10" ? 1 : 0;
     s.hud_wide = s.hud_layout != 0;
-    if (auto it = kv.find("pillarbox_2d"); it != kv.end())
-        s.pillarbox_2d = ParseBool(it->second);
+    if (auto it = kv.find("video_format"); it != kv.end())
+        s.video_format = it->second == "16:9" ? 1 : it->second == "10:7" ? 2 : 0;
     if (auto it = kv.find("menus_4_3"); it != kv.end())
         s.menus_4x3 = ParseBool(it->second);
     if (auto it = kv.find("hd_font"); it != kv.end())
@@ -415,8 +417,6 @@ void SettingsLoad(const std::filesystem::path& path) {
         s.pal60_speed = ParseBool(it->second);
     if (auto it = kv.find("steady_speed"); it != kv.end())
         s.steady_speed = ParseBool(it->second);
-    if (auto it = kv.find("movie_fill_height"); it != kv.end())
-        s.movie_fill_height = ParseBool(it->second);
     if (auto it = kv.find("rumble_strength"); it != kv.end())
         s.rumble_strength = std::clamp(std::atoi(it->second.c_str()), 0, 100);
     if (auto it = kv.find("menu_keep_bgm"); it != kv.end())
@@ -514,7 +514,7 @@ void SettingsSave() {
         {"aspect", s.aspect == Aspect::Wide16x9 ? "16:9" : s.aspect == Aspect::Auto ? "auto" : "4:3"},
         {"internal_resolution", res},
         {"fullscreen", s.fullscreen ? "true" : "false"},
-        {"pillarbox_2d", s.pillarbox_2d ? "true" : "false"},
+        {"video_format", s.video_format == 1 ? "16:9" : s.video_format == 2 ? "10:7" : "4:3"},
         {"menus_4_3", s.menus_4x3 ? "true" : "false"},
         {"hd_font", s.hd_font ? "true" : "false"},
         {"subtitle_bg", s.subtitle_bg == 2 ? "black" : s.subtitle_bg == 1 ? "translucent" : "no"},
@@ -562,7 +562,6 @@ void SettingsSave() {
         {"steady_speed", s.steady_speed ? "true" : "false"},
         {"rumble_strength", std::to_string(s.rumble_strength)},
         {"menu_keep_bgm", s.menu_keep_bgm ? "true" : "false"},
-        {"movie_fill_height", s.movie_fill_height ? "true" : "false"},
         {"cheat_f4", s.cheat_f4 ? "true" : "false"},
         {"cheat_f12", s.cheat_f12 ? "true" : "false"},
         {"cheat_f5", s.cheat_f5 ? "true" : "false"},
@@ -659,7 +658,7 @@ void SettingsApplyRenderer() {
     ApplyTeamBlastHoming();
     ButtonIconsUpdate();
     gxruntime::gxcore::g_texture_smooth = g_settings.texture_smooth;
-    gxruntime::gxcore::g_movie_pillarbox = g_settings.pillarbox_2d;
+    gxruntime::gxcore::g_movie_pillarbox = g_settings.video_format != 1;  // 16:9: stretched
     // "Fuente HD": switched (with its cache flush and preparation) by MenuWordsFrame, game thread.
     gxruntime::gxcore::g_ui_filter = g_settings.hud_filter;
     gxruntime::gxcore::g_subtitle_bg = g_settings.subtitle_bg;
@@ -675,7 +674,7 @@ void SettingsApplyRenderer() {
     if (menu.aspect == nullptr) {
         g_menu_aspect = g_settings.aspect == Aspect::Wide16x9 ? 1 : g_settings.aspect == Aspect::Auto ? 2 : 0;
         menu = {&g_menu_aspect,        &g_settings.internal_scale, &g_settings.model_shine,
-                &g_settings.texture_smooth, &g_settings.anisotropy, &g_settings.pillarbox_2d,
+                &g_settings.texture_smooth, &g_settings.anisotropy, &g_settings.video_format,
                 &g_settings.show_fps,  &g_settings.fullscreen,     &g_settings.hud_wide, &g_settings.vsync,
                 &g_settings.volume,    &g_settings.language, &g_settings.button_style,
                 &g_settings.music_volume, &g_settings.sfx_volume, &g_settings.voice_volume, &g_settings.video_volume, &g_settings.hud_filter, &MenuApply,
@@ -694,7 +693,7 @@ void SettingsApplyRenderer() {
                 &g_settings.cheat_f4, &g_settings.cheat_f12, &g_settings.cheat_f5, &g_settings.cheat_f10,
                 &g_settings.full_speed_moveset, &g_settings.pal60_speed, &g_settings.rumble_strength,
                 &g_settings.cheat_rings999, &g_settings.cheat_moonjump, &g_settings.cheat_flyinf, &g_settings.cheat_spboost, &g_settings.cheat_sptime,
-                &g_settings.steady_speed, &g_settings.movie_fill_height};
+                &g_settings.steady_speed};
         aurora_set_recomp_menu(&menu);
         aurora_controls_apply(g_settings.controls_pad, g_settings.controls_keys);  // Controles remap
         aurora_set_logo_counter(&gxruntime::gxcore::g_logo_draw_count);
@@ -750,12 +749,12 @@ void SettingsUpdateFrame() {
     // (Dolby) are menus and keep theirs, the EFB clear beside them is not black.
     // Boot logos: always 4:3, their bars drawn by aurora in each frame that draws one
     // (aurora_set_logo_counter): a hold here kept them over the first frames of the title.
-    const bool side = (bars && g_settings.pillarbox_2d) ||
-                      (menu43 && (g_settings.pillarbox_2d || s_full_recent == 0));
-    // Videos without black bars (Otros): the video is drawn wider than 4:3 (gxcore measures its
-    // scale on the video's draw); the bars only cover what lies beside it.
-    gxruntime::gxcore::g_movie_fill_height = g_settings.movie_fill_height;
-    if (!MovieLoaded() || !g_settings.movie_fill_height)
+    const bool pillar = g_settings.video_format != 1;  // videos 4:3 or 10:7: side bars
+    const bool side = (bars && pillar) || (menu43 && (pillar || s_full_recent == 0));
+    // Video format 16:9 / 10:7: the video's own rows over the whole window height (gxcore measures the
+    // scale on the video's draw); in 10:7 the bars only cover what lies beside it.
+    gxruntime::gxcore::g_movie_fill_height = g_settings.video_format != 0;
+    if (!MovieLoaded() || g_settings.video_format == 0)
         gxruntime::gxcore::g_movie_fill_scale.store(1.f, std::memory_order_relaxed);
     const float fill = gxruntime::gxcore::g_movie_fill_scale.load(std::memory_order_relaxed);
     const float shown = MovieLoaded() ? (std::min)(1.f, xs * fill) : xs;

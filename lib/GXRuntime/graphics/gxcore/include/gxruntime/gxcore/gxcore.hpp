@@ -113,7 +113,7 @@ void set_opt_texture_mipped(unsigned slot, std::uint32_t w, std::uint32_t h, con
 extern bool g_texture_smooth;
 // Full-screen videos in 4:3 with side bars (else zoomed to fill a wider window).
 extern bool g_movie_pillarbox;
-// Videos without black bars (Otros): the video's own rows fill the window height, same scale across.
+// Video format 16:9 / 10:7: the video's own rows fill the window height (10:7: same scale across).
 extern bool g_movie_fill_height;
 extern std::atomic<float> g_movie_fill_scale;  // that scale in the last video draw (1 = none)
 extern bool g_menu_4x3;

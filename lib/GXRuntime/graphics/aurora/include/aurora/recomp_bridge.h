@@ -12,7 +12,7 @@ extern "C" struct AuroraRecompMenu {
   bool* model_shine;
   bool* texture_smooth;
   unsigned* anisotropy;
-  bool* pillarbox_2d;
+  int* video_format;          // 16:9: videos 0 4:3 (original), 1 16:9 (stretched), 2 10:7 (own aspect)
   bool* show_fps;
   bool* fullscreen;
   bool* hud_wide;
@@ -43,7 +43,7 @@ extern "C" struct AuroraRecompMenu {
   int* frame_rate;            // presents per second: 60 original, more = frame interpolation
   bool* pad_led;              // controller light bar in the team's colours
   bool* skip_intro;           // Otros: boot past the logos and PRESS START, the save loaded, to the main menu
-  bool* menus_4x3;            // 16:9: menus (outside levels) in 4:3 with side bars; pillarbox_2d = videos
+  bool* menus_4x3;            // 16:9: menus (outside levels) in 4:3 with side bars; video_format = videos
   int* hud_layout;            // HUD mode 0 4:3, 1 16:10, 2 16:9 (replaces the hud_wide choice); null = hud_wide
   bool* two_player_60;        // Otros: 2P split screen at 60 FPS; null = hidden
   char* controls_pad;         // Controles: controller remap "id=name|..." (512 bytes), empty = defaults; null = hidden
@@ -73,7 +73,6 @@ extern "C" struct AuroraRecompMenu {
   bool* cheat_spboost;   // endless boost in the special stages
   bool* cheat_sptime;    // the special stages' clock does not run
   bool* steady_speed;    // Otros: 1P below 60 FPS keeps the game's speed (runtime hle.cpp)
-  bool* movie_fill_height;  // Otros: videos without their black bars (whole window height, own aspect)
 };
 
 // Art of the PC menu, provided by the game runtime (runtime/src/menu_assets.cpp; layout shared with

@@ -39,7 +39,7 @@ constexpr uint64_t kOptionsHex[2] = {0x42c9bc618d433e21ull, 0x363f39cfb06b0cb9ul
 
 
 // SH_SETAT="t:key=v,key=v;t:key=v": at t seconds (SH_BURST clock) change those settings
-// (aspect 0/1/2, scale, fs, vsync, hud, hudf, tex, aniso, shine, fps, pillar, btn, nitteam, hdfont,
+// (aspect 0/1/2, scale, fs, vsync, hud, hudf, tex, aniso, shine, fps, video 0/1/2, btn, nitteam, hdfont,
 // bettercam, dzl/dzr dead zones -1|0..50, invx/invy).
 struct SetAt {
     double t;
@@ -101,8 +101,8 @@ void ApplySetAt(const std::string& changes) {
             g.model_shine = i != 0;
         else if (k == "fps")
             g.show_fps = i != 0;
-        else if (k == "pillar")
-            g.pillarbox_2d = i != 0;
+        else if (k == "video")
+            g.video_format = std::clamp(i, 0, 2);
         else if (k == "menu43")
             g.menus_4x3 = i != 0;
         else if (k == "btn")

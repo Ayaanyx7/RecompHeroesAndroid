@@ -1873,11 +1873,12 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
           oa = 1.f, ob = 0.f;  // stretched over the whole window
         }
         if (picture_tex && g_movie_fill_height) {
-          // Videos without black bars (Otros): the game draws the video's raster at 1:1, the video
-          // 640x448 (10:7) from line 16 of the 640x480 screen, 16 black lines above and below. The
-          // video's own rows (raster v 0..used_v, from the player) are mapped onto the whole window
-          // height, with the same scale across: its own aspect, nothing cut off. The plain quads the
-          // game draws with the same texture (v constant: black under the video) stay as they are.
+          // Video format 16:9 / 10:7: the game draws the video's raster at 1:1, the video 640x448
+          // (10:7) from line 16 of the 640x480 screen, 16 black lines above and below. The video's own
+          // rows (raster v 0..used_v, from the player) are mapped onto the whole window height; 10:7
+          // (pillarbox) with the same scale across: its own aspect, nothing cut off; 16:9 already
+          // stretched across. The plain quads the game draws with the same texture (v constant: black
+          // under the video) stay as they are.
           const MovieFrame mf = movie_frame();
           float v0 = 1e9f, v1 = -1e9f, y0 = 0.f, y1 = 0.f;
           for (std::uint32_t v = 0; v < plan.vertex_count; ++v) {
@@ -2021,8 +2022,8 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
         const bool touches = touch_l || touch_r;
         const bool still_full = still_tex && ndc_min <= -0.98f && ndc_max >= 0.98f;
         const bool movie_full = picture_tex && ndc_min <= -0.98f && ndc_max >= 0.98f;
-        // Prerendered videos (#95): GameCube 4:3 with side bars, or (option off) stretched to the
-        // window; no zoom / crop any more.
+        // Prerendered videos (#95): GameCube 4:3 (or 10:7) with side bars, or (video format 16:9)
+        // stretched to the window; no zoom / crop any more.
         const bool movie_box = movie_full && g_movie_pillarbox;
         const bool movie_stretch = movie_full && !g_movie_pillarbox;
         // Audio Room playback screen (advertiseD ADV_AUDIO): above and below the song band a white

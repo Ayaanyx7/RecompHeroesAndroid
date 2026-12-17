@@ -184,7 +184,7 @@ struct Settings {
     // 16:9
     bool hud_wide = false;        // HUD outside the 4:3 area (hud_layout != 0)
     int hud_layout = 0;           // 0 4:3, 1 16:10 area, 2 window edges
-    bool pillarbox_2d = true;     // videos and full-screen stills as 4:3
+    int video_format = 0;         // videos: 0 4:3 (original), 1 16:9 (whole window), 2 10:7 (own aspect)
     bool menus_4x3 = true;        // menus as 4:3 with side bars
     // Audio, 0..100
     int volume = 100;
@@ -224,7 +224,6 @@ struct Settings {
     bool steady_speed = false;  // 1P below 60 FPS: the ticks of skipped retraces run, no slow motion
     bool nitpick_team_blast_gate = false;    // formation gates do nothing during a Team Blast (no softlock)
     bool menu_keep_bgm = false;  // music in Options and Save Files, as the PC release (menu_bgm.cpp)
-    bool movie_fill_height = false;  // videos without their black bars: own rows over the window height
     bool cheat_f4 = false, cheat_f12 = false, cheat_f5 = false, cheat_f10 = false;  // Otros > Trucos: F-key cheats on
     bool cheat_rings999 = false, cheat_moonjump = false, cheat_flyinf = false, cheat_spboost = false,
          cheat_sptime = false;  // Otros > Trucos
