@@ -13,10 +13,8 @@ uint8_t* g_base = nullptr;
 static uint8_t g_locked_cache[kLockedCacheSize];
 
 bool MemoryInit() {
-    g_base = (uint8_t*)plat::Reserve(0x100000000ull);
+    g_base = plat::ReserveGuest(kGuestRamSize);
     if (!g_base)
-        return false;
-    if (!plat::Commit(g_base + 0x80000000u, kGuestRamSize))
         return false;
     std::memset(g_locked_cache, 0, sizeof(g_locked_cache));
     return true;

@@ -526,6 +526,14 @@ void StartHangWatchdog() {
 
 // Guest call chain at a crash: PPC EABI back chain from r1 (frame +0 = caller's frame, caller's
 // frame +4 = saved LR). Only meaningful for the main guest thread (g_ctx).
+// A hardware register (0xCC00xxxx) reached by a load/store emitted without the MMIO check lands at
+// guest 0x8C00xxxx (PPC_HOST's mask), never committed: name it. Notas: docs/notas_codigo.md#recomp-mmio
+void LogUncheckedMmio(uint64_t guest) {
+    if (guest >= 0x8C000000u && guest < 0x8C010000u)
+        Log("CRASH: registro de hardware %08llX accedido sin comprobacion MMIO: la funcion debe ir en [mmio] de "
+            "config/recomp.ini", (unsigned long long)(guest + 0x40000000u));
+}
+
 void LogGuestStack() {
     uint32_t sp = g_ctx.r[1];
     for (int i = 0; i < 16; ++i) {
@@ -545,6 +553,7 @@ void CrashSignal(int sig, siginfo_t* info, void*) {
     const uint64_t addr = (uint64_t)(uintptr_t)info->si_addr;
     Log("CRASH: senal %d, acceso %llX (guest %08llX); lr=%s r1=%08X", sig, (unsigned long long)addr,
         (unsigned long long)(addr - (uint64_t)(uintptr_t)g_base), SymbolName(g_ctx.lr), g_ctx.r[1]);
+    LogUncheckedMmio(addr - (uint64_t)(uintptr_t)g_base);
     LogStack();
     LogGuestStack();
     if (g_log)
@@ -571,6 +580,7 @@ LONG WINAPI CrashFilter(EXCEPTION_POINTERS* info) {
     Log("CRASH: code %08lX at %p, access %llX (guest %08llX); lr=%s r1=%08X", rec->ExceptionCode,
         rec->ExceptionAddress, (unsigned long long)(rec->NumberParameters >= 2 ? rec->ExceptionInformation[1] : 0),
         (unsigned long long)guest, SymbolName(g_ctx.lr), g_ctx.r[1]);
+    LogUncheckedMmio(guest);
     LogGuestStack();
     if (g_log)
         std::fflush(g_log);

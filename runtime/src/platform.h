@@ -13,9 +13,10 @@
 
 namespace sh::plat {
 
-// Guest address space: reserve (no access), then commit read/write ranges inside it.
-void* Reserve(size_t size);
-bool Commit(void* p, size_t size);
+// Guest address space: 4 GB reserved (no access) with `ram` bytes of read/write memory seen at
+// both +0x80000000 and +0xC0000000 (the cached and uncached mirrors share it, so a guest address
+// is base + ea with no masking). nullptr if the OS can't map it twice (Windows before 10 1803).
+uint8_t* ReserveGuest(uint32_t ram);
 
 // Guest threads run as fibers on one host thread.
 void* FiberFromThread();  // the calling thread becomes a fiber (once per host thread)

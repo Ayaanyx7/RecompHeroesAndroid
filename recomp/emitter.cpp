@@ -195,11 +195,16 @@ bool Emitter::EmitInstruction(const Function& f, uint32_t pc, uint32_t raw, std:
     }
     const std::string ea_d = a ? Fmt("ctx.r[%u] + %s", a, IS.c_str()) : IS;
     const std::string ea_x = a ? Fmt("ctx.r[%u] + ctx.r[%u]", a, b) : Fmt("ctx.r[%u]", b);
-    // r1 (stack), r2 and r13 (small-data bases, reserved by the ABI) always point into RAM:
-    // d-form accesses off them skip the inline hardware-register (MMIO) check.
-    const bool ram_d = a == 1 || a == 2 || a == 13;
+    // Accesses skip the inline hardware-register (MMIO) check when they can only reach RAM: every
+    // access of a function outside the [mmio] ranges, and d-form ones off r1 (stack), r2 and r13
+    // (small-data bases, reserved by the ABI).
+    bool ram_fn = !config_.mmio.empty();
+    for (const auto& [lo, hi] : config_.mmio)
+        ram_fn &= !(f.start >= lo && f.start < hi);
+    const bool ram_d = ram_fn || a == 1 || a == 2 || a == 13;
+    auto ram = [&](bool indexed) { return indexed ? ram_fn : ram_d; };
     auto mem_fn = [&](const char* fn, bool indexed) -> std::string {
-        return !indexed && ram_d ? std::string(fn) + "_ram" : std::string(fn);
+        return ram(indexed) ? std::string(fn) + "_ram" : std::string(fn);
     };
 
     auto load = [&](const char* fn_in, const char* conv, bool update, bool indexed) {
@@ -226,7 +231,7 @@ bool Emitter::EmitInstruction(const Function& f, uint32_t pc, uint32_t raw, std:
     };
     auto fload = [&](bool single, bool update, bool indexed) {
         const std::string ea = indexed ? ea_x : ea_d;
-        const char* sfx = !indexed && ram_d ? "_ram" : "";
+        const char* sfx = ram(indexed) ? "_ram" : "";
         o += Fmt("\t{ uint32_t ea = %s; ", ea.c_str());
         if (single)
             o += Fmt("double v = ppc_f32_to_f64(ppc_ld32%s(base, ea)); ctx.f[%u] = v; ctx.ps1[%u] = v; ", sfx, d, d);
@@ -238,7 +243,7 @@ bool Emitter::EmitInstruction(const Function& f, uint32_t pc, uint32_t raw, std:
     };
     auto fstore = [&](int kind, bool update, bool indexed) {  // 0 single, 1 double, 2 int word
         const std::string ea = indexed ? ea_x : ea_d;
-        const char* sfx = !indexed && ram_d ? "_ram" : "";
+        const char* sfx = ram(indexed) ? "_ram" : "";
         o += Fmt("\t{ uint32_t ea = %s; ", ea.c_str());
         if (kind == 0)
             o += Fmt("ppc_st32%s(base, ea, ppc_f64_to_f32_bits(ctx.f[%u])); ", sfx, d);

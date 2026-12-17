@@ -13,8 +13,36 @@
 
 namespace sh::plat {
 
-void* Reserve(size_t size) { return VirtualAlloc(nullptr, size, MEM_RESERVE, PAGE_NOACCESS); }
-bool Commit(void* p, size_t size) { return VirtualAlloc(p, size, MEM_COMMIT, PAGE_READWRITE) != nullptr; }
+// One pagefile-backed section mapped into two placeholders of the reservation. Placeholders are
+// split at their start only (as Microsoft's ring-buffer sample does).
+uint8_t* ReserveGuest(uint32_t ram) {
+    using VirtualAlloc2Fn = PVOID(WINAPI*)(HANDLE, PVOID, SIZE_T, ULONG, ULONG, MEM_EXTENDED_PARAMETER*, ULONG);
+    using MapViewOfFile3Fn = PVOID(WINAPI*)(HANDLE, HANDLE, PVOID, ULONG64, SIZE_T, ULONG, ULONG,
+                                            MEM_EXTENDED_PARAMETER*, ULONG);
+    const HMODULE kb = GetModuleHandleW(L"kernelbase.dll");
+    const auto alloc2 = kb ? (VirtualAlloc2Fn)GetProcAddress(kb, "VirtualAlloc2") : nullptr;
+    const auto map3 = kb ? (MapViewOfFile3Fn)GetProcAddress(kb, "MapViewOfFile3") : nullptr;
+    if (!alloc2 || !map3)
+        return nullptr;
+    const HANDLE section = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, ram, nullptr);
+    if (!section)
+        return nullptr;
+    auto* base = (uint8_t*)alloc2(nullptr, nullptr, 0x100000000ull, MEM_RESERVE | MEM_RESERVE_PLACEHOLDER,
+                                  PAGE_NOACCESS, nullptr, 0);
+    bool ok = base != nullptr;
+    uint64_t at = 0;  // start of the placeholder still holding the rest of the reservation
+    for (const uint64_t view : {0x80000000ull, 0xC0000000ull}) {
+        if (ok && view > at)  // the gap before the view: a placeholder of its own
+            ok = VirtualFree(base + at, view - at, MEM_RELEASE | MEM_PRESERVE_PLACEHOLDER) != 0;
+        if (ok)  // the view's range, then the section into it
+            ok = VirtualFree(base + view, ram, MEM_RELEASE | MEM_PRESERVE_PLACEHOLDER) != 0 &&
+                 map3(section, GetCurrentProcess(), base + view, 0, ram, MEM_REPLACE_PLACEHOLDER, PAGE_READWRITE,
+                      nullptr, 0) != nullptr;
+        at = view + ram;
+    }
+    CloseHandle(section);  // the views keep it
+    return ok ? base : nullptr;
+}
 
 void* FiberFromThread() { return ConvertThreadToFiber(nullptr); }
 void* FiberCreate(size_t stack_size, void (*entry)(void*), void* param) {

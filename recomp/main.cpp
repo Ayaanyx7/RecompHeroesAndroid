@@ -55,6 +55,10 @@ bool LoadConfig(const fs::path& path, RecompConfig* config, std::string* error) 
             unsigned addr = 0, word = 0;
             if (std::sscanf(line.c_str(), "%x %x", &addr, &word) == 2)
                 config->patches.emplace_back(addr, word);
+        } else if (section == "mmio") {
+            unsigned lo = 0, hi = 0;
+            if (std::sscanf(line.c_str(), "%x-%x", &lo, &hi) == 2 && lo < hi)
+                config->mmio.emplace_back(lo, hi);
         }
     }
     return true;

@@ -20,11 +20,20 @@
 
 namespace sh::plat {
 
-void* Reserve(size_t size) {
-    void* p = mmap(nullptr, size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
-    return p == MAP_FAILED ? nullptr : p;
+// One memfd mapped twice over the reservation.
+uint8_t* ReserveGuest(uint32_t ram) {
+    void* p = mmap(nullptr, 0x100000000ull, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+    if (p == MAP_FAILED)
+        return nullptr;
+    auto* base = (uint8_t*)p;
+    const int fd = memfd_create("sh_guest_ram", MFD_CLOEXEC);
+    bool ok = fd >= 0 && ftruncate(fd, ram) == 0;
+    for (const uint64_t view : {0x80000000ull, 0xC0000000ull})
+        ok = ok && mmap(base + view, ram, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, 0) != MAP_FAILED;
+    if (fd >= 0)
+        close(fd);  // the mappings keep it
+    return ok ? base : nullptr;
 }
-bool Commit(void* p, size_t size) { return mprotect(p, size, PROT_READ | PROT_WRITE) == 0; }
 
 // ---- Fibers: ucontext on an mmap'd stack with a guard page below it.
 namespace {

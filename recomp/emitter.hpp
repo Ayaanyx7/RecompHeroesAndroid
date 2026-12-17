@@ -18,6 +18,11 @@ struct RecompConfig {
     // run time (i = the line's order), as the original otherwise. A patched branch must target a
     // label the function already has.
     std::vector<std::pair<uint32_t, uint32_t>> patches;
+    // [mmio] "START-END" (hex, end exclusive): functions starting there keep the inline hardware-
+    // register check on every load/store (the SDK and middleware: the only code that builds or
+    // holds 0xCC00xxxx pointers). Any other function accesses RAM directly. No [mmio] section:
+    // every function keeps the check.
+    std::vector<std::pair<uint32_t, uint32_t>> mmio;
 };
 
 std::string FuncName(uint32_t address);

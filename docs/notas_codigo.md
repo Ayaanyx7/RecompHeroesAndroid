@@ -2,6 +2,22 @@
 
 Detalle de diseño e ingeniería inversa sacado de los comentarios del código (`runtime/src`). En el código queda un resumen y la referencia `notas_codigo.md#ancla`.
 
+## recomp mmio
+
+`recomp/emitter.cpp`, `config/recomp.ini [mmio]`
+
+```
+Every guest load/store used to test for hardware registers (ea >= 0xCC000000) inline, with a cold
+call to ppc_mmio_read/write: 39 % of the recompiled code (one ppc file: .text 1.45 -> 0.88 MB
+without it). Only the SDK and middleware build or hold those pointers: of 40830 functions, the
+198 with a 0xCC00xxxx constant are all in 0x801A81EC..0x801FB660, and the GX register globals
+(__piReg/__cpReg/__peReg/__memReg, r13-0x5EC0..-0x5EB4) are used by 28 SDK functions only.
+[mmio] lists the ranges that keep the check (RenderWare, runtime, SDK, CRI: 0x8013BE00..
+0x80300000); game code (< 0x8013BE00) and the RELs (0x9xxxxxxx, 85 % of the code) use the _ram
+accessors. A miss shows as a crash at guest 0x8C00xxxx (PPC_HOST masks 0xCC -> 0x8C, never
+committed), logged by name in main.cpp LogUncheckedMmio.
+```
+
 ## memory extra ram
 
 `runtime/src/memory.cpp`
