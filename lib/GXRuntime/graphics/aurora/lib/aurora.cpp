@@ -645,6 +645,20 @@ void end_frame() noexcept {
     gfx::ptrace_mark(ptId, 2);
     gfx::render_worker::drain_submit();
     gfx::ptrace_mark(ptId, 3);
+    {  // debug: SH_SURFACE_LOSE=seconds releases the surface once, as a lost one (recovery test)
+      static const double s_lose = [] {
+        const char* e = std::getenv("SH_SURFACE_LOSE");
+        return e != nullptr ? std::atof(e) : -1.0;
+      }();
+      static const auto s_t0 = std::chrono::steady_clock::now();
+      static bool s_lost = false;
+      if (s_lose >= 0.0 && !s_lost &&
+          std::chrono::duration<double>(std::chrono::steady_clock::now() - s_t0).count() >= s_lose) {
+        s_lost = true;
+        Log.error("SH_SURFACE_LOSE: surface released");
+        webgpu::release_surface();
+      }
+    }
     wgpu::Texture currentTexture;
     wgpu::TextureView currentView;
     auto surfaceStatus = wgpu::SurfaceGetCurrentTextureStatus::Error;
@@ -790,7 +804,7 @@ void end_frame() noexcept {
                     std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - pf1).count(),
                     gfx::gpu_time_last_ms());
             } else {
-              Log.warn("Surface present failed");
+              Log.error("Surface present failed, releasing surface");
               webgpu::release_surface();
             }
           } else if (g_surface && !hold) {
@@ -804,12 +818,9 @@ void end_frame() noexcept {
               window::push_custom_event(window::CustomEvent::RefreshSurface);
               break;
             case wgpu::SurfaceGetCurrentTextureStatus::Lost:
-              Log.warn("Surface texture is {}, releasing surface", magic_enum::enum_name(surfaceStatus));
-              webgpu::release_surface();
-              break;
             case wgpu::SurfaceGetCurrentTextureStatus::Error:
-              Log.warn("Surface texture is {}, dropping surface", magic_enum::enum_name(surfaceStatus));
-              g_surface = {};
+              Log.error("Surface texture is {}, releasing surface", magic_enum::enum_name(surfaceStatus));
+              webgpu::release_surface();
               break;
             default:
               if (!window::is_presentable()) {
@@ -818,6 +829,19 @@ void end_frame() noexcept {
                 Log.error("Failed to get surface texture: {}", magic_enum::enum_name(surfaceStatus));
               }
               break;
+            }
+          } else if (!g_surface && !hold && window::is_presentable()) {
+            // A released or failed surface is made again: without one nothing reaches the screen
+            // (frozen picture while the game and its sound go on) until a restart. At most twice a
+            // second while it keeps failing.
+            static std::chrono::steady_clock::time_point s_lastRequest{};
+            static uint32_t s_requests = 0;
+            const auto now = std::chrono::steady_clock::now();
+            if (now - s_lastRequest >= std::chrono::milliseconds(500)) {
+              s_lastRequest = now;
+              if ((++s_requests & (s_requests - 1u)) == 0u)
+                Log.error("No surface to present to: making a new one (request {})", s_requests);
+              window::push_custom_event(window::CustomEvent::RefreshSurface);
             }
           }
           gfx::after_submit();
