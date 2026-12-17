@@ -701,7 +701,7 @@ void OptionsHexInit() {
 void OptionsHexTitleFrame() {
     if (g_title.empty())
         return;
-    int lang = std::clamp(g_game_language >= 0 ? g_game_language : g_settings.language, 0, 4);
+    int lang = std::clamp(GameLanguageOr(g_settings.language), 0, 4);
     if (lang != 0 && g_lang_title[lang].empty() &&
         !MenuTitleWordCached(lang, "title", kTitleText[lang], g_lang_title[lang], g_lang_title_w[lang],
                              g_lang_title_h[lang]))
@@ -822,7 +822,7 @@ namespace sh {
 // menu goes the way of the game's Options: SetModeSwitch, texts reloaded at the next screen and
 // the menu screen on show reloaded once the PC menu closes.
 // Notas: docs/notas_codigo.md#options_hex-game-language
-int g_game_language = -1;
+std::atomic<int> g_game_language{-1};
 int g_lang_txd = -1;
 
 namespace {

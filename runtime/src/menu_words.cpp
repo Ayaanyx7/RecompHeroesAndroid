@@ -806,7 +806,7 @@ void MenuWordsFrame() {
         if (++frames % 600u == 0)  // about every 10 s
             HdFontSaveLetters();
     }
-    const int lang = g_game_language >= 0 ? g_game_language : g_settings.language;
+    const int lang = GameLanguageOr(g_settings.language);
     // Each language's words are loaded the first time the game shows it (also when the game's own
     // Options change it mid-session: the game then loads that language's textures).
     static bool checked[5] = {}, has[5] = {}, started[5] = {};

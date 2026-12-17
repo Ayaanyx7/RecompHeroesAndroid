@@ -256,7 +256,7 @@ bool BuildArt(int lang, bool hd, Art& out) {
 }
 
 std::shared_ptr<const Art> GetArt() {
-    const int lang = std::clamp(sh::g_game_language >= 0 ? sh::g_game_language : sh::g_settings.language, 0, 4);
+    const int lang = std::clamp(sh::GameLanguageOr(sh::g_settings.language), 0, 4);
     const bool hd = sh::MenuWordsReady();
     const int key = lang * 2 + (hd ? 1 : 0);
     {

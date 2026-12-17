@@ -276,7 +276,13 @@ void ButtonIconsUpdate();        // button_icons.cpp: apply style (and auto-dete
 void OptionsHexInit();        // options_hex.cpp: PC hexagon
 void OptionsHexTitleFrame();
 void SyncGameLanguage(PPCContext& ctx, uint8_t* base);  // game language = the ini one, every frame
-extern int g_game_language;   // 0 en, 1 de, 2 fr, 3 es, 4 it; -1 not yet
+// 0 en, 1 de, 2 fr, 3 es, 4 it; -1 not yet. Set by the game thread (SyncGameLanguage), read by the
+// GX thread (menus drawn there): atomic, and read once through GameLanguageOr.
+extern std::atomic<int> g_game_language;
+inline int GameLanguageOr(int fallback) {
+    const int lang = g_game_language.load(std::memory_order_relaxed);
+    return lang >= 0 ? lang : fallback;
+}
 // stage_language.cpp: the game language changed inside a stage (HUD / pause art, hints).
 void StageHudLoaded();
 int StageLanguageFrame(PPCContext& ctx, uint8_t* base, int session, bool in_stage, bool changed);
