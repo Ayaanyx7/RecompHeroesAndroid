@@ -1,6 +1,7 @@
 // Sonic Heroes native runtime: shared internals, grouped by the file that implements them.
 #pragma once
 
+#include <atomic>
 #include "ppc_context.h"
 
 #include <csetjmp>
@@ -103,7 +104,7 @@ void ApplyTeamBlastHoming();    // team_blast_homing.cpp: nitpick_team_blast_hom
 void CheatsFrame(PPCContext& ctx);  // cheats.cpp: per game frame, Otros > Trucos (F4 F12 F5 F10)
 bool CheatFreecamPad(uint16_t buttons, int sx, int sy, int cx, int cy, int tl, int tr);  // F4: true = the camera takes the pad
 void CheatFreecamApply(PPCContext& ctx, uint32_t camera);  // F4: the main camera's frame, before its update
-extern bool g_cheat_hide_ui;  // F10: the game's 2D and FPS counter hidden
+extern std::atomic<bool> g_cheat_hide_ui;  // F10: the game's 2D and FPS counter hidden
 bool MovesetEnabled();  // moveset.cpp: the option as applied this game frame
 void MovesetFrame();  // moveset.cpp: per game frame, full_speed_moveset
 uint32_t RetracesSkipped();

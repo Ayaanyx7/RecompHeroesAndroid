@@ -14,7 +14,7 @@
 extern "C" void aurora_set_fps_overlay(bool enabled);
 
 namespace sh {
-bool g_cheat_hide_ui = false;  // F10: the game's 2D and the FPS counter hidden
+std::atomic<bool> g_cheat_hide_ui{false};  // F10: the game's 2D and the FPS counter hidden (read by the render thread)
 
 namespace {
 // Calls a guest function with up to 3 arguments from inside a hook, keeping the caller's registers.
