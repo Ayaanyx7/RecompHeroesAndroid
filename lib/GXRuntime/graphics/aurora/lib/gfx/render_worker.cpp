@@ -41,7 +41,7 @@ BoundedQueue g_queue{QueueCapacity};
 std::thread g_thread;
 std::atomic_bool g_running = false;
 std::atomic_size_t g_pendingItems = 0;
-std::thread::id g_workerThreadId;
+std::atomic<std::thread::id> g_workerThreadId{};  // read from any thread (is_worker_thread)
 std::atomic<unsigned long> g_workerOsTid{0};  // SH_PROF=...:worker (Windows)
 
 void complete_sync(const std::shared_ptr<SyncState>& sync) {
@@ -164,7 +164,7 @@ void worker_main() {
 #ifdef TRACY_ENABLE
   tracy::SetThreadName("Aurora render worker");
 #endif
-  g_workerThreadId = std::this_thread::get_id();
+  g_workerThreadId.store(std::this_thread::get_id(), std::memory_order_relaxed);
 
   while (true) {
     bool closed = false;
@@ -218,7 +218,7 @@ void worker_main() {
     }
   }
 
-  g_workerThreadId = {};
+  g_workerThreadId.store({}, std::memory_order_relaxed);
 }
 
 void enqueue(QueueItem item) {
@@ -489,7 +489,8 @@ void drain_submit() {
 }
 
 uint64_t g_curFrameId = 0;
-bool is_worker_thread() noexcept { return g_workerThreadId == std::this_thread::get_id(); }
+// Relaxed is enough: only the worker can find its own id there, and it stored it itself.
+bool is_worker_thread() noexcept { return g_workerThreadId.load(std::memory_order_relaxed) == std::this_thread::get_id(); }
 
 
 bool is_idle() noexcept { return g_pendingItems.load(std::memory_order_acquire) == 0; }
