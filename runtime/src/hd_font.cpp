@@ -641,6 +641,15 @@ int Classify(const uint8_t* mask, int& x0, int& x1) {
 // game's font does with its accented capitals; descenders below only shorten the part under the
 // baseline (j, g, ¡), so the letter keeps its size.
 #ifdef _WIN32
+// p redrawn from edited points. Reset() also sets the fill mode back to Alternate, under which the
+// variable font's overlapping contours cancel out (a hole where the 1's flag meets its stem).
+void SetPathPoints(GraphicsPath& p, const std::vector<PointF>& pts, const std::vector<BYTE>& types) {
+    GraphicsPath edited(pts.data(), types.data(), INT(pts.size()), FillModeWinding);
+    p.Reset();
+    p.SetFillMode(FillModeWinding);
+    p.AddPath(&edited, FALSE);
+}
+
 const std::vector<uint8_t>& Draw(int code, int x0, int x1, int capTop = kCapTop, int baseline = kBaseline,
                                  int cw = kCell, int ch = kCell, int topHd = 0, int botHd = 0) {
     // (the limits are fixed per kind of texture: one bit tells them apart)
@@ -683,9 +692,7 @@ const std::vector<uint8_t>& Draw(int code, int x0, int x1, int capTop = kCapTop,
             for (PointF& q : pts)
                 refs.push_back({1, {&q.X}, {&q.Y}});
             ShortenFoot(refs);
-            GraphicsPath one(pts.data(), types.data(), n, FillModeWinding);
-            p.Reset();
-            p.AddPath(&one, FALSE);
+            SetPathPoints(p, pts, types);
             p.GetBounds(&b);
         }
     }
@@ -736,9 +743,7 @@ const std::vector<uint8_t>& Draw(int code, int x0, int x1, int capTop = kCapTop,
                 for (PointF& q : pts)
                     if (q.Y > base)
                         q.Y = base + (q.Y - base) * f;
-                GraphicsPath squeezed(pts.data(), types.data(), n, FillModeWinding);
-                p.Reset();
-                p.AddPath(&squeezed, FALSE);
+                SetPathPoints(p, pts, types);
             }
         }
         Bitmap bmp(W, H, PixelFormat32bppARGB);
