@@ -1,4 +1,4 @@
-# menu_words/en: stage / boss title cards (tools/hdstgtitle.py), same format as words.txt.
+# menu_words/en: stage / boss title cards, same format as words.txt.
 # trace: the runtime draws the 4x texture from the player's own (menu_words.cpp TraceTitle);
 # the layer field only names it in the log.
 stgtitle/stg00title_disp.one STGTILE.TXD missiona_001 128 16 en/titulo/stg00title_disp_stgtile_missiona_001.png full
