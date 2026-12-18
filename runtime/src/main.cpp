@@ -46,6 +46,9 @@ extern "C" {
 #include <mutex>
 #include <thread>
 #include <vector>
+#ifdef __linux__
+#include <sys/prctl.h>
+#endif
 
 extern "C" void aurora_vsync_mode_init(int mode);  // gpu.cpp: vsync off = immediate, fast = mailbox
 extern "C" void dol_aurora_render_status(unsigned long long* beat, int* phase);  // aurora_gx_thread.cpp
@@ -656,6 +659,12 @@ static int RunGame() {
 }
 
 extern "C" int aurora_main(int argc, char** argv) {
+#ifdef __linux__
+    // Tests: SH_NO_CORE=1, no core dump on a crash. WSL collects them through a pipe whatever
+    // RLIMIT_CORE says (%TEMP%\wsl-crashes, ~10 GB each, filled the disk); not dumpable = none made.
+    if (std::getenv("SH_NO_CORE") != nullptr)
+        prctl(PR_SET_DUMPABLE, 0, 0, 0, 0);
+#endif
     plat::SetArgs(argc, argv);
     return RunGame();
 }
