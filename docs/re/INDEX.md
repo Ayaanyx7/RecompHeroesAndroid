@@ -25,6 +25,8 @@ Grep: `grep -n "STORYMANAGE" docs/re/funcs.txt`, address→unit: find `@unit a-b
   bosses reuse action RELs, 22-24 stage26/27/28, 26-28 stage31/32/33, 29-35 + 52-61 stage40.
 - stage00D.rel (id 1, grey test level) was linked against an OLDER main.dol: its imports hit wrong
   addresses (bl 801C7184 = mid __ieee754_pow instead of _savegpr). Unusable. Don't split the map for it.
+  12319 of its DOL calls are unresolved (other RELs: 0); its first static ctor calls 8011B57C (mid
+  TEnemyShockWave::Create) → FATAL. One predicate `RelBuiltForOtherDol` (machine.cpp).
 - Start/goal locators: gStartStageLocator 0x8024FEB0, gGoalStageLocator 0x8025105C, gIntroStageLocator 0x80252970.
 
 ## Text / language

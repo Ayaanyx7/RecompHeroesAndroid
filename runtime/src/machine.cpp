@@ -263,6 +263,13 @@ void ApplyHudMode() {
     gxruntime::gxcore::g_hud_force_4x3 = results || (split && gxruntime::gxcore::g_stage_active);
 }
 
+// stage00D.rel (stage 1, the grey test level) was linked against an older main.dol: its calls into the
+// DOL land mid-function (12319 calls the recompiler could not resolve; the other RELs have none), so it
+// cannot run. `name`: the module ("stage00D") or its entry in the stage table 0x80240B10 ("stage00").
+bool RelBuiltForOtherDol(const char* name) {
+    return std::strncmp(name, "stage00", 7) == 0 && (name[7] == '\0' || std::strcmp(name + 7, "D") == 0);
+}
+
 // Rings (TObjRing::Disp and the set-ring groups' Disp, in every stage REL) draw OBJ_RINGL.DFF, a
 // low-poly ring, instead of OBJ_RING.DFF when Distance2P2P(ring, eye) > ringLargeRange, a float
 // constant (22500.0 = 150 units squared) in the REL's .rodata that only those two Disp functions
@@ -280,8 +287,8 @@ void ApplyRingLod() {
             off = 0x1F0u;
         else if (std::strcmp(n, "stage40D") == 0)
             off = 0x1DCu;
-        else if (std::strcmp(n, "stage00D") == 0)
-            continue;  // unusable test level (linked against an older DOL)
+        else if (RelBuiltForOtherDol(n))
+            continue;
         const uint32_t rodata = g_rel_sec[r.module->id][5];
         if (rodata == 0)
             continue;

@@ -78,6 +78,7 @@ bool MovieLoaded();
 bool RelLoaded(const char* name);  // that REL is linked (not stale)
 void ApplyHudMode();               // HUD at the edges only while a level is loaded
 void ApplyRingLod();               // ring low-poly distance of the linked stage (nitpick_ring_lod)
+bool RelBuiltForOtherDol(const char* name);  // stage00D, the grey test level: cannot run
 
 // ---- threads.cpp ----
 void ThreadsInit();
