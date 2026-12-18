@@ -547,7 +547,7 @@ void HudDigits(const uint8_t* rgba, std::vector<uint8_t>& out) {
 // the other).
 
 // Catmull-Rom taps of an n -> n * k upsample, texel centres aligned; taps past the border are left
-// out and the rest renormalized (as Pillow's BICUBIC, which the generator uses).
+// out and the rest renormalized (as Pillow's BICUBIC).
 struct UpTaps {
     int i0 = 0;
     float k[4] = {};
