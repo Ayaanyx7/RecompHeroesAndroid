@@ -1928,10 +1928,15 @@ static bool submit_draw_plan_impl(const gxc::DrawPlan& plan) {
                    plan.ui_2d ? 1 : 0, std::chrono::duration<double, std::milli>(PerfClock::now() - perf_t0).count());
       std::fflush(s_churn);
     }
+    if (texture_upload_failures() != upload_fails0) {
+      // Its upload was dropped (no GPU memory, logged): not drawn (a recycled texture still holds
+      // other content, a new one nothing) and not cached; the texture goes back to the pool and the
+      // next frame decodes and uploads it again (a new texture each frame added to the shortage).
+      retire_texture(std::move(handle));
+      return TextureHandle{};
+    }
     if (handle)
       handle->lastUse = g_texSeq;
-    if (texture_upload_failures() != upload_fails0)
-      return handle;  // its upload was dropped (logged): not cached, the next frame decodes and uploads it again
     g_textureCache.emplace(key, handle);
     g_textureAddrKey[addr_slot].push(key);  // evicts that address's oldest content past its limit
     return handle;

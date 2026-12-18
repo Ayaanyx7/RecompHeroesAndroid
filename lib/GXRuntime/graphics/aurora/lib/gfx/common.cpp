@@ -455,9 +455,10 @@ static void pace_frame_start() {
   }
 }
 
-// Tests: SH_GPU_OOM_TEST="upload:1,staging:2" makes the first N attempts of each such allocation fail as
-// out of memory (upload = texture upload chunk, staging = staging buffer growth), to check the fallbacks.
-static bool forced_oom(const char* what, int attempt) {
+// Tests: SH_GPU_OOM_TEST="upload:1,staging:2" makes the first N allocations of each kind fail as out of
+// memory, counted over the whole run (upload = texture upload chunk, its retry included; staging =
+// staging buffer growth), to check the fallbacks.
+static bool forced_oom(const char* what) {
   static const std::string spec = [] {
     const char* v = std::getenv("SH_GPU_OOM_TEST");
     return std::string(v != nullptr ? v : "");
@@ -466,20 +467,24 @@ static bool forced_oom(const char* what, int attempt) {
     return false;
   const std::string key = std::string(what) + ":";
   const size_t at = spec.find(key);
-  return at != std::string::npos && attempt < std::atoi(spec.c_str() + at + key.size());
+  if (at == std::string::npos)
+    return false;
+  static std::atomic<int> s_upload{0}, s_staging{0};
+  auto& done = std::string_view(what) == "upload" ? s_upload : s_staging;
+  return done.fetch_add(1, std::memory_order_relaxed) < std::atoi(spec.c_str() + at + key.size());
 }
 
 // A buffer, or a null one when the GPU has no memory for it. The device's uncaptured-error callback
 // ends the game on any error, an allocation failure too: it runs in an out-of-memory error scope so
 // the failure comes back here and the caller falls back.
-static wgpu::Buffer create_buffer_or_null(const wgpu::BufferDescriptor& desc, const char* what, int attempt = 0) {
+static wgpu::Buffer create_buffer_or_null(const wgpu::BufferDescriptor& desc, const char* what) {
   static std::atomic<uint32_t> failures{0};
   const auto logFailure = [&](std::string_view why) {  // the 1st, 2nd, 4th, 8th... failure: no flood
     const uint32_t n = failures.fetch_add(1, std::memory_order_relaxed) + 1;
     if ((n & (n - 1)) == 0)
       Log.warn("{}: sin memoria de GPU para {} bytes ({} fallos): {}", what, desc.size, n, why);
   };
-  if (forced_oom(what, attempt)) {
+  if (forced_oom(what)) {
     logFailure("SH_GPU_OOM_TEST");
     return {};
   }
@@ -777,7 +782,7 @@ static uint64_t push_upload_chunk(FramePacket& frame, uint64_t bytes) {
       buffer = create_buffer_or_null(descriptor, "upload");
       if (!buffer) {
         wait_gpu_frames_done();
-        buffer = create_buffer_or_null(descriptor, "upload", 1);
+        buffer = create_buffer_or_null(descriptor, "upload");
       }
       if (!buffer)
         s_failedFrame.store(frame.frameId, std::memory_order_relaxed);
@@ -1001,6 +1006,35 @@ PipelineRef pipeline_ref(const clear::PipelineConfig& config) {
   return find_pipeline(ShaderType::Clear, config, [=] { return create_pipeline(config); });
 }
 
+// Videos, full-screen stills and 4:3 menus (aurora_set_clear_outside_4x3, from the side-bars rule):
+// beside the 4:3 picture the EFB is cleared black. The game's clear colour there was never on a
+// GameCube screen (a 4:3 EFB); white in the ending's staff roll, it flashed beside the picture while
+// the bars still had the video's width. Draws over those columns (a video in 10:7 or 16:9) cover it.
+static std::atomic<bool> g_clearOutside4x3{false};
+static void clear_outside_4x3(uint32_t msaaSamples) {
+  if (!g_clearOutside4x3.load(std::memory_order_relaxed) || g_inOffscreen)
+    return;
+  const auto& size = current_render_passes()[g_currentRenderPass].targetSize;
+  const uint32_t picture = size.height * 4u / 3u;
+  if (size.width <= picture + 1u)
+    return;
+  const uint32_t side = (size.width - picture + 1u) / 2u;
+  for (const uint32_t x : {0u, size.width - side}) {
+    push_draw_command(clear::DrawData{
+        .pipeline = pipeline_ref(clear::PipelineConfig{
+            .msaaSamples = msaaSamples,
+            .clearColor = true,
+            .clearAlpha = false,  // the game's alpha clear stays (destination alpha)
+            .clearDepth = false,
+        }),
+        .color = wgpu::Color{0.f, 0.f, 0.f, 1.f},
+        .scissorX = x,
+        .scissorWidth = side,
+    });
+  }
+}
+extern "C" void aurora_set_clear_outside_4x3(bool on) { g_clearOutside4x3.store(on, std::memory_order_relaxed); }
+
 void resolve_pass(TextureHandle texture, ClipRect rect, bool clearColor, bool clearAlpha, bool clearDepth,
                   Vec4<float> clearColorValue, float clearDepthValue, GXTexFmt resolveFormat) {
   // Resolve current render pass
@@ -1061,6 +1095,8 @@ void resolve_pass(TextureHandle texture, ClipRect rect, bool clearColor, bool cl
             },
     });
   }
+  if (clearColor)
+    clear_outside_4x3(msaaSamples);
   push_command(CommandType::SetViewport, Command::Data{.setViewport = g_cachedViewport});
   push_command(CommandType::SetScissor, Command::Data{.setScissor = g_cachedScissor});
 }
@@ -1656,6 +1692,7 @@ bool begin_frame() {
   pass.clearColorValue = gx::g_gxState.clearColor;
   pass.clearDepthValue = gx::clear_depth_value();
   g_currentRenderPass = 0;
+  clear_outside_4x3(pass.msaaSamples);
   // Refresh render viewport/scissor from logical in case FB size changed
   g_cachedViewport = gx::map_logical_viewport(gx::g_gxState.logicalViewport);
   g_cachedScissor = gx::map_logical_scissor(gx::g_gxState.logicalScissor);
@@ -2398,8 +2435,18 @@ static void render_pass(const wgpu::RenderPassEncoder& pass, FramePacket& frame,
       const auto& vp = cmd.data.setViewport;
       // Depth in [0, 1], the hardware's 24-bit range and WebGPU's: the game's far plane (XF oz
       // 16777216) comes out a float step past 1, a validation error (minDepth below 0, reversed Z).
-      const float znear = std::clamp(vp.znear, 0.f, 1.f);
-      const float zfar = std::clamp(vp.zfar, 0.f, 1.f);
+      // NaN is taken as 0. A far plane nearer than the near one (GX sz < 0, an inverted depth range)
+      // has no WebGPU viewport (minDepth > maxDepth, a validation error that ends the game): the two
+      // are swapped, so that viewport loses its inversion instead.
+      const auto unit = [](float v) { return std::isnan(v) ? 0.f : std::clamp(v, 0.f, 1.f); };
+      float znear = unit(vp.znear);
+      float zfar = unit(vp.zfar);
+      if (znear > zfar) {
+        static std::atomic<bool> s_told{false};
+        if (!s_told.exchange(true, std::memory_order_relaxed))
+          Log.warn("viewport with an inverted depth range ({} > {}): drawn with it swapped", znear, zfar);
+        std::swap(znear, zfar);
+      }
       const float minDepth = gx::UseReversedZ ? 1.f - zfar : znear;
       const float maxDepth = gx::UseReversedZ ? 1.f - znear : zfar;
       ++g_enc.vp;

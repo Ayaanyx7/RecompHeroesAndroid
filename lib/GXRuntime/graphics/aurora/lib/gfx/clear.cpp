@@ -119,7 +119,12 @@ void render(const DrawData& data, const wgpu::RenderPassEncoder& pass, const wgp
   pass.SetBlendConstant(&data.color);
   pass.SetViewport(0.f, 0.f, static_cast<float>(targetSize.width), static_cast<float>(targetSize.height), data.depth,
                    data.depth);
-  pass.SetScissorRect(0, 0, targetSize.width, targetSize.height);
+  if (data.scissorWidth != 0) {
+    const uint32_t x = std::min(data.scissorX, targetSize.width);
+    pass.SetScissorRect(x, 0, std::min(data.scissorWidth, targetSize.width - x), targetSize.height);
+  } else {
+    pass.SetScissorRect(0, 0, targetSize.width, targetSize.height);
+  }
   pass.Draw(3);
 }
 } // namespace aurora::gfx::clear

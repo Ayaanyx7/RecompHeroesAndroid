@@ -29,6 +29,7 @@ void AuroraGetRenderSize(uint32_t* width, uint32_t* height);
 void aurora_set_fps_overlay(bool enabled);
 void dol_aurora_set_frame_rate(int hz);
 void aurora_set_side_bars(float fraction);
+void aurora_set_clear_outside_4x3(bool on);
 void aurora_set_logo_counter(const volatile std::uint32_t* counter);
 void aurora_set_fullscreen(bool enabled);
 void aurora_enable_vsync(bool enabled);
@@ -815,6 +816,9 @@ void SettingsUpdateFrame() {
     const float fill = gxruntime::gxcore::g_movie_fill_scale.load(std::memory_order_relaxed);
     const float shown = MovieLoaded() ? (std::min)(1.f, xs * fill) : xs;
     aurora_set_side_bars(side && shown < 1.f ? (1.f - shown) * 0.5f : 0.f);
+    // Videos, stills and 4:3 menus: beside the 4:3 picture the EFB is cleared black, not in the game's
+    // clear colour (white in the staff roll, flashing while the bars still had the video's width).
+    aurora_set_clear_outside_4x3(bars || menu43);
     // Videos (#95): while the movie module is linked, a second without a new frame is logged (a black
     // video), and the total at the end. SH_MOVIE_LOG=1: every second.
     static bool s_mv = false;

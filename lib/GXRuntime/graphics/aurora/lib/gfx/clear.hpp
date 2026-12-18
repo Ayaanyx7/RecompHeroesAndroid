@@ -9,6 +9,8 @@ struct DrawData {
   PipelineRef pipeline;
   wgpu::Color color;
   float depth = 0.f;
+  uint32_t scissorX = 0;      // columns cleared: [scissorX, scissorX + scissorWidth)
+  uint32_t scissorWidth = 0;  // 0: the whole target
 };
 
 constexpr uint32_t ClearPipelineConfigVersion = 2;

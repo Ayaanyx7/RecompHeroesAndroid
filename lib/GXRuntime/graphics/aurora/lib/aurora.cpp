@@ -97,7 +97,7 @@ int64_t steady_ns() {
                                   .count());
 }
 double since_start_s() { return double(steady_ns() - g_startNs.load(std::memory_order_acquire)) * 1e-9; }
-uint64_t g_frame = 0;
+std::atomic<uint64_t> g_frame{0};  // presents (render worker), read by test hooks on other threads
 uint32_t g_dropped = 0;
 bool g_init = false, g_enabled = false;
 std::mutex g_jobMutex;
@@ -176,7 +176,8 @@ void maybe_copy_tex(const wgpu::CommandEncoder& encoder, const wgpu::Texture& te
   }
   if ((!g_enabled || !want_burst) && grab == nullptr)
     return;
-  const uint64_t frame = want_burst ? g_frame++ : g_frame;
+  const uint64_t frame = want_burst ? g_frame.fetch_add(1, std::memory_order_relaxed)
+                                    : g_frame.load(std::memory_order_relaxed);
   const double t = since_start_s();
   bool take = false;
   if (g_enabled && want_burst) {
@@ -282,7 +283,7 @@ void after_submit() {
 }
 } // namespace burst
 // SH_INTERP_JLOG: index of the next burst frame, to find a logged event in a burst capture.
-extern "C" unsigned long long aurora_burst_frame() { return burst::g_frame; }
+extern "C" unsigned long long aurora_burst_frame() { return burst::g_frame.load(std::memory_order_relaxed); }
 // Seconds since the first presented frame (the SH_BURST clock; -1 before it). Test hooks.
 extern "C" double aurora_burst_elapsed() {
   if (burst::g_startNs.load(std::memory_order_acquire) == 0)
