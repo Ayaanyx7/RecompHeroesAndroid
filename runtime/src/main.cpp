@@ -624,7 +624,9 @@ void Fatal(const char* fmt, ...) {
     std::vsnprintf(buf, sizeof(buf), fmt, args);
     va_end(args);
     Log("FATAL: %s", buf);
-    plat::ErrorBox("Sonic Heroes", buf);
+    // Tests: SH_NO_ERRORBOX=1, no box (it takes the focus and waits for a click); the log has the line.
+    if (std::getenv("SH_NO_ERRORBOX") == nullptr)
+        plat::ErrorBox("Sonic Heroes", buf);
     plat::ExitNow(1);
 }
 
