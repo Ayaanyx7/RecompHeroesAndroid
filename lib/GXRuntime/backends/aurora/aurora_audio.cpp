@@ -13,9 +13,25 @@
 // (bytes the device asked for that were not queued = audible gap / crackle).
 namespace {
 std::atomic<unsigned long long> g_starveBytes{0}, g_starveEvents{0}, g_pulls{0};
+// How often the device really takes audio, in tenths of a ms (smoothed): the period it was asked
+// for (WASAPI ~10 ms, SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES 512 = 10.7 ms on Linux) or a bigger one
+// when the system ignores the request (PipeWire set to 1024, PulseAudio, Bluetooth: 21+ ms).
+std::atomic<int> g_pull_period_x10{0};
+std::atomic<bool> g_pull_resumed{false};  // the next pull's gap spans a pause: not a period
 FILE* g_audioLog = nullptr;
 void SDLCALL audio_get_cb(void*, SDL_AudioStream*, int additional, int) {
     g_pulls.fetch_add(1, std::memory_order_relaxed);
+    {  // device thread only
+        static std::chrono::steady_clock::time_point s_prev{};
+        static double s_avg = 0;
+        const auto now = std::chrono::steady_clock::now();
+        const double ms = std::chrono::duration<double, std::milli>(now - s_prev).count();
+        s_prev = now;
+        if (!g_pull_resumed.exchange(false, std::memory_order_relaxed) && ms > 1.0 && ms < 100.0) {
+            s_avg = s_avg == 0 ? ms : s_avg + (ms - s_avg) * 0.05;
+            g_pull_period_x10.store(static_cast<int>(s_avg * 10.0), std::memory_order_relaxed);
+        }
+    }
     if (additional > 0 && gx_aurora::g_audio_playing) {
         g_starveBytes.fetch_add(static_cast<unsigned>(additional), std::memory_order_relaxed);
         g_starveEvents.fetch_add(1, std::memory_order_relaxed);
@@ -36,7 +52,6 @@ void audio_log_tick(int queued, int bytes) {
         g_audioLog = std::fopen("audio.log", "w");
         if (g_audioLog == nullptr)
             return;
-        SDL_SetAudioStreamGetCallback(gx_aurora::g_audio_stream, audio_get_cb, nullptr);
         g_as.t0 = g_as.last = now;
     }
     if (g_as.prev_push != std::chrono::steady_clock::time_point{})
@@ -51,8 +66,9 @@ void audio_log_tick(int queued, int bytes) {
     if (now - g_as.last >= std::chrono::seconds(1)) {
         const double t = std::chrono::duration<double>(now - g_as.t0).count();
         const double bps = gx_aurora::g_audio_sample_rate * 4.0 / 1000.0;
-        std::fprintf(g_audioLog, "t=%.1f push=%llu gap_ms=%.0f in_ms=%.0f q_ms=%.0f..%.0f pulls=%llu starve=%llu starve_ms=%.1f\n",
+        std::fprintf(g_audioLog, "t=%.1f push=%llu gap_ms=%.0f in_ms=%.0f q_ms=%.0f..%.0f pulls=%llu pull_ms=%.1f starve=%llu starve_ms=%.1f\n",
                      t, g_as.pushes, g_as.max_gap_ms, g_as.bytes / bps, g_as.qmin / bps, g_as.qmax / bps, g_pulls.exchange(0),
+                     g_pull_period_x10.load(std::memory_order_relaxed) / 10.0,
                      g_starveEvents.exchange(0), g_starveBytes.exchange(0) / bps);
         std::fflush(g_audioLog);
         const auto t0 = g_as.t0;
@@ -105,14 +121,22 @@ void aurora_backend_audio_push(const s16* samples, u32 frames) {
         if (s_dump) { std::fwrite(samples, 1, bytes, s_dump); std::fflush(s_dump); }
     }
 
+    static SDL_AudioStream* s_cb_stream = nullptr;  // pulls measured (and logged) on every stream
+    if (s_cb_stream != gx_aurora::g_audio_stream &&
+        SDL_SetAudioStreamGetCallback(gx_aurora::g_audio_stream, audio_get_cb, nullptr))
+        s_cb_stream = gx_aurora::g_audio_stream;
+
     int queued = SDL_GetAudioStreamQueued(gx_aurora::g_audio_stream);
     // The DSP makes samples on the real-time clock (DspUpdate); the device runs on its own clock.
     // Dynamic rate control keeps the queue near the middle of [prebuffer, max]: up to 0.5 % faster
     // or slower playback (inaudible), so clock drift never empties or overfills it.
     // Queue level kept = the audio's delay: low (Windows 30 ms), as the game makes a 5 ms block
     // every 5 ms; a stall longer than that empties it (see below: one short gap, never crackles).
-    const int target = std::clamp(bytes_per_second * gx_aurora::g_audio_target_ms / 1000, prebuffer_bytes,
-                                  max_queued_bytes);
+    // At least one device period + 20 ms: a device taking bigger periods than asked for gets the
+    // queue it needs (Linux 30 ms with 512-frame pulls; ~41 ms if it takes 1024), never less.
+    const int pull_ms = (g_pull_period_x10.load(std::memory_order_relaxed) + 9) / 10;
+    const int target_ms = std::max(gx_aurora::g_audio_target_ms, pull_ms + 20);
+    const int target = std::clamp(bytes_per_second * target_ms / 1000, prebuffer_bytes, max_queued_bytes);
     {
         const int span = std::max(target, 1);
         const float err = std::clamp(static_cast<float>(queued - target) / static_cast<float>(span), -1.f, 1.f);
@@ -159,6 +183,7 @@ void aurora_backend_audio_push(const s16* samples, u32 frames) {
     if (!SDL_PutAudioStreamData(gx_aurora::g_audio_stream, samples, bytes))
         std::fprintf(stderr, "[audio] failed to queue samples: %s\n", SDL_GetError());
     else if (!gx_aurora::g_audio_playing && queued + bytes >= target) {
+        g_pull_resumed.store(true, std::memory_order_relaxed);  // before: the first pull may come at once
         if (SDL_ResumeAudioStreamDevice(gx_aurora::g_audio_stream))
             gx_aurora::g_audio_playing = true;
         else

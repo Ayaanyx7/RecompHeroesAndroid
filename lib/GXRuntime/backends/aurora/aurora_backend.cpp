@@ -5,6 +5,7 @@
 #include <aurora/gfx.h>
 #include <SDL3/SDL_init.h>
 #include <SDL3/SDL_events.h>
+#include <SDL3/SDL_hints.h>
 #include <chrono>
 #include <thread>
 #include <cstdio>
@@ -438,9 +439,12 @@ bool dol_aurora_initialize(int argc, char** argv,
     gx_aurora::g_audio_prebuffer_ms = gx_aurora::audio_ms_env("DOL_AUDIO_PREBUFFER_MS", 20, 10, 500);
     gx_aurora::g_audio_target_ms = gx_aurora::audio_ms_env("DOL_AUDIO_TARGET_MS", 30, 10, 500);
 #else
-    gx_aurora::g_audio_target_ms = gx_aurora::audio_ms_env("DOL_AUDIO_TARGET_MS", 80, 20, 500);
-    // PulseAudio/PipeWire (WSLg: over RDP) pull in ~20-25 ms periods: 40 ms left no room for a slow frame.
-    gx_aurora::g_audio_prebuffer_ms = gx_aurora::audio_ms_env("DOL_AUDIO_PREBUFFER_MS", 80, 20, 500);
+    // 512-frame periods (10.7 ms at 48 kHz, like WASAPI's 10 ms) instead of PipeWire's stock 1024:
+    // 30 ms of queue, as on Windows. A system that keeps bigger periods gets a bigger queue
+    // (aurora_audio.cpp: device period + 20 ms). SDL_AUDIO_DEVICE_SAMPLE_FRAMES in the environment wins.
+    SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, "512");
+    gx_aurora::g_audio_target_ms = gx_aurora::audio_ms_env("DOL_AUDIO_TARGET_MS", 30, 20, 500);
+    gx_aurora::g_audio_prebuffer_ms = gx_aurora::audio_ms_env("DOL_AUDIO_PREBUFFER_MS", 30, 20, 500);
 #endif
     gx_aurora::g_audio_max_queue_ms =
         gx_aurora::audio_ms_env("DOL_AUDIO_MAX_QUEUE_MS", 250, gx_aurora::g_audio_prebuffer_ms, 1000);
