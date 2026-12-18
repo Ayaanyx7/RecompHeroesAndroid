@@ -676,7 +676,7 @@ void SettingsApplyRenderer() {
         ++gxruntime::gxcore::g_texture_replace_generation;  // drop cached decodes
     }
     gxruntime::gxcore::g_texture_anisotropy = g_settings.anisotropy;
-    aurora_set_fps_overlay(g_settings.show_fps);
+    aurora_set_fps_overlay(g_settings.show_fps && !g_cheat_hide_ui);  // F10 keeps it hidden
     ApplyFrameRate(true);
     static AuroraRecompMenu menu{};
     if (menu.aspect == nullptr) {

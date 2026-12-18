@@ -108,8 +108,8 @@ void CheatFreecamApply(PPCContext& ctx, uint32_t camera);  // F4: the main camer
 extern std::atomic<bool> g_cheat_hide_ui;  // F10: the game's 2D and FPS counter hidden
 bool MovesetEnabled();  // moveset.cpp: the option as applied this game frame
 void MovesetFrame();  // moveset.cpp: per game frame, full_speed_moveset
-uint32_t RetracesSkipped();
-inline uint64_t g_frames_drawn = 0;  // hle.cpp GXCopyDisp: frames the game drew (game thread)  // devices.cpp: retraces dropped because the game was late (game thread)
+uint32_t RetracesSkipped();  // devices.cpp: retraces dropped because the game was late (game thread)
+inline uint64_t g_frames_drawn = 0;  // hle.cpp GXCopyDisp: frames the game drew (game thread)
 void Pal60ModeFrame();  // hle.cpp: per game frame, PAL EUR MODESWITCH +0x11 (pal60_speed)
 void TeamBlastGateFrame();      // team_blast_homing.cpp: per game frame, nitpick_team_blast_gate
 void TeamBlastHomingUnlinked();  // team_blast_homing.cpp: a REL unlinked (stage gone: forget the capsules)
