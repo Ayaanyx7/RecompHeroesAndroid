@@ -122,6 +122,33 @@ std::unique_ptr<PrivateFontCollection> g_fonts;
 std::unique_ptr<FontFamily> g_nunito;
 #endif
 float g_capH = 1.f, g_base = 0.f;  // Nunito 'H' at em 100: cap height, baseline
+
+// Nunito's 1 stands on a foot; the game's 1 is a narrow quad. Fitted into it the whole glyph was
+// squeezed sideways and the stem drawn as a hairline. Instead the 1 keeps Nunito's stroke (never
+// squeezed) and its foot is shortened towards the stem: points of the foot band (y down, em 100)
+// move to the stem's centre by kFoot.
+constexpr float kFoot = 0.42f;
+template <typename Pts>
+void ShortenFoot(Pts& pts) {
+    float s0 = 1e9f, s1 = -1e9f;  // the stem at mid height (the flag is at the top)
+    for (auto& q : pts)
+        for (int i = 0; i < q.n; ++i)
+            if (*q.y[i] > g_base - 0.6f * g_capH && *q.y[i] < g_base - 0.3f * g_capH)
+                s0 = std::min(s0, *q.x[i]), s1 = std::max(s1, *q.x[i]);
+    if (s0 >= s1)
+        return;
+    const float c = (s0 + s1) * 0.5f, band = g_base - 0.16f * g_capH;
+    for (auto& q : pts)
+        for (int i = 0; i < q.n; ++i)
+            if (*q.y[i] > band)
+                *q.x[i] = c + (*q.x[i] - c) * kFoot;
+}
+struct PtRef {
+    int n;
+    float* x[3];
+    float* y[3];
+};
+
 std::mutex g_mutex;
 std::unordered_map<uint64_t, std::vector<uint8_t>> g_drawn;   // (letter, ink span) -> 96x96 alpha
 // Letters recognised in the game's text atlases: cell shape (24x24 mask bits) -> letter (or -1) and
@@ -646,6 +673,22 @@ const std::vector<uint8_t>& Draw(int code, int x0, int x1, int capTop = kCapTop,
             p.GetBounds(&b);
         }
     }
+    if (code == '1') {
+        if (const INT n = p.GetPointCount(); n > 0) {
+            std::vector<PointF> pts(static_cast<size_t>(n));
+            std::vector<BYTE> types(static_cast<size_t>(n));
+            p.GetPathPoints(pts.data(), n);
+            p.GetPathTypes(types.data(), n);
+            std::vector<PtRef> refs;
+            for (PointF& q : pts)
+                refs.push_back({1, {&q.X}, {&q.Y}});
+            ShortenFoot(refs);
+            GraphicsPath one(pts.data(), types.data(), n, FillModeWinding);
+            p.Reset();
+            p.AddPath(&one, FALSE);
+            p.GetBounds(&b);
+        }
+    }
     if (b.Width > 0.f && b.Height > 0.f) {
         const float scale = float((baseline - capTop) * kScale) / g_capH;
         // The game spaces letters by its own widths and its quads end about where its ink does:
@@ -657,7 +700,9 @@ const std::vector<uint8_t>& Draw(int code, int x0, int x1, int capTop = kCapTop,
         const float natural = b.Width * scale;
         const float inkW = float(inkPx) * kScale;
         const float span = inkPx <= 5 ? inkW + 2.f * kScale : inkW;
-        const float sx = natural < inkW ? std::min(inkW / natural, 1.12f) : std::min(1.f, span / natural);
+        float sx = natural < inkW ? std::min(inkW / natural, 1.12f) : std::min(1.f, span / natural);
+        if (code == '1')  // its own stroke (ShortenFoot)
+            sx = std::max(sx, 1.f);
         const float cx = (x0 + x1 + 1) * 0.5f * kScale, base = float(baseline * kScale);
         const float topLim = topHd > 0 ? float(topHd) : 1.f;
         const float botLim = botHd > 0 ? float(botHd) : H - 1.f;
@@ -738,6 +783,13 @@ const std::vector<uint8_t>& Draw(int code, int x0, int x1, int capTop = kCapTop,
             b = TtBounds(p);
         }
     }
+    if (code == '1') {  // see ShortenFoot
+        std::vector<PtRef> refs;
+        for (PathV& v : p)
+            refs.push_back({3, {&v.x, &v.cx, &v.cx1}, {&v.y, &v.cy, &v.cy1}});
+        ShortenFoot(refs);
+        b = TtBounds(p);
+    }
     if (b.w > 0.f && b.h > 0.f) {
         // Same fit as the Windows path (see there).
         const float scale = float((baseline - capTop) * kScale) / g_capH;
@@ -745,7 +797,9 @@ const std::vector<uint8_t>& Draw(int code, int x0, int x1, int capTop = kCapTop,
         const float natural = b.w * scale;
         const float inkW = float(inkPx) * kScale;
         const float span = inkPx <= 5 ? inkW + 2.f * kScale : inkW;
-        const float sx = natural < inkW ? std::min(inkW / natural, 1.12f) : std::min(1.f, span / natural);
+        float sx = natural < inkW ? std::min(inkW / natural, 1.12f) : std::min(1.f, span / natural);
+        if (code == '1')
+            sx = std::max(sx, 1.f);
         const float cx = (x0 + x1 + 1) * 0.5f * kScale, base = float(baseline * kScale);
         const float topLim = topHd > 0 ? float(topHd) : 1.f;
         const float botLim = botHd > 0 ? float(botHd) : H - 1.f;
