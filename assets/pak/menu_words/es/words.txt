@@ -251,7 +251,7 @@ advertise/S/adv_2p.one ADV_2P.TXD md_stg_sel_178 314 44 md_stg_sel_178.png art 7
 advertise/S/adv_2p.one ADV_2P.TXD md_stg_sel_181 314 44 md_stg_sel_181.png art 70 7 302 36 115 257
 advertise/S/adv_2p.one ADV_2P.TXD md_stg_sel_184 314 44 md_stg_sel_184.png art 70 7 302 36 123 240
 advertise/S/adv_2p.one ADV_2P.TXD md_stg_sel_187 314 44 md_stg_sel_187.png art 70 7 302 36 121 258
-stgtitle/stgtitle_dispS.one STGTILE2.TXD missiona_001 128 16 missiona_001.png art 1 1 62 14 5 59
+stgtitle/stgtitle_dispS.one STGTILE2.TXD missiona_001 128 16 es/titulo/stgtitle_dispS_stgtile2_missiona_001.png full
 advertise/S/adv_deflicker.one ADV_DEFLICKER.TXD on_of_001 158 36 on_of_001.png art 34 4 126 31 63 99
 advertise/S/adv_deflicker.one ADV_DEFLICKER.TXD on_of_002 158 36 on_of_002.png art 34 4 126 31 63 89
 advertise/S/adv_deflicker.one ADV_DEFLICKER.TXD on_of_004 158 36 on_of_004.png art 34 4 126 31 63 99
@@ -309,11 +309,11 @@ game_dispS.one GAME_DISP.TXD sfa_001 128 16 sfa_001.png art 5 2 122 13 17 110
 game_dispS.one GAME_DISP.TXD sfa_017 128 16 sfa_017.png art 5 2 122 13 16 110
 game_dispS.one GAME_DISP.TXD sfa_021 128 16 sfa_021.png art 5 3 122 13 17 110
 stgtitle/stg87title_dispS.one SPSTGTILE.TXD splstg2p_011 256 64 splstg2p_011.png full
-stgtitle/stg40title_dispS.one SPSTGTILE.TXD splstg_009 512 64 splstg_009.png full
-stgtitle/stg40title_dispS.one SPSTGTILE.TXD splstg_011 128 64 splstg_011.png full
-stgtitle/stg40title_dispS.one SPSTGTILE.TXD splstg_015 512 32 splstg_015.png full
-stgtitle/stg40title_dispS.one SPSTGTILE.TXD splstg_017 512 32 splstg_017.png full
-stgtitle/stg40title_dispS.one SPSTGTILE.TXD splstg_019 512 32 splstg_019.png full
+stgtitle/stg40title_dispS.one SPSTGTILE.TXD splstg_009 512 64 es/titulo/stg40title_dispS_spstgtile_splstg_009.png full
+stgtitle/stg40title_dispS.one SPSTGTILE.TXD splstg_011 128 64 es/titulo/stg40title_dispS_spstgtile_splstg_011.png full
+stgtitle/stg40title_dispS.one SPSTGTILE.TXD splstg_015 512 32 es/titulo/stg40title_dispS_spstgtile_splstg_015.png full
+stgtitle/stg40title_dispS.one SPSTGTILE.TXD splstg_017 512 32 es/titulo/stg40title_dispS_spstgtile_splstg_017.png full
+stgtitle/stg40title_dispS.one SPSTGTILE.TXD splstg_019 512 32 es/titulo/stg40title_dispS_spstgtile_splstg_019.png full
 advertise/S/adv_challenge.one ADV_CHALLENGE.TXD stage_no 350 40 stage_no.png art 26 4 300 35 57 198
 advertise/S/adv_story.one ADV_STORY.TXD stage_sel_007 102 44 stage_sel_007.png art 31 4 70 11 32 69 5 15 96 42 14 87
 advertise/S/adv_story.one ADV_STORY.TXD stage_sel_013 102 44 stage_sel_013.png art 31 4 70 11 32 69 5 15 96 42 16 85
@@ -346,7 +346,7 @@ advertise/S/adv_story.one ADV_STORY.TXD stage_sel_127 376 70 stage_sel_127.png a
 advertise/S/adv_story.one ADV_STORY.TXD stage_sel_129 376 70 stage_sel_129.png art 115 24 346 46 117 235
 game_disp2S.one GAME_DISP2.TXD start2p_001 512 64 start2p_001.png full
 game_disp2S.one GAME_DISP2.TXD start2p_003 512 64 start2p_003.png full
-stgtitle/stgtitle_dispS.one STGTILE2.TXD stgttl_028 64 16 stgttl_028.png full
+stgtitle/stgtitle_dispS.one STGTILE2.TXD stgttl_028 64 16 es/titulo/stgtitle_dispS_stgtile2_stgttl_028.png full
 advertise/S/adv_2p.one ADV_2P.TXD team_bar1p_004 512 64 team_bar1p_004.png art 24 21 150 36 33 98
 advertise/S/adv_2p.one ADV_2P.TXD team_bar1p_007 512 64 team_bar1p_007.png art 24 21 150 36 33 98 160 23 284 40 190 257
 advertise/S/adv_2p.one ADV_2P.TXD team_bar1p_010 137 22 team_bar1p_010.png art 3 2 133 19 36 103
