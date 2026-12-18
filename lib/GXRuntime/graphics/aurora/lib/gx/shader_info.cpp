@@ -398,7 +398,17 @@ gfx::Range build_uniform(const ShaderInfo& info, u32 vtxStart, const BindGroupRa
       buf.append<u32>(line_texcoord_mask());
     }
   }
-  buf.append(g_gxState.proj);
+  if (g_gxState.renderViewport.depth_inverted()) {
+    // Inverted depth range: the viewport is drawn swapped (common.cpp SetViewport) and the depth mirrored
+    // here, z -> w - z after the vertex shader's own Z step (out.pos.z = -z, or z + w): the GX depth
+    // within the swapped range lands where the inverted range puts it.
+    auto proj = g_gxState.proj;
+    for (int i = 0; i < 4; ++i)
+      proj.m2[i] = -(proj.m2[i] + proj.m3[i]);
+    buf.append(proj);
+  } else {
+    buf.append(g_gxState.proj);
+  }
 
   for (int i = 0; i < MaxPnMtx; i++) {
     buf.append(g_gxState.pnMtx[i].pos);

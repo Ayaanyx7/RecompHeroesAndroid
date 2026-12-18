@@ -2437,14 +2437,14 @@ static void render_pass(const wgpu::RenderPassEncoder& pass, FramePacket& frame,
       // 16777216) comes out a float step past 1, a validation error (minDepth below 0, reversed Z).
       // NaN is taken as 0. A far plane nearer than the near one (GX sz < 0, an inverted depth range)
       // has no WebGPU viewport (minDepth > maxDepth, a validation error that ends the game): the two
-      // are swapped, so that viewport loses its inversion instead.
-      const auto unit = [](float v) { return std::isnan(v) ? 0.f : std::clamp(v, 0.f, 1.f); };
-      float znear = unit(vp.znear);
-      float zfar = unit(vp.zfar);
-      if (znear > zfar) {
+      // are swapped here and the draws under it get their depth mirrored (Viewport::depth_inverted,
+      // shader_info.cpp), so the depth values are the inverted range's own.
+      float znear = Viewport::unit_depth(vp.znear);
+      float zfar = Viewport::unit_depth(vp.zfar);
+      if (vp.depth_inverted()) {
         static std::atomic<bool> s_told{false};
         if (!s_told.exchange(true, std::memory_order_relaxed))
-          Log.warn("viewport with an inverted depth range ({} > {}): drawn with it swapped", znear, zfar);
+          Log.warn("viewport with an inverted depth range ({} > {}): swapped, depth mirrored", znear, zfar);
         std::swap(znear, zfar);
       }
       const float minDepth = gx::UseReversedZ ? 1.f - zfar : znear;

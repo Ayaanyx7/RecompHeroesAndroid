@@ -5,7 +5,9 @@
 
 #include "wgpu.hpp"
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 
 struct SDL_Window;
@@ -31,6 +33,13 @@ struct Viewport {
   float height;
   float znear;
   float zfar;
+
+  // Depth as WebGPU takes it: [0, 1], NaN as 0.
+  static float unit_depth(float z) { return std::isnan(z) ? 0.f : std::clamp(z, 0.f, 1.f); }
+  // GX far plane nearer than the near one (sz < 0). No WebGPU viewport has it (minDepth > maxDepth is a
+  // validation error): it is drawn with the range swapped and each draw's depth mirrored in its projection
+  // (shader_info.cpp), which gives the inverted range's own depth values.
+  bool depth_inverted() const { return unit_depth(znear) > unit_depth(zfar); }
 
   bool operator==(const Viewport& rhs) const {
     return left == rhs.left && top == rhs.top && width == rhs.width && height == rhs.height && znear == rhs.znear &&
