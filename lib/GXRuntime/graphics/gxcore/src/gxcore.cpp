@@ -2021,6 +2021,17 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
         ui_scale = ui_draw_scale(draw.texture.address, &ui_shift);
         hud_ndc[0] = ndc_min, hud_ndc[1] = ndc_max, hud_ndc[2] = ndcy_min, hud_ndc[3] = ndcy_max;
       }
+      // Title screen, any aspect: its backdrop (1024x512 CMPR, wider than the 4:3 area) comes first in
+      // each of its frames. The big character art is only for that screen: the main menu's background
+      // and rotating emblem pass the same size tests (stretched background with a black gap beside its
+      // tiles; emblem scaled differently at each step of its rotation).
+      if (hud && draw.texture.width == 1024u && draw.texture.height == 512u && draw.texture.format == 14u &&
+          ndc_min <= -0.98f && ndc_max >= 0.98f)
+        s_title_frame = g_hud_frame;
+      const bool title_screen = s_title_frame != ~0u && g_hud_frame - s_title_frame <= 1u;
+      if (hud && title_screen && draw.texture.format == 14u && draw.texture.width >= 128u &&
+          draw.texture.height >= 128u)
+        plan.picture_2d = true;  // its big CMPR art: backdrop, characters, logo (not the text)
       if (hud && xs != 1.f) {
         const float touch_edge = ndc_max - ndc_min < 0.25f ? 0.999f : 0.98f;  // see wide_2d_map
         const bool touch_l = ndc_min <= -touch_edge, touch_r = ndc_max >= touch_edge;
@@ -2039,16 +2050,6 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
                               std::fabs((ndc_max - ndc_min) * 640.f / 642.f - 2.f) < 0.01f;
         bool band_fill = false;
         const float center = 0.5f * (ndc_min + ndc_max);
-        // Title screen: its backdrop (1024x512 CMPR, wider than the 4:3 area) comes first in each
-        // of its frames. The big character art below is only for that screen: the main menu's
-        // background and rotating emblem pass the same size tests (stretched background with a
-        // black gap beside its tiles; emblem scaled differently at each step of its rotation).
-        if (draw.texture.width == 1024u && draw.texture.height == 512u && draw.texture.format == 14u &&
-            touch_l && touch_r)
-          s_title_frame = g_hud_frame;
-        const bool title_screen = s_title_frame != ~0u && g_hud_frame - s_title_frame <= 1u;
-        if (title_screen && draw.texture.format == 14u && draw.texture.width >= 128u && draw.texture.height >= 128u)
-          plan.picture_2d = true;  // its big CMPR art: backdrop, characters, logo (not the text)
         // Levels: side elements anchored without stretching; stage loading screen stays 4:3, edges continued.
         // Notas: docs/notas_codigo.md#gxcore-loading-screen-layout
         static std::uint32_t s_world_seen = 0;
@@ -2959,11 +2960,15 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
     }
   }
 
-  // Before the first title screen only the boot logos draw in 2D (Dolby's is a menu draw): pictures.
+  // Boot logos: a 640x480 still starts them (at boot, or again on the way back to the title); until
+  // the title screen only they draw in 2D (Dolby's is a menu draw): pictures.
+  if (plan.ui_2d && still_tex && !g_stage_active)
+    s_title_frame = ~0u;
   if (plan.ui_2d && s_title_frame == ~0u && !g_stage_active)
     plan.picture_2d = true;
   // 2D pictures with the Original HUD filter: crisp texels of even size at any scale.
-  plan.pipeline.shader.sharp_tex = plan.picture_2d && g_ui_filter == 0 ? 1u : 0u;
+  plan.pipeline.shader.sharp_tex =
+      plan.picture_2d && g_ui_filter == 0 && plan.pipeline.shader.textured != 0u ? 1u : 0u;
   plan.ok = true;
   ++counters.draws_planned;
   return true;
