@@ -408,8 +408,15 @@ std::vector<PathV> TtGlyph(const TtFont& f, int cp, float emPx, float ox, float 
     int gx0 = 0, gy0 = 0, gx1 = 0, gy1 = 0;
     stbtt_GetGlyphBox(&f.info, g, &gx0, &gy0, &gx1, &gy1);
     auto Y = [&](short y) { return base - (arial ? ArialY(float(y), cp, float(gy1)) : float(y)) * s; };
-    for (int i = 0; i < n; ++i)
-        out.push_back({v[i].type, ox + v[i].x * s, Y(v[i].y), ox + v[i].cx * s, Y(v[i].cy), ox + v[i].cx1 * s, Y(v[i].cy1)});
+    for (int i = 0; i < n; ++i) {
+        // stbtt writes only the control points of the vertex's type (cx/cy curves, cx1/cy1 cubics; the
+        // rest of its malloc'd array is never set): the point itself there, every field defined.
+        const stbtt_vertex& w = v[i];
+        const bool curve = w.type == STBTT_vcurve || w.type == STBTT_vcubic, cubic = w.type == STBTT_vcubic;
+        const short cx = curve ? w.cx : w.x, cy = curve ? w.cy : w.y;
+        const short cx1 = cubic ? w.cx1 : cx, cy1 = cubic ? w.cy1 : cy;
+        out.push_back({w.type, ox + w.x * s, Y(w.y), ox + cx * s, Y(cy), ox + cx1 * s, Y(cy1)});
+    }
     if (v != nullptr)
         stbtt_FreeShape(&f.info, v);
     return out;
