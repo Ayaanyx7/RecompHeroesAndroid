@@ -89,6 +89,11 @@ struct Player {
     uint64_t gen = 0;
     bool full_range = false, range_known = false;  // thread
     int64_t shown = -1;                    // index of the frame on screen
+    double smooth = 0.0;                   // game thread: steady clock for the frames (SmoothClock)
+    uint64_t smooth_ns = 0;
+    double tick_dt = 0.0;                  // its average step per tick
+    double max_off = 0.0;                  // the furthest it may be from Clock(): half a video frame
+    double off_max = 0.0;                  // log: furthest it was
     // Shared with the thread (mu)
     std::mutex mu;
     std::condition_variable cv;
@@ -115,6 +120,7 @@ struct Player {
     // Clock without audio
     uint64_t t0 = 0, paused_at = 0, paused_total = 0;
     int late_ticks = 0, cost_n = 0;
+    int64_t dropped = 0, ticks_on = 0, cadence[4] = {};  // log: frames never shown, ticks per frame shown
     double cost_sum = 0.0, cost_max = 0.0;
     ~Player() {
         {
@@ -202,6 +208,28 @@ double Clock(Player& p) {
     }
     const uint64_t now = p.paused ? p.paused_at : NowNs();
     return double(now - p.t0 - p.paused_total) * 1e-9;
+}
+
+// Clock for choosing frames (game thread, each tick): even steps of the average tick, pulled towards
+// Clock() and never further from it than half a video frame. The audio clock moves in steps of the
+// device's buffer (~10 ms) and the ticks come a few ms early or late; a 29.97 fps video ticked at 60 Hz
+// then showed some frames for 3 ticks and the next for 1 instead of 2 and 2 (stutter). After a gap
+// between ticks (start, pause, stall) it starts again from Clock().
+double SmoothClock(Player& p) {
+    const double target = Clock(p);
+    const uint64_t now = NowNs();
+    const double dt = double(now - p.smooth_ns) * 1e-9;
+    double t = target;
+    if (p.smooth_ns != 0 && dt < 0.1) {
+        p.tick_dt = p.tick_dt > 0.0 ? p.tick_dt + (dt - p.tick_dt) * 0.05 : dt;
+        t = p.smooth + p.tick_dt;
+        t += (target - t) * 0.01;
+        p.off_max = std::max(p.off_max, std::fabs(target - t));
+        t = std::clamp(t, target - p.max_off, target + p.max_off);
+    }
+    p.smooth = t;
+    p.smooth_ns = now;
+    return t;
 }
 
 // Fallback for untagged video without explicit range metadata.
@@ -596,6 +624,7 @@ void wrap_fn_17_4EC(PPCContext& ctx, uint8_t* base) {
     p->worker = std::thread(Worker, p.get());
     Log("video: %s nativo %dx%d %.3f fps, audio %d Hz %d canales%s", name.c_str(), p->src.Width(),
         p->src.Height(), p->src.FrameRate(), p->rate, p->channels, p->stream ? "" : " (sin salida)");
+    p->max_off = 0.5 / (p->src.FrameRate() > 0.0 ? p->src.FrameRate() : 30.0);
     g_by_h[block] = m;
     g_players[m] = std::move(p);
     ctx.r[3] = 1;
@@ -617,7 +646,7 @@ void wrap_fn_17_21C(PPCContext& ctx, uint8_t* base) {
         Log("video: estado %u, pausa %d", stat, int(p.paused.load()));
     const uint64_t tick0 = NowNs();
     if (stat == kPlay && !p.paused) {
-        const double clock = Clock(p);
+        const double clock = SmoothClock(p);
         // The frame whose time has come (the first one at once); late ones are dropped, the newest due shown.
         Frame show;
         bool have = false;
@@ -625,8 +654,10 @@ void wrap_fn_17_21C(PPCContext& ctx, uint8_t* base) {
         {
             std::lock_guard<std::mutex> l(p.mu);
             while (!p.ready.empty() && (p.shown < 0 || p.ready.front().time <= clock)) {
-                if (have)
+                if (have) {
                     p.pool.push_back(std::move(show));
+                    ++p.dropped;
+                }
                 show = std::move(p.ready.front());
                 p.ready.pop_front();
                 have = true;
@@ -635,7 +666,11 @@ void wrap_fn_17_21C(PPCContext& ctx, uint8_t* base) {
             }
             left = p.ready.size();
         }
+        ++p.ticks_on;
         if (have) {
+            if (p.shown >= 0)
+                ++p.cadence[std::min<int64_t>(p.ticks_on - 1, 3)];
+            p.ticks_on = 0;
             p.cv.notify_one();
             Present(ctx, base, p, m, show);
             std::lock_guard<std::mutex> l(p.mu);
@@ -646,8 +681,9 @@ void wrap_fn_17_21C(PPCContext& ctx, uint8_t* base) {
         if (p.video_done && left == 0 && !audio_left) {
             Write32(h + 8, kEnd);
             if (Logging())
-                Log("video: fin, %lld fotogramas mostrados de %lld", (long long)p.shown + 1,
-                    (long long)p.decoded.load());
+                Log("video: fin, %lld fotogramas mostrados de %lld, %lld sin mostrar; ticks por fotograma 1:%lld "
+                    "2:%lld 3:%lld 4+:%lld", (long long)p.shown + 1, (long long)p.decoded.load(), (long long)p.dropped,
+                    (long long)p.cadence[0], (long long)p.cadence[1], (long long)p.cadence[2], (long long)p.cadence[3]);
         }
         stat = Read32(h + 8);
     }
@@ -656,9 +692,12 @@ void wrap_fn_17_21C(PPCContext& ctx, uint8_t* base) {
         p.cost_sum += ms;
         p.cost_max = std::max(p.cost_max, ms);
         if (++p.cost_n == 300) {
-            Log("video: tick %.3f ms de media, %.3f ms el peor (300 ticks)", p.cost_sum / 300, p.cost_max);
+            Log("video: tick %.3f ms de media, %.3f ms el peor (300 ticks); %lld sin mostrar, ticks por fotograma "
+                "1:%lld 2:%lld 3:%lld 4+:%lld; desfase con el audio %.1f ms el peor", p.cost_sum / 300, p.cost_max,
+                (long long)p.dropped, (long long)p.cadence[0], (long long)p.cadence[1], (long long)p.cadence[2],
+                (long long)p.cadence[3], p.off_max * 1e3);
             p.cost_n = 0;
-            p.cost_sum = p.cost_max = 0.0;
+            p.cost_sum = p.cost_max = p.off_max = 0.0;
         }
     }
     if (stat == kEnd || stat == kError) {
