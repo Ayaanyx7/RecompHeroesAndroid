@@ -17,8 +17,12 @@ if (Test-Path $out) {
   New-Item -ItemType Directory -Force $out | Out-Null
 }
 
-$files = "SonicHeroes.exe", "SDL3.dll", "webgpu_dawn.dll", "dxcompiler.dll", "dxil.dll", "libpng16.dll", "zlib1.dll"
+$files = "SonicHeroes.exe", "SDL3.dll", "dxcompiler.dll", "dxil.dll", "libpng16.dll", "zlib1.dll"
 foreach ($f in $files) { Copy-Item (Join-Path $bin $f) $out }
+# Dawn with three swapchain buffers in every present mode (tools\build_dawn.cmd): with the prebuilt's two,
+# fullscreen flashes black on Alt+Tab or the Windows key with V-Sync on or off.
+Copy-Item (Join-Path $root "res\dawn\win\webgpu_dawn.dll") $out
+Copy-Item (Join-Path $root "res\dawn\LICENSE") (Join-Path $out "BSD-Dawn.txt")
 # Pipeline seed (GX state configs only, made by tools\pipeline_seed_sweep.ps1): compiled in the background
 # at every launch and by the launcher's "--precompile" step, so menus and stages don't wait for shaders.
 Copy-Item (Join-Path $root "assets\pipelines\initial_pipeline_cache.db") $out

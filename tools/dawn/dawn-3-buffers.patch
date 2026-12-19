@@ -1,0 +1,32 @@
+diff --git a/src/dawn/native/d3d/SwapChainD3D.cpp b/src/dawn/native/d3d/SwapChainD3D.cpp
+index 0f612c8ce..296b5a745 100644
+--- a/src/dawn/native/d3d/SwapChainD3D.cpp
++++ b/src/dawn/native/d3d/SwapChainD3D.cpp
+@@ -45,9 +45,10 @@ namespace {
+ 
+ uint32_t PresentModeToBufferCount(wgpu::PresentMode mode) {
+     switch (mode) {
++        // Three buffers in every mode: with two, a fullscreen window flashes black whenever
++        // DWM takes over composition (Alt+Tab, Windows key).
+         case wgpu::PresentMode::Immediate:
+         case wgpu::PresentMode::Fifo:
+-            return 2;
+         case wgpu::PresentMode::Mailbox:
+             return 3;
+         case wgpu::PresentMode::FifoRelaxed:
+diff --git a/src/dawn/native/vulkan/SwapChainVk.cpp b/src/dawn/native/vulkan/SwapChainVk.cpp
+index 7d88e5fcb..162e66a41 100644
+--- a/src/dawn/native/vulkan/SwapChainVk.cpp
++++ b/src/dawn/native/vulkan/SwapChainVk.cpp
+@@ -70,10 +70,10 @@ VkPresentModeKHR ToVulkanPresentMode(wgpu::PresentMode mode) {
+ 
+ uint32_t MinImageCountForPresentMode(VkPresentModeKHR mode) {
+     switch (mode) {
++        // Three images in every mode, as on D3D (SwapChainD3D.cpp).
+         case VK_PRESENT_MODE_FIFO_KHR:
+         case VK_PRESENT_MODE_FIFO_RELAXED_KHR:
+         case VK_PRESENT_MODE_IMMEDIATE_KHR:
+-            return 2;
+         case VK_PRESENT_MODE_MAILBOX_KHR:
+             return 3;
+         default:
