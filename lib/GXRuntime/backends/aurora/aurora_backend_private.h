@@ -89,7 +89,7 @@ extern unsigned long long g_audio_throttle_count;
 extern unsigned long long g_audio_low_log_push;
 extern u32 g_audio_sample_rate;
 extern SDL_AudioStream* g_audio_stream;
-extern bool g_audio_playing;
+extern std::atomic_bool g_audio_playing;  // producer writes, device callback reads
 extern int g_audio_prebuffer_ms;
 extern int g_audio_max_queue_ms;
 extern int g_audio_target_ms;  // queue level the rate control keeps (= output latency)

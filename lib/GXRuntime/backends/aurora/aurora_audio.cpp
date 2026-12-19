@@ -184,10 +184,11 @@ void aurora_backend_audio_push(const s16* samples, u32 frames) {
         std::fprintf(stderr, "[audio] failed to queue samples: %s\n", SDL_GetError());
     else if (!gx_aurora::g_audio_playing && queued + bytes >= target) {
         g_pull_resumed.store(true, std::memory_order_relaxed);  // before: the first pull may come at once
-        if (SDL_ResumeAudioStreamDevice(gx_aurora::g_audio_stream))
-            gx_aurora::g_audio_playing = true;
-        else
+        gx_aurora::g_audio_playing = true;                        // same: that pull may already come short
+        if (!SDL_ResumeAudioStreamDevice(gx_aurora::g_audio_stream)) {
+            gx_aurora::g_audio_playing = false;
             std::fprintf(stderr, "[audio] failed to start playback: %s\n", SDL_GetError());
+        }
     }
 }
 

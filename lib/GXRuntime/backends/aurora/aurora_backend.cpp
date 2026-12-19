@@ -34,7 +34,7 @@ unsigned long long g_audio_throttle_count = 0;
 unsigned long long g_audio_low_log_push = 0;
 u32 g_audio_sample_rate = 32000;
 SDL_AudioStream* g_audio_stream = nullptr;
-bool g_audio_playing = false;
+std::atomic_bool g_audio_playing{false};
 int g_audio_prebuffer_ms = 40;
 int g_audio_max_queue_ms = 250;
 int g_audio_target_ms = 30;
