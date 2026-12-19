@@ -175,6 +175,8 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
   cats.push_back(std::move(screen));
 
   Category gfx{T("Gráficos"), "sec_graphics", {}};
+  static constexpr float kInternalScales[] = {-0.5f, -0.75f, 0.f, 1.f, 1.6f, 1.875f, 2.f, 2.25f, 3.f, 4.f, 5.f, 6.f};
+  static constexpr int kInternalScaleCount = static_cast<int>(std::size(kInternalScales));
   {
     float* f = m.internal_scale;
     gfx.opts.push_back({T("Resolución interna"),
@@ -182,18 +184,19 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
                            "nítido). Nativa 75% / 50%: para gráficas modestas, dibuja con menos píxeles y reescala "
                            "con enfoque. 1x es la de la GameCube (640x480): dientes de sierra. Más alta pide más GPU."),
                            Kind::Choice,
-                           // Order: Nativa, Nativa 75 %, Nativa 50 %, then the 640x480 multiples.
+                           // From fewer pixels to more. < 0: fraction of the window; 0: the window; > 0: times
+                           // 480 lines, as wide as the window's aspect (768, 900 and 1080 lines: 1.6, 1.875, 2.25).
                            [f] {
-                             if (*f < 0.f)
-                               return *f < -0.6f ? 1 : 2;  // -0.75 = 75 %, -0.5 = 50 %
-                             const int m = std::clamp(static_cast<int>(*f), 0, 6);
-                             return m == 0 ? 0 : m + 2;
+                             int best = 0;
+                             for (int i = 1; i < kInternalScaleCount; ++i)
+                               if (std::abs(kInternalScales[i] - *f) < std::abs(kInternalScales[best] - *f))
+                                 best = i;
+                             return best;
                            },
-                           [f](int v) {
-                             *f = v == 1 ? -0.75f : v == 2 ? -0.5f : v == 0 ? 0.f : static_cast<float>(v - 2);
-                           },
-                           {T("Nativa"), T("Nativa 75%"), T("Nativa 50%"), "1x  640x480", "2x  1280x960",
-                            "3x  1920x1440", "4x  2560x1920", "5x  3200x2400", "6x  3840x2880"},
+                           [f](int v) { *f = kInternalScales[std::clamp(v, 0, kInternalScaleCount - 1)]; },
+                           {T("Nativa 50%"), T("Nativa 75%"), T("Nativa"), "1x  640x480", "1366x768", "1600x900",
+                            "2x  1280x960", "1920x1080", "3x  1920x1440", "4x  2560x1920", "5x  3200x2400",
+                            "6x  3840x2880"},
                            0, 0, 1});
   }
   {
