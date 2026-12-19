@@ -35,6 +35,8 @@ extern "C" void aurora_pad_rumble_preview(float scale, unsigned short ms);  // d
 
 extern "C" double aurora_burst_elapsed();  // aurora.cpp: the SH_BURST capture clock
 
+extern "C" float aurora_side_bars();  // aurora.cpp: black side bars over the game picture (4:3 menus, videos)
+
 namespace aurora::pcmenu {
 namespace {
 
@@ -860,6 +862,8 @@ std::vector<std::string> wrap(const char* s, float k, float maxw) {
 }
 
 // ---- Backdrop: the game frame at opening, 480 lines, blurred ----
+// The frame as the player sees it: the readback is the game picture without the overlay, so the side
+// bars over it (4:3 menus, videos) are cut away and drawn black beside the blurred picture.
 enum class Cap { Idle, Arm, Wait, Blur, Done, Failed };
 Cap g_cap = Cap::Idle;
 int g_capFrames = 0;
@@ -869,10 +873,13 @@ bool g_capRedo = false;
 std::atomic<bool> g_capRetake{false};  // taken again with the menu up (the game's language changed under it): the old one stays until then
 ImTextureID g_capTex = 0;
 uint32_t g_capW = 0, g_capH = 0;
+float g_capSide = 0.f;     // bars of the frame shown
+float g_capSideReq = 0.f;  // bars when the readback was asked
 struct CapOut {
   std::vector<uint8_t> rgba;
   uint32_t w = 0, h = 0;
   unsigned gen = 0;
+  float side = 0.f;  // side bars when taken, fraction of the width per side
   bool ready = false;
 };
 std::mutex g_capMutex;
@@ -951,6 +958,7 @@ void capture_frame(double now) {
     // A few frames after opening: the runtime has stopped drawing the game's 2D by then (pause box).
     if (++g_capFrames >= 4) {
       aurora_request_framebuffer_readback();
+      g_capSideReq = std::clamp(aurora_side_bars(), 0.f, 0.45f);
       g_cap = Cap::Wait;
       g_capT = now;
     }
@@ -959,13 +967,20 @@ void capture_frame(double now) {
     const uint8_t* px = nullptr;
     uint32_t w = 0, h = 0;
     if (aurora_take_framebuffer_readback(&px, &w, &h) && px != nullptr && w >= 16 && h >= 16) {
-      std::vector<uint8_t> src(px, px + size_t(w) * h * 4);
+      // Only the columns between the bars (what is on screen there is black).
+      const uint32_t cut = std::min(static_cast<uint32_t>(std::ceil(float(w) * g_capSideReq)), (w - 16u) / 2u);
+      const uint32_t cw = w - 2u * cut;
+      std::vector<uint8_t> src(size_t(cw) * h * 4);
+      for (uint32_t y = 0; y < h; ++y)
+        std::memcpy(src.data() + size_t(y) * cw * 4, px + (size_t(y) * w + cut) * 4, size_t(cw) * 4);
       const unsigned gen = g_capGen;
+      const float side = float(cut) / float(w);
       g_cap = Cap::Blur;
-      std::thread([src = std::move(src), w, h, gen] {
+      std::thread([src = std::move(src), cw, h, gen, side] {
         CapOut out;
-        blur_480(src, w, h, out);
+        blur_480(src, cw, h, out);
         out.gen = gen;
+        out.side = side;
         out.ready = true;
         std::lock_guard lk{g_capMutex};
         g_capOut = std::move(out);
@@ -991,6 +1006,7 @@ void capture_frame(double now) {
       g_capTex = aurora_imgui_add_texture(g_capOut.w, g_capOut.h, g_capOut.rgba.data());
       g_capW = g_capOut.w, g_capH = g_capOut.h;
     }
+    g_capSide = g_capOut.side;
     g_cap = Cap::Done;
     g_capT = g_capRedo ? now - 1.0 : now;  // a new take shows at once, without the fade in
     g_capRedo = false;
@@ -1798,7 +1814,13 @@ void draw(const AuroraRecompMenu* mp) {
   // ---- 1. Backdrop: the blurred game frame (or the stock picture) ----
   if ((g_cap == Cap::Done || g_capRedo) && g_capTex != 0) {
     const float capA = clamp01(static_cast<float>(now - g_capT) / 0.15f);
-    dl->AddImage(g_capTex, L.pic0, L.pic1, ImVec2(0, 0), ImVec2(1, 1), rgba(255, 255, 255, bgA * capA));
+    const float bar = (L.pic1.x - L.pic0.x) * g_capSide;
+    const ImVec2 i0(L.pic0.x + bar, L.pic0.y), i1(L.pic1.x - bar, L.pic1.y);
+    if (bar > 0.f) {  // the bars of the frame taken
+      dl->AddRectFilled(L.pic0, ImVec2(i0.x, L.pic1.y), rgba(0, 0, 0, bgA * capA));
+      dl->AddRectFilled(ImVec2(i1.x, L.pic0.y), L.pic1, rgba(0, 0, 0, bgA * capA));
+    }
+    dl->AddImage(g_capTex, i0, i1, ImVec2(0, 0), ImVec2(1, 1), rgba(255, 255, 255, bgA * capA));
   } else if (g_cap == Cap::Failed || tOpen > 1.f) {
     cover(dl, image("options_background"), L.pic0, L.pic1, rgba(255, 255, 255, bgA));
   }

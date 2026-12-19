@@ -990,6 +990,7 @@ void aurora_set_resampler(AuroraSampler sampler) {
 
 extern "C" void aurora_set_fps_overlay(bool enabled) { aurora::g_fpsOverlay = enabled; }
 extern "C" void aurora_set_side_bars(float fraction) { aurora::g_sideBars = fraction; }
+extern "C" float aurora_side_bars() { return aurora::g_sideBars; }
 extern "C" void aurora_set_logo_counter(const volatile std::uint32_t* counter) { aurora::g_logoCounter = counter; }
 extern "C" void aurora_set_fullscreen(bool enabled) {
   if (aurora::g_windowThread != std::thread::id{} && std::this_thread::get_id() != aurora::g_windowThread) {
