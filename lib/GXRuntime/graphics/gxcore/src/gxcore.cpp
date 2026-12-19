@@ -2631,19 +2631,22 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
           unit = uv[0] >= -0.001f && uv[0] <= 1.001f && uv[1] >= -0.001f && uv[1] <= 1.001f;
         }
         plan.tex_uv_unit = unit;
-        // Bilinear HUD filter on a sub-rectangle of an atlas (font glyphs): pull the quad's UVs
-        // half a texel inside so the filter never reaches the neighbouring glyph (thin lines
-        // between letters otherwise).
-        // Text strings come as one draw per line: GX_QUADS (4 vertices per glyph) or
-        // GX_TRIANGLES (6 per glyph). Inset each glyph rectangle on its own.
+        // A sub-rectangle of an atlas (font glyphs) keeps every sample inside it, above 640x480 too:
+        // - its edges go to whole texels: the game nudges glyph UVs a twentieth of a texel past the
+        //   cell, harmless at 640x480 but above it the last pixel column or row lands in the next
+        //   glyph (thin line beside the text);
+        // - the bilinear HUD filter also pulls them half a texel inside, so the filter never
+        //   reaches the neighbouring glyph.
+        // Text comes as one draw per glyph (4 vertices) or per line: GX_QUADS (4 vertices per
+        // glyph) or GX_TRIANGLES (6 per glyph). Each glyph rectangle on its own.
         const std::uint32_t prim = draw.primitive & 0xF8u;
         const std::uint32_t group = plan.vertex_count == 4u                            ? 4u
                                     : prim == 0x80u && plan.vertex_count % 4u == 0u ? 4u
                                     : prim == 0x90u && plan.vertex_count % 6u == 0u ? 6u
                                                                                     : 0u;
-        if (ident && plan.ui_2d && g_ui_filter != 0 && group != 0u &&
-            plan.tex_width != 0u && plan.tex_height != 0u) {
-          const float half[2] = {0.5f / float(plan.tex_width), 0.5f / float(plan.tex_height)};
+        if (ident && plan.ui_2d && group != 0u && plan.tex_width != 0u && plan.tex_height != 0u) {
+          const float size[2] = {float(plan.tex_width), float(plan.tex_height)};
+          const float inset = g_ui_filter != 0 ? 0.5f : 0.f; // texels
           for (std::uint32_t q = 0; q + group <= plan.vertex_count; q += group) {
             float lo[2] = {1e9f, 1e9f}, hi[2] = {-1e9f, -1e9f};
             for (std::uint32_t v = q; v < q + group; ++v) {
@@ -2659,16 +2662,17 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
             }
             if (!rect)
               continue;
-            for (std::uint32_t v = q; v < q + group; ++v) {
-              float* uv = plan.vertices.data() + static_cast<std::size_t>(v) * kVertexFloats + kVertexUvOffset / 4u;
-              for (int k = 0; k < 2; ++k) {
-                // Only a sub-range of the atlas; a whole-texture axis keeps its UVs.
-                if (hi[k] - lo[k] <= 4.f * half[k] || (lo[k] <= 0.001f && hi[k] >= 0.999f))
-                  continue;
-                if (uv[k] == lo[k])
-                  uv[k] += half[k];
-                else
-                  uv[k] -= half[k];
+            for (int k = 0; k < 2; ++k) {
+              // Only a sub-range of the atlas; a whole-texture axis keeps its UVs.
+              if ((hi[k] - lo[k]) * size[k] <= 2.f || (lo[k] <= 0.001f && hi[k] >= 0.999f))
+                continue;
+              float a = lo[k] * size[k], z = hi[k] * size[k];
+              if (std::abs(a - std::round(a)) <= 0.1f && std::abs(z - std::round(z)) <= 0.1f)
+                a = std::round(a), z = std::round(z);
+              const float new_lo = (a + inset) / size[k], new_hi = (z - inset) / size[k];
+              for (std::uint32_t v = q; v < q + group; ++v) {
+                float* uv = plan.vertices.data() + static_cast<std::size_t>(v) * kVertexFloats + kVertexUvOffset / 4u;
+                uv[k] = uv[k] == lo[k] ? new_lo : new_hi;
               }
             }
           }
