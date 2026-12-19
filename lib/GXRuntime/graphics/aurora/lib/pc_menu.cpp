@@ -875,6 +875,8 @@ ImTextureID g_capTex = 0;
 uint32_t g_capW = 0, g_capH = 0;
 float g_capSide = 0.f;     // bars of the frame shown
 float g_capSideReq = 0.f;  // bars when the readback was asked
+float g_capSideShown = 0.f;    // bars asked for the backdrop shown
+float g_capSideFailed = -1.f;  // bars a retake could not read: not tried again for them
 struct CapOut {
   std::vector<uint8_t> rgba;
   uint32_t w = 0, h = 0;
@@ -948,9 +950,11 @@ void blur_480(const std::vector<uint8_t>& src, uint32_t w, uint32_t h, CapOut& o
 
 void capture_frame(double now) {
   // Bars changed under the menu (aspect, 4:3 menus, video format): the frame is taken again.
-  if (g_cap == Cap::Done && std::fabs(std::clamp(aurora_side_bars(), 0.f, 0.45f) - g_capSideReq) > 1e-3f)
+  const float bars = std::clamp(aurora_side_bars(), 0.f, 0.45f);
+  if (g_cap == Cap::Done && std::fabs(bars - g_capSideShown) > 1e-3f && std::fabs(bars - g_capSideFailed) > 1e-3f)
     g_capRetake = true;
-  if (g_capRetake.exchange(false) && g_open && !g_closing && g_cap == Cap::Done) {
+  // Taken only once it can act on it: one asked during a readback or blur is kept for after it.
+  if (g_open && !g_closing && g_cap == Cap::Done && g_capRetake.exchange(false)) {
     g_cap = Cap::Arm;
     g_capFrames = 0;
     g_capRedo = true;
@@ -992,6 +996,8 @@ void capture_frame(double now) {
       aurora_pump_framebuffer_readback();
       if (now - g_capT > 2.0) {
         g_cap = g_capRedo ? Cap::Done : Cap::Failed;  // no readback (unsupported surface format): the stock backdrop
+        if (g_capRedo)
+          g_capSideFailed = g_capSideReq;  // the old backdrop stays
         g_capRedo = false;
       }
     }
@@ -1010,6 +1016,7 @@ void capture_frame(double now) {
       g_capW = g_capOut.w, g_capH = g_capOut.h;
     }
     g_capSide = g_capOut.side;
+    g_capSideShown = g_capSideReq;
     g_cap = Cap::Done;
     g_capT = g_capRedo ? now - 1.0 : now;  // a new take shows at once, without the fade in
     g_capRedo = false;
@@ -1387,6 +1394,8 @@ void open_menu(const AuroraRecompMenu* m) {
   g_catTime = -10.0;
   g_scrollTarget = 0.f;
   g_cap = Cap::Arm;
+  g_capRetake = false;  // this take covers it
+  g_capSideFailed = -1.f;
   g_capFrames = 0;
   g_capRedo = false;
   ++g_capGen;
