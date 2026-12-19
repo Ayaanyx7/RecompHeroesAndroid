@@ -809,13 +809,14 @@ void SettingsUpdateFrame() {
     // (aurora_set_logo_counter): a hold here kept them over the first frames of the title.
     const bool pillar = g_settings.video_format != 1;  // videos 4:3 or 10:7: side bars
     const bool side = (bars && pillar) || (menu43 && (pillar || s_full_recent == 0));
-    // Video format 16:9 / 10:7: the video's own rows over the whole window height (gxcore measures the
-    // scale on the video's draw); in 10:7 the bars only cover what lies beside it.
-    gxruntime::gxcore::g_movie_fill_height = g_settings.video_format != 0;
-    if (!MovieLoaded() || g_settings.video_format == 0)
+    // Video format 16:9 / 10:7 (a 16:9 screen's option: a 4:3 one keeps them as the original): the
+    // video's own rows over the whole window height (gxcore measures the scale on the video's draw);
+    // in 10:7 the bars only cover what lies beside it.
+    const bool fill = g_settings.video_format != 0 && xs < 1.f;
+    gxruntime::gxcore::g_movie_fill_height = fill;
+    if (!MovieLoaded() || !fill)
         gxruntime::gxcore::g_movie_fill_scale.store(1.f, std::memory_order_relaxed);
-    const float fill = gxruntime::gxcore::g_movie_fill_scale.load(std::memory_order_relaxed);
-    const float shown = MovieLoaded() ? (std::min)(1.f, xs * fill) : xs;
+    const float shown = MovieLoaded() ? (std::min)(1.f, xs * gxruntime::gxcore::g_movie_fill_scale.load(std::memory_order_relaxed)) : xs;
     aurora_set_side_bars(side && shown < 1.f ? (1.f - shown) * 0.5f : 0.f);
     // Videos, stills and 4:3 menus: beside the 4:3 picture the EFB is cleared black, not in the game's
     // clear colour (white in the staff roll, flashing while the bars still had the video's width).
