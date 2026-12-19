@@ -2029,9 +2029,13 @@ static bool submit_draw_plan_impl(const gxc::DrawPlan& plan) {
         };
         return sampler_ref(smooth);
       }
-      // Original: the game's filters; WebGPU only takes anisotropy with every filter linear, which is
-      // the case the game asks it for (LIN_MIP_LIN, linear mag).
-      const bool all_linear = (mode0 & 0x10u) != 0u && minf == 6u;
+      // Original: the game's filters. WebGPU only takes anisotropy with every filter linear: the game's
+      // LIN_MIP_LIN with a linear mag, and its linear filters read from one level (GX_LINEAR, a single
+      // level texture, a one level LOD range), where a linear mip filter samples the same.
+      const float lod_min = float(mode1 & 0xFFu) / 16.f;
+      const float lod_max = (minf == 0u || minf == 4u) ? 0.f : max_lod;
+      const bool one_level = !has_mips || lod_max <= lod_min;
+      const bool all_linear = (mode0 & 0x10u) != 0u && (minf == 6u || (minf >= 4u && one_level));
       const wgpu::SamplerDescriptor samplerDescriptor{
           .label = "GXCore Sampler",
           .addressModeU = wrap(mode0 & 3u),
@@ -2040,10 +2044,10 @@ static bool submit_draw_plan_impl(const gxc::DrawPlan& plan) {
                                        : wgpu::FilterMode::Nearest,
           .minFilter = minf >= 4u ? wgpu::FilterMode::Linear
                                   : wgpu::FilterMode::Nearest,
-          .mipmapFilter = (minf == 2u || minf == 6u) ? wgpu::MipmapFilterMode::Linear
-                                                     : wgpu::MipmapFilterMode::Nearest,
-          .lodMinClamp = float(mode1 & 0xFFu) / 16.f,
-          .lodMaxClamp = (minf == 0u || minf == 4u) ? 0.f : max_lod,
+          .mipmapFilter = all_linear || minf == 2u || minf == 6u ? wgpu::MipmapFilterMode::Linear
+                                                                 : wgpu::MipmapFilterMode::Nearest,
+          .lodMinClamp = lod_min,
+          .lodMaxClamp = lod_max,
           .maxAnisotropy = !all_linear                        ? (uint16_t)1
                            : gxc::g_texture_anisotropy == 0u ? (uint16_t)1
                            : gxc::g_texture_anisotropy == 1u ? gx_aniso
