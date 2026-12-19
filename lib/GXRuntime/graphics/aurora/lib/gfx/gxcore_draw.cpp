@@ -2039,8 +2039,10 @@ static bool submit_draw_plan_impl(const gxc::DrawPlan& plan) {
       // Original: the game's filters. WebGPU only takes anisotropy with every filter linear: the game's
       // LIN_MIP_LIN with a linear mag, and in 3D its linear filters read from one level (GX_LINEAR, a
       // single level texture, a one level LOD range), where a linear mip filter samples the same.
-      const float lod_min = float(mode1 & 0xFFu) / 16.f;
-      const float lod_max = (minf == 0u || minf == 4u) ? 0.f : max_lod;
+      // GX clamps the LOD to [min, max] and its filters without mips read level 0: a valid range
+      // (WebGPU rejects a sampler whose min LOD is above its max).
+      const float lod_max = mipped ? max_lod : 0.f;
+      const float lod_min = mipped ? std::min(float(mode1 & 0xFFu) / 16.f, max_lod) : 0.f;
       const bool one_level = !has_mips || lod_max <= lod_min;
       const bool all_linear = (mode0 & 0x10u) != 0u && (minf == 6u || (scene && minf >= 4u && one_level));
       const wgpu::SamplerDescriptor samplerDescriptor{
