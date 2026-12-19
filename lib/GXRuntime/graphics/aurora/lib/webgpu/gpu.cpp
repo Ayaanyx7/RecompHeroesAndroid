@@ -1184,9 +1184,10 @@ static void resize_swapchain_internal(uint32_t width, uint32_t height, uint32_t 
   if (!g_surface || !g_device || width == 0 || height == 0 || nativeHeight == 0 || nativeWidth == 0) {
     return;
   }
-  const bool sizeChanged = g_graphicsConfig.surfaceConfiguration.width != nativeWidth ||
-                           g_graphicsConfig.surfaceConfiguration.height != nativeHeight ||
-                           g_frameBuffer.size.width != width || g_frameBuffer.size.height != height;
+  const bool surfaceChanged = g_graphicsConfig.surfaceConfiguration.width != nativeWidth ||
+                              g_graphicsConfig.surfaceConfiguration.height != nativeHeight;
+  const bool sizeChanged =
+      surfaceChanged || g_frameBuffer.size.width != width || g_frameBuffer.size.height != height;
   if (!force && !sizeChanged) {
     return;
   }
@@ -1194,16 +1195,20 @@ static void resize_swapchain_internal(uint32_t width, uint32_t height, uint32_t 
     gx::clear_copy_texture_cache();
     gfx::clear_caches();
   }
-  g_graphicsConfig.surfaceConfiguration.width = nativeWidth;
-  g_graphicsConfig.surfaceConfiguration.height = nativeHeight;
-  auto surfaceConfiguration = g_graphicsConfig.surfaceConfiguration;
-  surfaceConfiguration.device = g_device;
-  {
-    window::SurfaceLock surfaceLock;
-    g_surface.Configure(&surfaceConfiguration);
+  // The surface only follows the window: a new internal resolution leaves it as it is (configuring
+  // it again shows a black frame in fullscreen with tearing presents).
+  if (force || surfaceChanged) {
+    g_graphicsConfig.surfaceConfiguration.width = nativeWidth;
+    g_graphicsConfig.surfaceConfiguration.height = nativeHeight;
+    auto surfaceConfiguration = g_graphicsConfig.surfaceConfiguration;
+    surfaceConfiguration.device = g_device;
+    {
+      window::SurfaceLock surfaceLock;
+      g_surface.Configure(&surfaceConfiguration);
+    }
+    Log.info("Surface configured {}x{}, present mode {}", nativeWidth, nativeHeight,
+             magic_enum::enum_name(surfaceConfiguration.presentMode));
   }
-  Log.info("Surface configured {}x{}, present mode {}", nativeWidth, nativeHeight,
-           magic_enum::enum_name(surfaceConfiguration.presentMode));
   g_frameBuffer = create_render_texture(width, height, true);
   g_frameBufferResolved = create_render_texture(width, height, false);
   g_depthBuffer = create_depth_texture(width, height);
