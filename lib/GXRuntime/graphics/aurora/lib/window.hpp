@@ -11,6 +11,7 @@ namespace aurora::window {
 enum class CustomEvent {
   FutureResize,
   RefreshSurface,
+  RecreateSurface,
   End,
 };
 static Uint32 operator+(Uint32 lhs, CustomEvent rhs) { return lhs + static_cast<Uint32>(rhs); }

@@ -218,6 +218,11 @@ void process_event(SDL_Event& event) {
 #ifdef AURORA_ENABLE_GX
       webgpu::refresh_surface(false);
 #endif
+    } else if (event.type == g_sdlCustomEventsStart + CustomEvent::RecreateSurface) {
+      // Surface lost: a new one for the window
+#ifdef AURORA_ENABLE_GX
+      webgpu::refresh_surface(true);
+#endif
     }
     break;
   }

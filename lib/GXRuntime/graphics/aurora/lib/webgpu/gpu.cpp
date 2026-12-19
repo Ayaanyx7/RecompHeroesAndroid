@@ -4,11 +4,15 @@ extern "C" bool aurora_gpu_time_force;  // gfx/common.cpp
 
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <memory>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -1215,6 +1219,33 @@ static void resize_swapchain_internal(uint32_t width, uint32_t height, uint32_t 
   g_CopyBindGroup = create_copy_bind_group(present_source());
 }
 
+// A lost surface needs a new one (WebGPU: Lost "needs to be fully reinitialized"; configuring it
+// again keeps the dead VkSurfaceKHR and Dawn loses the device). The old swap chain has to be gone
+// before the new one takes the window: one still alive holds it (VK_ERROR_NATIVE_WINDOW_IN_USE_KHR,
+// E_ACCESSDENIED in D3D12) and Dawn loses the device. Dawn frees it only once the GPU has finished
+// the next submission (Vulkan deletes the VkSwapchainKHR at the pending serial; D3D12 releases
+// there the buffers that keep the DXGI swap chain alive), and only in a device tick that sees it
+// finish: a wait completes the serial for callbacks only, and a tick with nothing in flight does
+// nothing. So an empty submission is sent and the device ticked until it is done (its callback runs
+// in that tick, after the deletions).
+static void release_surface_and_wait() {
+  {
+    window::SurfaceLock surfaceLock;
+    release_surface_locked();
+  }
+  const wgpu::CommandBuffer commands = g_device.CreateCommandEncoder().Finish();
+  g_queue.Submit(1, &commands);
+  const auto done = std::make_shared<std::atomic_bool>(false);  // outlives a timed-out wait
+  g_queue.OnSubmittedWorkDone(wgpu::CallbackMode::AllowSpontaneous,
+                              [done](wgpu::QueueWorkDoneStatus, wgpu::StringView) { *done = true; });
+  const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+  while (!*done && std::chrono::steady_clock::now() < until) {
+    g_device.Tick();
+    if (!*done)
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+}
+
 bool refresh_surface(bool recreate) {
   gfx::gpu_synchronize();
   if (!g_instance || !g_device) {
@@ -1227,7 +1258,10 @@ bool refresh_surface(bool recreate) {
     }
     return false;
   }
-  if ((!g_surface || recreate) && !create_surface()) {
+  if (g_surface && recreate) {
+    release_surface_and_wait();
+  }
+  if (!g_surface && !create_surface()) {
     return false;
   }
   uint32_t width = g_graphicsConfig.surfaceConfiguration.width;

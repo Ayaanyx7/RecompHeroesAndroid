@@ -331,12 +331,12 @@ uint32_t clamp_scissor_coord(double value, uint32_t maximum) noexcept {
   return static_cast<uint32_t>(std::clamp(value, 0.0, static_cast<double>(maximum)));
 }
 
-// A lost or failed surface is configured again, as WebGPU asks for Lost; with none at all a new one is
-// made. Dropping the surface and making a new one for the window at once ended the game in D3D12:
-// the old flip swap chain still holds the window (E_ACCESSDENIED) and Dawn reports the device lost.
-// Without either, nothing reached the screen again (frozen picture while the game and its sound go
-// on) until a restart. At most twice a second while it keeps failing.
-static void request_surface_refresh(std::string_view why) {
+// Lost: the surface is made again (WebGPU: "needs to be fully reinitialized"; in Vulkan its
+// VkSurfaceKHR is dead and configuring it again loses the device). A failed present or an Error
+// texture: it is configured again. With no surface at all a new one is made. Without any of them
+// nothing reached the screen again (frozen picture while the game and its sound go on) until a
+// restart. At most twice a second while it keeps failing.
+static void request_surface_refresh(std::string_view why, bool recreate = false) {
   static std::chrono::steady_clock::time_point s_last{};
   static uint32_t s_requests = 0;
   const auto now = std::chrono::steady_clock::now();
@@ -344,8 +344,8 @@ static void request_surface_refresh(std::string_view why) {
     return;
   s_last = now;
   if ((++s_requests & (s_requests - 1u)) == 0u)
-    Log.error("{}: surface configured again (request {})", why, s_requests);
-  window::push_custom_event(window::CustomEvent::RefreshSurface);
+    Log.error("{}: surface {} (request {})", why, recreate ? "made again" : "configured again", s_requests);
+  window::push_custom_event(recreate ? window::CustomEvent::RecreateSurface : window::CustomEvent::RefreshSurface);
 }
 
 // SuccessSuboptimal is a texture that can be drawn and presented (WebGPU): it is shown, and the
@@ -900,7 +900,7 @@ void end_frame() noexcept {
               window::push_custom_event(window::CustomEvent::RefreshSurface);
               break;
             case wgpu::SurfaceGetCurrentTextureStatus::Lost:
-              request_surface_refresh("Surface texture is Lost");
+              request_surface_refresh("Surface texture is Lost", true);
               break;
             case wgpu::SurfaceGetCurrentTextureStatus::Error:
               request_surface_refresh("Surface texture is Error");
