@@ -947,6 +947,9 @@ void blur_480(const std::vector<uint8_t>& src, uint32_t w, uint32_t h, CapOut& o
 }
 
 void capture_frame(double now) {
+  // Bars changed under the menu (aspect, 4:3 menus, video format): the frame is taken again.
+  if (g_cap == Cap::Done && std::fabs(std::clamp(aurora_side_bars(), 0.f, 0.45f) - g_capSideReq) > 1e-3f)
+    g_capRetake = true;
   if (g_capRetake.exchange(false) && g_open && !g_closing && g_cap == Cap::Done) {
     g_cap = Cap::Arm;
     g_capFrames = 0;
