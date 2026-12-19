@@ -1253,10 +1253,14 @@ uint32_t append_box_mips(std::vector<uint8_t>& px, uint32_t w, uint32_t h) {
   return levels;
 }
 
-// Guest addresses decoded again within ~2 s (animated or rewritten textures): no generated mips for a
-// while (a rebuild per change, and a texture flipping between mipped and not would pop).
+// Guest addresses whose texels keep changing (animated or rewritten textures): no generated mips for a
+// while (a rebuild per change, and a texture flipping between mipped and not would pop). One change is
+// a new texture in reused memory (the next stage's heap) and another palette is the same texels: both
+// still get mips.
 struct GenSeen {
-  uint64_t last = 0, quiet_from = 0;
+  uint64_t texels = 0;      // texel hash last decoded here (palette excluded)
+  uint64_t changed = 0;     // frame of the last texel change, 0: none
+  uint64_t quiet_from = 0;
 };
 absl::flat_hash_map<uint32_t, GenSeen> g_genSeen;
 
@@ -1855,9 +1859,12 @@ static bool submit_draw_plan_impl(const gxc::DrawPlan& plan) {
             g_genSeen.clear();
           GenSeen& seen = g_genSeen[address];
           const uint64_t frame = g_frameCounter;
-          if (seen.last != 0u && frame - seen.last < 120u)
-            seen.quiet_from = frame + 600u;  // rewritten texture: none for the next ~10 s
-          seen.last = frame;
+          if (seen.texels != 0u && seen.texels != texel_hash) {
+            if (seen.changed != 0u && frame - seen.changed < 120u)
+              seen.quiet_from = frame + 600u;  // changed again within ~2 s: none for the next ~10 s
+            seen.changed = frame;
+          }
+          seen.texels = texel_hash;
           if (frame >= seen.quiet_from && all_opaque(decoded.data(), size_t(width) * height)) {
             const auto g0 = PerfClock::now();
             level_count = append_box_mips(decoded, width, height);
@@ -1982,7 +1989,7 @@ static bool submit_draw_plan_impl(const gxc::DrawPlan& plan) {
     // mag bit 4 linear; min 0-2 nearest, 4-6 linear).
     // world_af: AF extras for this draw (af_world); has_mips: the bound texture has more than one level.
     auto make_sampler_uncached = [](uint32_t mode0, uint32_t mode1, uint32_t width, uint32_t height,
-                                    bool linear, bool world_af, bool has_mips) {
+                                    bool linear, bool world_af, bool has_mips, bool scene) {
       // GX only repeats/mirrors power-of-two sizes; other sizes always clamp.
       auto pow2 = [](uint32_t v) { return v != 0u && (v & (v - 1u)) == 0u; };
       if (!pow2(width))
@@ -2030,12 +2037,12 @@ static bool submit_draw_plan_impl(const gxc::DrawPlan& plan) {
         return sampler_ref(smooth);
       }
       // Original: the game's filters. WebGPU only takes anisotropy with every filter linear: the game's
-      // LIN_MIP_LIN with a linear mag, and its linear filters read from one level (GX_LINEAR, a single
-      // level texture, a one level LOD range), where a linear mip filter samples the same.
+      // LIN_MIP_LIN with a linear mag, and in 3D its linear filters read from one level (GX_LINEAR, a
+      // single level texture, a one level LOD range), where a linear mip filter samples the same.
       const float lod_min = float(mode1 & 0xFFu) / 16.f;
       const float lod_max = (minf == 0u || minf == 4u) ? 0.f : max_lod;
       const bool one_level = !has_mips || lod_max <= lod_min;
-      const bool all_linear = (mode0 & 0x10u) != 0u && (minf == 6u || (minf >= 4u && one_level));
+      const bool all_linear = (mode0 & 0x10u) != 0u && (minf == 6u || (scene && minf >= 4u && one_level));
       const wgpu::SamplerDescriptor samplerDescriptor{
           .label = "GXCore Sampler",
           .addressModeU = wrap(mode0 & 3u),
@@ -2068,10 +2075,11 @@ static bool submit_draw_plan_impl(const gxc::DrawPlan& plan) {
                            uint64_t(pow2(width)) << 24 | uint64_t(pow2(height)) << 25 |
                            uint64_t(lin) << 26 |
                            uint64_t(std::min(gxc::g_texture_anisotropy, 255u)) << 27 |
-                           uint64_t((mode0 >> 19) & 3u) << 35 | uint64_t(world_af) << 37 | uint64_t(has_mips) << 38;
+                           uint64_t((mode0 >> 19) & 3u) << 35 | uint64_t(world_af) << 37 | uint64_t(has_mips) << 38 |
+                           uint64_t(!plan.ui_2d) << 39;
       if (const auto it = t_memo.find(key); it != t_memo.end())
         return it->second;
-      wgpu::Sampler made = make_sampler_uncached(mode0, mode1, width, height, lin, world_af, has_mips);
+      wgpu::Sampler made = make_sampler_uncached(mode0, mode1, width, height, lin, world_af, has_mips, !plan.ui_2d);
       t_memo.emplace(key, made);
       return made;
     };
