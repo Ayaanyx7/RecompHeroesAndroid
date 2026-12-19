@@ -1,0 +1,113 @@
+diff --git a/src/dawn/native/vulkan/SwapChainVk.cpp b/src/dawn/native/vulkan/SwapChainVk.cpp
+index 162e66a41..6c3c65f07 100644
+--- a/src/dawn/native/vulkan/SwapChainVk.cpp
++++ b/src/dawn/native/vulkan/SwapChainVk.cpp
+@@ -161,6 +161,12 @@ MaybeError SwapChain::Initialize(SwapChainBase* previousSwapChain) {
+         ToBackend(previousSwapChain->GetDevice())
+             ->GetFencedDeleter()
+             ->DeleteWhenUnused(previousVkSwapChain);
++
++        // A lost surface stays lost: querying it or creating a swapchain on it only fails again.
++        if (previousVulkanSwapChain->mSurfaceLost) {
++            mSurfaceLost = true;
++            return {};
++        }
+     }
+ 
+     if (mVkSurface == VK_NULL_HANDLE) {
+@@ -168,6 +174,36 @@ MaybeError SwapChain::Initialize(SwapChainBase* previousSwapChain) {
+                         CreateVulkanSurface(device->GetInstance(), physicalDevice, GetSurface()));
+     }
+ 
++    MaybeError created = CreateVkSwapChain(previousVkSwapChain);
++    if (created.IsError() && IsSurfaceLost()) {
++        // The surface was lost while configuring (queries or vkCreateSwapchainKHR failed with
++        // VK_ERROR_SURFACE_LOST_KHR): report Lost instead of an error that loses the device.
++        [[maybe_unused]] auto error = created.AcquireError();
++        mImages.clear();
++        if (mSwapChain != VK_NULL_HANDLE) {
++            device->GetFencedDeleter()->DeleteWhenUnused(mSwapChain);
++            mSwapChain = VK_NULL_HANDLE;
++        }
++        mSurfaceLost = true;
++        return {};
++    }
++    return created;
++}
++
++// Probe after a failure: every query on a lost surface returns VK_ERROR_SURFACE_LOST_KHR.
++bool SwapChain::IsSurfaceLost() const {
++    const PhysicalDevice* physicalDevice = ToBackend(GetDevice()->GetPhysicalDevice());
++    const VulkanFunctions& fn = physicalDevice->GetVulkanInstance()->GetFunctions();
++    VkSurfaceCapabilitiesKHR capabilities;
++    return fn.GetPhysicalDeviceSurfaceCapabilitiesKHR(physicalDevice->GetVkPhysicalDevice(),
++                                                      mVkSurface, &capabilities) ==
++           VK_ERROR_SURFACE_LOST_KHR;
++}
++
++MaybeError SwapChain::CreateVkSwapChain(VkSwapchainKHR previousVkSwapChain) {
++    Device* device = ToBackend(GetDevice());
++    PhysicalDevice* physicalDevice = ToBackend(GetDevice()->GetPhysicalDevice());
++
+     VulkanSurfaceInfo surfaceInfo;
+     DAWN_TRY_ASSIGN(surfaceInfo, GatherSurfaceInfo(*physicalDevice, mVkSurface));
+ 
+@@ -461,8 +497,13 @@ MaybeError SwapChain::PresentImpl() {
+         case VK_ERROR_OUT_OF_DATE_KHR:
+             return Initialize(this);
+ 
+-        // TODO(crbug.com/dawn/269): Allow losing the surface at Dawn's API level?
++        // The surface is gone. As with OUT_OF_DATE, the present's semaphore wait still executes
++        // (Vulkan spec, vkQueuePresentKHR). A present has no Lost status and this is not a device
++        // error (crbug.com/dawn/269): GetCurrentTexture reports Lost from now on.
+         case VK_ERROR_SURFACE_LOST_KHR:
++            mSurfaceLost = true;
++            return {};
++
+         default:
+             return CheckVkSuccess(::VkResult(result), "QueuePresent");
+     }
+@@ -476,6 +517,10 @@ ResultOrError<SwapChainTextureInfo> SwapChain::GetCurrentTextureInternal(bool is
+     Device* device = ToBackend(GetDevice());
+ 
+     SwapChainTextureInfo swapChainTextureInfo = {};
++    if (mSurfaceLost) {
++        swapChainTextureInfo.status = wgpu::SurfaceGetCurrentTextureStatus::Lost;
++        return swapChainTextureInfo;
++    }
+ 
+     // Transiently create a semaphore that will be signaled when the presentation engine is done
+     // with the swapchain image. Further operations on the image will wait for this semaphore.
+@@ -517,6 +562,7 @@ ResultOrError<SwapChainTextureInfo> SwapChain::GetCurrentTextureInternal(bool is
+         }
+ 
+         case VK_ERROR_SURFACE_LOST_KHR:
++            mSurfaceLost = true;
+             swapChainTextureInfo.status = wgpu::SurfaceGetCurrentTextureStatus::Lost;
+             return swapChainTextureInfo;
+ 
+diff --git a/src/dawn/native/vulkan/SwapChainVk.h b/src/dawn/native/vulkan/SwapChainVk.h
+index 3dc1106ec..ff69415ff 100644
+--- a/src/dawn/native/vulkan/SwapChainVk.h
++++ b/src/dawn/native/vulkan/SwapChainVk.h
+@@ -76,6 +76,8 @@ class SwapChain : public SwapChainBase {
+         bool needsBlit = false;
+     };
+     ResultOrError<Config> ChooseConfig(const VulkanSurfaceInfo& surfaceInfo) const;
++    MaybeError CreateVkSwapChain(VkSwapchainKHR previousVkSwapChain);
++    bool IsSurfaceLost() const;
+     ResultOrError<SwapChainTextureInfo> GetCurrentTextureInternal(bool isReentrant = false);
+ 
+     // SwapChainBase implementation
+@@ -87,6 +89,11 @@ class SwapChain : public SwapChainBase {
+ 
+     VkSurfaceKHR mVkSurface = VK_NULL_HANDLE;
+     VkSwapchainKHR mSwapChain = VK_NULL_HANDLE;
++    // VK_ERROR_SURFACE_LOST_KHR seen when presenting, acquiring or configuring: the window's
++    // surface is gone for good. Not a device error (crbug.com/dawn/269): GetCurrentTexture reports
++    // Lost, without touching the dead surface, until it is unconfigured or replaced, and a
++    // swapchain configured from this one starts lost too.
++    bool mSurfaceLost = false;
+ 
+     struct PerImage {
+         VkImage image;

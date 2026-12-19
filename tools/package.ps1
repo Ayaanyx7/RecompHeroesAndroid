@@ -20,7 +20,8 @@ if (Test-Path $out) {
 $files = "SonicHeroes.exe", "SDL3.dll", "dxcompiler.dll", "dxil.dll", "libpng16.dll", "zlib1.dll"
 foreach ($f in $files) { Copy-Item (Join-Path $bin $f) $out }
 # Dawn with three swapchain buffers in every present mode (tools\build_dawn.cmd): with the prebuilt's two,
-# fullscreen flashes black on Alt+Tab or the Windows key with V-Sync on or off.
+# fullscreen flashes black on Alt+Tab or the Windows key with V-Sync on or off. Also a Vulkan surface lost
+# when presenting or configuring is reported as Lost (aurora makes a new one) instead of losing the device.
 Copy-Item (Join-Path $root "res\dawn\win\webgpu_dawn.dll") $out
 Copy-Item (Join-Path $root "res\dawn\LICENSE") (Join-Path $out "BSD-Dawn.txt")
 # Pipeline seed (GX state configs only, made by tools\pipeline_seed_sweep.ps1): compiled in the background
