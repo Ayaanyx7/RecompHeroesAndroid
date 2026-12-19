@@ -2960,11 +2960,9 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
     }
   }
 
-  // Boot logos: a 640x480 still starts them (at boot, or again on the way back to the title); until
-  // the title screen only they draw in 2D (Dolby's is a menu draw): pictures.
-  if (plan.ui_2d && still_tex && !g_stage_active)
-    s_title_frame = ~0u;
-  if (plan.ui_2d && s_title_frame == ~0u && !g_stage_active)
+  // Pictures: the 640x480 stills (the boot logos, also when they come back), and before the first
+  // title screen every 2D draw (only the boot logos draw then; Dolby's is a menu draw).
+  if (plan.ui_2d && !g_stage_active && (still_tex || s_title_frame == ~0u))
     plan.picture_2d = true;
   // 2D pictures with the Original HUD filter: crisp texels of even size at any scale.
   plan.pipeline.shader.sharp_tex =
