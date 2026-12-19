@@ -249,10 +249,11 @@ void SkipIntroFrame(PPCContext& ctx, uint8_t* base) {
                                     true);
     (void)registered;
     g_buttons = 0;
-    static const bool wanted = Wanted();  // decided at boot: turning the option on later does nothing
+    static const bool wanted = Wanted();  // the boot logos: decided at boot
     const bool drive = !g_done && wanted;
-    // "Saltar logos": going back from the main menu to the title skips the logos again, not only at boot.
-    const bool relogos = !drive && wanted && !g_full;
+    // "Saltar logos": going back from the main menu to the title skips the logos again, not only at boot,
+    // with the option as it is now (changed in game, it counts from the next return to the title).
+    const bool relogos = !drive && Wanted() && !g_full;
     if (!log && !drive && !relogos)
         return;
     static unsigned frame = 0;
