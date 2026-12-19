@@ -757,9 +757,16 @@ static wgpu::BackendType to_wgpu_backend(AuroraBackend backend) {
   }
 }
 
+// Set when a live surface is dropped: its swap chain may still hold the window (old_surface_gone).
+static std::atomic_bool g_surfaceDropped{false};
+// A Lost texture: the next refresh makes a new surface, whichever request runs it (configuring the
+// dead one again, as a refresh already queued would, loses the device). Any thread.
+static std::atomic_bool g_surfaceLost{false};
+
 static void release_surface_locked() noexcept {
   if (g_surface) {
     g_surface.Unconfigure();
+    g_surfaceDropped.store(true, std::memory_order_release);
   }
   g_surface = {};
 }
@@ -1220,48 +1227,61 @@ static void resize_swapchain_internal(uint32_t width, uint32_t height, uint32_t 
 }
 
 // A lost surface needs a new one (WebGPU: Lost "needs to be fully reinitialized"; configuring it
-// again keeps the dead VkSurfaceKHR and Dawn loses the device). The old swap chain has to be gone
-// before the new one takes the window: one still alive holds it (VK_ERROR_NATIVE_WINDOW_IN_USE_KHR,
-// E_ACCESSDENIED in D3D12) and Dawn loses the device. Dawn frees it only once the GPU has finished
-// the next submission (Vulkan deletes the VkSwapchainKHR at the pending serial; D3D12 releases
-// there the buffers that keep the DXGI swap chain alive), and only in a device tick that sees it
-// finish: a wait completes the serial for callbacks only, and a tick with nothing in flight does
-// nothing. So an empty submission is sent and the device ticked until it is done (its callback runs
-// in that tick, after the deletions).
-static void release_surface_and_wait() {
-  {
-    window::SurfaceLock surfaceLock;
-    release_surface_locked();
+// again keeps the dead VkSurfaceKHR and Dawn loses the device). Before a new surface takes the
+// window, the swap chain of the one dropped has to be gone: one still alive holds the window
+// (VK_ERROR_NATIVE_WINDOW_IN_USE_KHR, E_ACCESSDENIED in D3D12) and Dawn loses the device. Dawn frees
+// it only once the GPU has finished the next submission (Vulkan deletes the VkSwapchainKHR at the
+// pending serial; D3D12 releases there the buffers that keep the DXGI swap chain alive), and only in
+// a device tick that sees it finish: a wait completes the serial for callbacks only, and a tick with
+// nothing in flight does nothing. So an empty submission is sent and the device ticked until it is
+// done (its callback runs in that tick, after the deletions). No new surface before that: it blocks
+// up to 2 s, then one tick per call (each frame), so a stuck GPU does not stop the window's events.
+// Main thread, after gpu_synchronize.
+static bool old_surface_gone() {
+  static std::shared_ptr<std::atomic_bool> s_done;  // shared with the callback: outlives a wait that gave up
+  static std::chrono::steady_clock::time_point s_until;
+  static bool s_warned = false;
+  if (g_surfaceDropped.exchange(false, std::memory_order_acq_rel)) {
+    const wgpu::CommandBuffer commands = g_device.CreateCommandEncoder().Finish();
+    g_queue.Submit(1, &commands);
+    s_done = std::make_shared<std::atomic_bool>(false);
+    g_queue.OnSubmittedWorkDone(wgpu::CallbackMode::AllowSpontaneous,
+                                [done = s_done](wgpu::QueueWorkDoneStatus, wgpu::StringView) { *done = true; });
+    s_until = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    s_warned = false;
   }
-  const wgpu::CommandBuffer commands = g_device.CreateCommandEncoder().Finish();
-  g_queue.Submit(1, &commands);
-  const auto done = std::make_shared<std::atomic_bool>(false);  // outlives a timed-out wait
-  g_queue.OnSubmittedWorkDone(wgpu::CallbackMode::AllowSpontaneous,
-                              [done](wgpu::QueueWorkDoneStatus, wgpu::StringView) { *done = true; });
-  const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(2);
-  while (!*done && std::chrono::steady_clock::now() < until) {
+  while (s_done) {
     g_device.Tick();
-    if (!*done)
-      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    if (*s_done) {
+      s_done.reset();
+      break;
+    }
+    if (std::chrono::steady_clock::now() >= s_until) {
+      if (!s_warned) {
+        s_warned = true;
+        Log.warn("Old surface still in use after 2 s: the new one waits for it");
+      }
+      return false;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
   }
+  return true;
 }
 
-bool refresh_surface(bool recreate) {
+void surface_lost() noexcept { g_surfaceLost.store(true, std::memory_order_release); }
+
+bool refresh_surface() {
   gfx::gpu_synchronize();
   if (!g_instance || !g_device) {
     return false;
   }
-  if (!window::is_presentable()) {
-    {
-      window::SurfaceLock surfaceLock;
-      release_surface_locked();
-    }
-    return false;
+  const bool lost = g_surfaceLost.exchange(false, std::memory_order_acq_rel);
+  const bool presentable = window::is_presentable();
+  if (g_surface && (lost || !presentable)) {
+    window::SurfaceLock surfaceLock;
+    release_surface_locked();
   }
-  if (g_surface && recreate) {
-    release_surface_and_wait();
-  }
-  if (!g_surface && !create_surface()) {
+  if (!presentable || (!g_surface && (!old_surface_gone() || !create_surface()))) {
     return false;
   }
   uint32_t width = g_graphicsConfig.surfaceConfiguration.width;

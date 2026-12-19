@@ -214,14 +214,9 @@ void process_event(SDL_Event& event) {
           .windowSize = get_window_size(),
       });
     } else if (event.type == g_sdlCustomEventsStart + CustomEvent::RefreshSurface) {
-      // Refresh surface (vsync changed)
+      // Refresh surface (vsync changed, failed or lost surface)
 #ifdef AURORA_ENABLE_GX
-      webgpu::refresh_surface(false);
-#endif
-    } else if (event.type == g_sdlCustomEventsStart + CustomEvent::RecreateSurface) {
-      // Surface lost: a new one for the window
-#ifdef AURORA_ENABLE_GX
-      webgpu::refresh_surface(true);
+      webgpu::refresh_surface();
 #endif
     }
     break;

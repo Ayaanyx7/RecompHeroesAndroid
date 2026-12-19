@@ -333,19 +333,23 @@ uint32_t clamp_scissor_coord(double value, uint32_t maximum) noexcept {
 
 // Lost: the surface is made again (WebGPU: "needs to be fully reinitialized"; in Vulkan its
 // VkSurfaceKHR is dead and configuring it again loses the device). A failed present or an Error
-// texture: it is configured again. With no surface at all a new one is made. Without any of them
+// texture: it is configured again; a Lost seen while that is queued still makes a new one
+// (surface_lost). With no surface at all a new one is made. Without any of them
 // nothing reached the screen again (frozen picture while the game and its sound go on) until a
 // restart. At most twice a second while it keeps failing.
-static void request_surface_refresh(std::string_view why, bool recreate = false) {
+static void request_surface_refresh(std::string_view why, bool lost = false) {
   static std::chrono::steady_clock::time_point s_last{};
   static uint32_t s_requests = 0;
+  if (lost)
+    webgpu::surface_lost();  // kept if this request is dropped: the next refresh makes a new one
   const auto now = std::chrono::steady_clock::now();
   if (now - s_last < std::chrono::milliseconds(500))
     return;
   s_last = now;
-  if ((++s_requests & (s_requests - 1u)) == 0u)
-    Log.error("{}: surface {} (request {})", why, recreate ? "made again" : "configured again", s_requests);
-  window::push_custom_event(recreate ? window::CustomEvent::RecreateSurface : window::CustomEvent::RefreshSurface);
+  ++s_requests;
+  if ((s_requests & (s_requests - 1u)) == 0u)
+    Log.error("{}: surface {} (request {})", why, lost ? "made again" : "configured again", s_requests);
+  window::push_custom_event(window::CustomEvent::RefreshSurface);
 }
 
 // SuccessSuboptimal is a texture that can be drawn and presented (WebGPU): it is shown, and the
@@ -600,7 +604,7 @@ bool begin_frame() noexcept {
       return false;
     }
     if (!g_surface) {
-      webgpu::refresh_surface(true);
+      webgpu::refresh_surface();
       if (!g_surface) {
         return false;
       }
