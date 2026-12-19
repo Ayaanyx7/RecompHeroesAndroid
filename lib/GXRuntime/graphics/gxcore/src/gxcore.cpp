@@ -831,6 +831,8 @@ thread_local std::vector<std::uint16_t> t_plan_index_pool;
 // art cut by the right edge, 3 = narrow art reaching the right edge. The sink draws 1 after
 // 2 so the left art sits in front of the right one.
 thread_local int t_title_art = 0;
+// HUD frame of the last title screen backdrop (build_draw_plan); ~0u until the first title screen.
+std::uint32_t s_title_frame = ~0u;
 std::uint64_t g_merged_draws = 0;  // draws folded into the previous plan (same state)
 
 DrawPlan GxCoreState::build_draw_plan(const ar::ConsumedDraw& draw,
@@ -1863,6 +1865,7 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
         // still used to be zoomed to the window width (sides of the art cut off, top/bottom too).
         // The boot logos (640x480 stills) always keep 4:3 with side bars; videos and the other
         // stills follow the option.
+        plan.picture_2d = ortho_still;
         if (still_tex)
           ++g_logo_draw_count;  // black side bars (SettingsUpdateFrame)
         else if (ortho_still)
@@ -2038,11 +2041,12 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
         // of its frames. The big character art below is only for that screen: the main menu's
         // background and rotating emblem pass the same size tests (stretched background with a
         // black gap beside its tiles; emblem scaled differently at each step of its rotation).
-        static std::uint32_t s_title_frame = ~0u;
         if (draw.texture.width == 1024u && draw.texture.height == 512u && draw.texture.format == 14u &&
             touch_l && touch_r)
           s_title_frame = g_hud_frame;
         const bool title_screen = s_title_frame != ~0u && g_hud_frame - s_title_frame <= 1u;
+        if (title_screen && draw.texture.format == 14u && draw.texture.width >= 128u && draw.texture.height >= 128u)
+          plan.picture_2d = true;  // its big CMPR art: backdrop, characters, logo (not the text)
         // Levels: side elements anchored without stretching; stage loading screen stays 4:3, edges continued.
         // Notas: docs/notas_codigo.md#gxcore-loading-screen-layout
         static std::uint32_t s_world_seen = 0;
@@ -2185,6 +2189,7 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
           // 640x480 still (boot logos): 4:3 centred with black side bars, whatever the video
           // option says.
           ++g_logo_draw_count;
+          plan.picture_2d = true;
           xs *= kMovieOverscan;  // boot logos: always 4:3, edge column under the bars
         } else if (g_menu_4x3) {
           // menus in 4:3 (option menus_4_3): uniform, centred, under the side bars
@@ -2952,6 +2957,11 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
     }
   }
 
+  // Before the first title screen only the boot logos draw in 2D (Dolby's is a menu draw): pictures.
+  if (plan.ui_2d && s_title_frame == ~0u && !g_stage_active)
+    plan.picture_2d = true;
+  // 2D pictures with the Original HUD filter: crisp texels of even size at any scale.
+  plan.pipeline.shader.sharp_tex = plan.picture_2d && g_ui_filter == 0 ? 1u : 0u;
   plan.ok = true;
   ++counters.draws_planned;
   return true;
@@ -3307,7 +3317,7 @@ void opt_emit(DrawPlan& plan, void (*observer)(const DrawPlan&, void*), void* us
 
 namespace {
 bool same_plan_state(const DrawPlan& a, const DrawPlan& b) {
-  if (a.ui_2d != b.ui_2d || a.tex_uv_unit != b.tex_uv_unit || a.viewport_valid != b.viewport_valid ||
+  if (a.ui_2d != b.ui_2d || a.picture_2d != b.picture_2d || a.tex_uv_unit != b.tex_uv_unit || a.viewport_valid != b.viewport_valid ||
       a.scissor_valid != b.scissor_valid || a.has_texture != b.has_texture || a.has_tlut != b.has_tlut ||
       a.texmap_mask != b.texmap_mask || a.tex_address != b.tex_address || a.tex_data != b.tex_data ||
       a.tex_size != b.tex_size || a.tex_format != b.tex_format || a.tex_width != b.tex_width ||
@@ -3381,7 +3391,7 @@ bool particle_same(const DrawPlan& a, const DrawPlan& b) {
        std::memcmp(a.constants.lights, b.constants.lights, sizeof a.constants.lights) != 0 ||
        std::memcmp(a.constants.cached_normal, b.constants.cached_normal, sizeof a.constants.cached_normal) != 0))
     return false;
-  if (a.ui_2d != b.ui_2d || a.tex_uv_unit != b.tex_uv_unit || a.viewport_valid != b.viewport_valid ||
+  if (a.ui_2d != b.ui_2d || a.picture_2d != b.picture_2d || a.tex_uv_unit != b.tex_uv_unit || a.viewport_valid != b.viewport_valid ||
       a.scissor_valid != b.scissor_valid || a.has_texture != b.has_texture || a.has_tlut != b.has_tlut ||
       a.texmap_mask != b.texmap_mask || a.tex_address != b.tex_address || a.tex_data != b.tex_data ||
       a.tex_size != b.tex_size || a.tex_format != b.tex_format || a.tex_width != b.tex_width ||

@@ -24,7 +24,7 @@ std::uint32_t put(std::uint32_t value, std::uint32_t mask, std::uint32_t shift) 
 //           21 lit_valid | 22-23 num_color_chans | 24 has_vertex_normal | 25 binormal | 26 tangent |
 //           27 multi_texmap | 28 chan0_lit | 29 chan1_lit | 30 any_ind
 // common.y: 0-2 alpha_comp0 | 3-5 alpha_comp1 | 6-7 alpha_logic | 8-10 fog_fsel | 11 fog_proj |
-//           12 fog_range | 16-23 tex_mtx_idx_mask
+//           12 fog_range | 13 sharp_tex | 16-23 tex_mtx_idx_mask
 // common.z: ind_texmap[j]&7 at 3j | ind_texcoord[j]&7 at 12+3j      common.w: ind_scale[j] at 8j
 // litchan[j]: 0 enable | 1 matsource | 2 ambsource | 3-4 diffusefunc | 5-6 attnfunc | 8-15 light_mask
 // texgen[i]: 0-2 texgentype | 3-10 sourcerow | 11 inputform | 12 projection | 13-15 emboss source |
@@ -65,6 +65,7 @@ UberConfig pack_uber_config(const ShaderKey& key) {
                 put(emit_color1 && channel_lit_path(key, 1u), 1, 29) | put(any_ind, 1, 30);
   c.common[1] = put(key.alpha_comp0, 7, 0) | put(key.alpha_comp1, 7, 3) | put(key.alpha_logic, 3, 6) |
                 put(key.fog_fsel, 7, 8) | put(key.fog_proj, 1, 11) | put(key.fog_range != 0, 1, 12) |
+                put(key.sharp_tex != 0, 1, 13) |
                 put(key.tex_mtx_idx_mask, 0xFF, 16);
   for (std::uint32_t j = 0; j < 4; ++j) {
     c.common[2] |= put(key.ind_texmap[j], 7, 3 * j) | put(key.ind_texcoord[j], 7, 12 + 3 * j);
@@ -503,9 +504,14 @@ fn sample_tex(unit: u32, uv: vec2f) -> vec4f {
         default: { return textureSample(tex7, samp7, uv); }
     }
 }
+// Original HUD filter on a 2D picture (common.y bit 13): sharp bilinear, as the generator's sharp_tex.
+fn tex0_uv(uv: vec2f) -> vec2f {
+    if (!cbit(psc.cfg.gen.y, 13u)) { return uv; }
+    return sharp_uv(uv, vec2f(textureDimensions(tex0)));
+}
 // Single-texmap draws always sample slot 0 (generator: texunit 0 unless >1 texmap).
 fn sample_unit(multi: bool, unit: u32, uv: vec2f) -> vec4f {
-    if (!multi) { return textureSample(tex0, samp0, uv); }
+    if (!multi) { return textureSample(tex0, samp0, tex0_uv(uv)); }
     return sample_tex(unit, uv);
 }
 
@@ -637,7 +643,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4f {
         if (textured) {
             var uv = in.uv0.xy;
             if (ntg > 0u && cbit(texgen_word(0u), 12u)) { uv = in.uv0.xy / max(in.uv0.z, 1e-6); }
-            prev = textureSample(tex0, samp0, uv);
+            prev = textureSample(tex0, samp0, tex0_uv(uv));
         }
         return prev;
     }
@@ -843,6 +849,7 @@ std::string generate_uber_wgsl(bool alpha_test) {
   out += kHeader;
   out += kLighting;
   out += kVertex;
+  out += kSharpUvWgsl;
   out += kFragmentHelpers;
   out += kFragment;
   if (alpha_test)

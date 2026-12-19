@@ -396,19 +396,22 @@ void emit_tev_fragment(std::string& out, const ShaderKey& key) {
         emit(out, "    textemp = vec4i(255,255,255,255);\n");
       }
     } else if (s.tevorders_enable != 0 && key.num_tex_gens > 0 && key.textured != 0) {
+      const char* sharp_open = key.sharp_tex != 0 ? "sharp_uv(" : "";
+      const std::string sharp_close =
+          key.sharp_tex != 0 ? ", vec2f(textureDimensions(tex" + std::to_string(texunit) + ")))" : "";
       const bool proj =
           texcoord < kMaxTexGens && key.tex_gens[texcoord].projection != 0u;
       if (proj)
         emitf(out,
-              "    { let uv = in.uv%u.xy / max(in.uv%u.z, 1e-6); "
+              "    { let uv = %sin.uv%u.xy / max(in.uv%u.z, 1e-6)%s; "
               "rawtextemp = vec4i(round(textureSample(tex%u, samp%u, uv) * "
               "255.0)); }\n",
-              texcoord, texcoord, texunit, texunit);
+              sharp_open, texcoord, texcoord, sharp_close.c_str(), texunit, texunit);
       else
         emitf(out,
-              "    { let uv = in.uv%u.xy; rawtextemp = "
+              "    { let uv = %sin.uv%u.xy%s; rawtextemp = "
               "vec4i(round(textureSample(tex%u, samp%u, uv) * 255.0)); }\n",
-              texcoord, texunit, texunit);
+              sharp_open, texcoord, sharp_close.c_str(), texunit, texunit);
       emitf(out, "    textemp = rawtextemp.%c%c%c%c;\n",
             kRgbaSwizzle[s.tex_swap[0]], kRgbaSwizzle[s.tex_swap[1]],
             kRgbaSwizzle[s.tex_swap[2]], kRgbaSwizzle[s.tex_swap[3]]);
@@ -751,6 +754,8 @@ std::string generate_wgsl(const ShaderKey& key) {
               tex_group, 2u * t, t, tex_group, 2u * t + 1u, t);
       }
     }
+    if (key.sharp_tex != 0)
+      emit(out, kSharpUvWgsl);
   }
 
   // Fixed vertex input layout (kVertexStrideBytes); unused inputs are ignored.
@@ -972,7 +977,8 @@ std::string generate_wgsl(const ShaderKey& key) {
     } else {
       emit(out, "    let uv = in.uv0.xy;\n");
     }
-    emit(out, "    prev = textureSample(tex0, samp0, uv);\n");
+    emit(out, key.sharp_tex != 0 ? "    prev = textureSample(tex0, samp0, sharp_uv(uv, vec2f(textureDimensions(tex0))));\n"
+                                 : "    prev = textureSample(tex0, samp0, uv);\n");
   }
   emit(out, "    return prev;\n}\n");
   return out;

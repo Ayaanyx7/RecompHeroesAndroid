@@ -227,9 +227,10 @@ struct ShaderKey {
   std::uint8_t has_vertex_normal = 0;
   std::uint8_t has_vertex_binormal = 0;
   std::uint8_t has_vertex_tangent = 0;
-  // Re-pad the scalar block to a multiple of 4, keeping ShaderKey a
+  // Original HUD filter on a 2D picture (title screen art, boot logos): sharp sampling
+  // (kSharpUvWgsl). Also re-pads the scalar block to a multiple of 4, keeping ShaderKey a
   // unique-object-representation (memcmp identity) type.
-  std::uint8_t pad2 = 0;
+  std::uint8_t sharp_tex = 0;
   std::uint8_t pad3 = 0;
   // Indirect texturing: genMode numindstages, RAS1_IREF texmap/texcoord and
   // RAS1_SS0/1 scales (s in bits 0-3, t in bits 4-7) per indirect stage.
@@ -506,6 +507,7 @@ struct DrawPlan {
   // Screen-space 2D draw (orthographic, or the game's flat perspective HUD plane):
   // its small textures get the 4x edge-smoothing upscale.
   bool ui_2d = false;
+  bool picture_2d = false;  // 2D picture (title screen art, boot logos): sharp with the Original HUD filter
   // Options screen PC hexagon (kOpt* roles): mapped NDC geometry of this 2D draw.
   std::uint8_t opt_role = 0;
   std::uint8_t sub_pass = 0;  // subtitle font sheet (background option on): 1 shadow pass, 2 letters
@@ -590,6 +592,19 @@ struct EfbCopyCommand {
 // reversed-Z (graphics/aurora lib/gx/gx.hpp UseReversedZ); bind groups are
 // group(1)=dynamic uniform, group(2)=texture+sampler.
 std::string generate_wgsl(const ShaderKey& key);
+// Original HUD filter on a 2D picture (linear sampler). Whole scales (4:3 at 1x, 2x, 3x): point sampling,
+// as the GameCube drew it 1:1, also while it moves. Other scales: sharp bilinear, crisp texels of even
+// size (point sampling doubles some rows: scanlines as the art moves), blended only within half a
+// pixel of a texel edge.
+inline constexpr const char* kSharpUvWgsl =
+    "fn sharp_uv(uv: vec2f, size: vec2f) -> vec2f {\n"
+    "    let t = uv * size;\n"
+    "    let px = max(fwidth(t), vec2f(1e-6));\n"
+    "    let k = 1.0 / px;\n"
+    "    let seam = floor(t + 0.5);\n"
+    "    let sharp = seam + clamp((t - seam) / px, vec2f(-0.5), vec2f(0.5));\n"
+    "    return select(sharp, floor(t) + 0.5, abs(k - round(k)) < vec2f(0.01)) / size;\n"
+    "}\n";
 bool channel_lit_path(const ShaderKey& k, unsigned j);
 
 // Constantes VS en un búfer storage (SH_VS_STORAGE): reescribe un módulo de generate_wgsl o

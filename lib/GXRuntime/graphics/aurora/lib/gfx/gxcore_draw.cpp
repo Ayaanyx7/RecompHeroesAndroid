@@ -1616,8 +1616,9 @@ static bool submit_draw_plan_impl(const gxc::DrawPlan& plan) {
                         height >= 16u && width <= 256u && height <= 256u &&
                         width * height <= 32768u && format != 0u && format != 1u &&
                         format != 2u;
-    // Bilinear HUD filter: colour bled into cut-out texels (no dark stair-stepped fringe).
-    const bool bleed = !smooth && gxc::g_ui_filter == 1 && plan.ui_2d && levels <= 1u &&
+    // Linear 2D (bilinear HUD filter, or a 2D picture, sharp with the Original one): colour bled into
+    // cut-out texels (no dark stair-stepped fringe).
+    const bool bleed = !smooth && (plan.picture_2d || gxc::g_ui_filter == 1) && plan.ui_2d && levels <= 1u &&
                        width * height <= 262144u;
     // AF extras: a single-level power-of-two texture of a 3D draw may get mips of its own (af_world):
     // its own cache identity (the same texels in a 2D draw, or with AF off, keep one level).
@@ -2053,9 +2054,9 @@ static bool submit_draw_plan_impl(const gxc::DrawPlan& plan) {
     // Per-thread memo in front of sampler_ref (which hashes the descriptor and
     // takes a lock): a frame binds thousands of textures with a handful of modes.
     // HUD/menu draws follow the HUD filter option; everything else texture_filter.
-    const bool lin = plan.ui_2d && gxc::g_ui_filter != 0 ? true
-                     : plan.ui_2d                       ? false
-                                                        : gxc::g_texture_smooth;
+    // 2D pictures (title screen art, boot logos) with the Original HUD filter: sharp in the shader
+    // (sharp_tex), on a linear sampler.
+    const bool lin = plan.ui_2d ? gxc::g_ui_filter != 0 || plan.picture_2d : gxc::g_texture_smooth;
     auto make_sampler = [&](uint32_t mode0, uint32_t mode1, uint32_t width, uint32_t height, bool has_mips) {
       thread_local std::unordered_map<uint64_t, wgpu::Sampler> t_memo;
       auto pow2 = [](uint32_t v) { return v != 0u && (v & (v - 1u)) == 0u; };
