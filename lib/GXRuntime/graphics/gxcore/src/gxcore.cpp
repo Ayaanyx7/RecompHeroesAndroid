@@ -1746,8 +1746,10 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
   auto wide_2d_map = [&](float xs, float ndc_min, float ndc_max, float* a, float* b) {
     constexpr float kEdge = 0.98f;
     constexpr float kBeyond = 1.02f;
-    // Tiny draws parked just outside the 4:3 area (a 4x4 quad left of every menu) stay outside.
-    if (ndc_max - ndc_min < 0.1f && (ndc_max <= -1.f || ndc_min >= 1.f)) {
+    // Tiny draws parked just outside the 4:3 area (a 4x4 quad left of every menu, 0.0125 wide) stay
+    // outside. Short strings of the menus' Rt2d font (one glyph is 0.03 or more: save file numbers
+    // on the cards beside the 4:3 area) are content and show.
+    if (ndc_max - ndc_min < 0.02f && (ndc_max <= -1.f || ndc_min >= 1.f)) {
       *a = xs;
       *b = ndc_max <= -1.f ? -(1.f - xs) : 1.f - xs;
       return;
