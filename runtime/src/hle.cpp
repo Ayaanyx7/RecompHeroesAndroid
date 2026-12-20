@@ -618,6 +618,19 @@ void wrap_fn_800C731C(PPCContext& ctx, uint8_t* base) {
     sh::StageHudLoaded();  // the language the HUD is now in
 }
 
+// Stage HUD sprite draw (fn_8016E840, config/recomp.ini [wrap]): the game's routine for every piece of
+// the stage HUD (counters, team icons, the chain score popups). Its draws are tagged, so the goal /
+// results screen's plain 4:3 (gxcore g_hud_force_4x3) leaves them laid out as the HUD (#49).
+PPC_EXTERN_FUNC(sub_8016E840_orig);
+void wrap_fn_8016E840(PPCContext& ctx, uint8_t* base) {
+    static int s_depth = 0;
+    if (s_depth++ == 0)
+        sh::GxTagHud(true);
+    sub_8016E840_orig(ctx, base);
+    if (--s_depth == 0)
+        sh::GxTagHud(false);
+}
+
 // Playable character display (speed / flying / power type, config/recomp.ini [wrap]): everything
 // drawn inside is tagged as the playable characters, so "model shine" off only touches them.
 PPC_EXTERN_FUNC(sub_8006B908_orig);

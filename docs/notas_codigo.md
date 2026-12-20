@@ -602,6 +602,11 @@ of a RenderWare camera whose frame buffer (or the raster it is a sub-raster of) 
 (RwRaster cType & 7 = 5): the characters' shadow maps. gxcore treats them as not full-viewport: no
 widescreen x scale, no 2D / HUD layout. In 16:9 the shadow's soft pass (a 1.1x Im2D copy of the
 silhouette) was anchored to the left edge and drew a second shadow far to the left (#49).
+Stage HUD sprites: XF 0x104B = 1 / 0 around the game's HUD sprite routine fn_8016E840 (hle.cpp
+wrap). The goal / results screen forces plain 4:3 for the frame (its box grows from a thin bar);
+the HUD's own sprites drawn there (the chain score popup queue at 0x80304418, still up or ending
+at the goal, #49) keep the window-edge layout. fn_800C4C18 draws, in that state, the results
+(fn_80128C98, Im2D) and then that queue.
 ```
 
 ## perf drop profiler

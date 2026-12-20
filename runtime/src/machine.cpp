@@ -3,7 +3,7 @@
 #include "runtime.h"
 
 #include "ppc_symbols.h"
-namespace gxruntime::gxcore { extern std::uint64_t g_total_draws, g_total_vertices; extern bool g_hud_widescreen; extern float g_hud_area; extern bool g_stage_active; extern bool g_hud_force_4x3; }
+namespace gxruntime::gxcore { extern std::uint64_t g_total_draws, g_total_vertices; extern bool g_hud_widescreen; extern float g_hud_area; extern bool g_stage_active; extern bool g_hud_force_4x3; extern bool g_hud_sprite_wide; }
 
 #include "platform.h"
 
@@ -261,6 +261,10 @@ void ApplyHudMode() {
         g_settings.hud_layout != 0 && gxruntime::gxcore::g_stage_active && !results && !split;
     gxruntime::gxcore::g_hud_area = g_settings.hud_layout == 1 ? 1.6f : 0.f;  // 16:10 area, or the window
     gxruntime::gxcore::g_hud_force_4x3 = results || (split && gxruntime::gxcore::g_stage_active);
+    // The HUD's own sprites (tagged, wrap_fn_8016E840: chain score popups still up or ending during
+    // the goal sequence) keep the window-edge layout there; only split screen takes it from them.
+    gxruntime::gxcore::g_hud_sprite_wide =
+        g_settings.hud_layout != 0 && gxruntime::gxcore::g_stage_active && !split;
 }
 
 // stage00D.rel (stage 1, the grey test level) was linked against an older main.dol: its calls into the

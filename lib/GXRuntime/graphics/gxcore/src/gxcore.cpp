@@ -27,6 +27,7 @@ bool g_ui_smooth = false;
 int g_ui_filter = 1;  // HUD/menu art: 0 game sampling, 1 bilinear, 2 scale2x 4x upscale
 bool g_stage_active = false;
 bool g_hud_force_4x3 = false;
+bool g_hud_sprite_wide = false;  // stage HUD sprites (XF 0x104B tag) keep the HUD layout under force_4x3
 bool g_hide_ui_2d = false;
 bool g_interp_no_merge_3d = false;
 std::uint32_t g_hud_frame = 0;  // presented frames (HUD text-line grouping)
@@ -2090,6 +2091,14 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
                               std::fabs((ndc_max - ndc_min) * 640.f / 642.f - 2.f) < 0.01f;
         bool band_fill = false;
         const float center = 0.5f * (ndc_min + ndc_max);
+        // The stage HUD's own sprites (XF 0x104B, the runtime's wrap of the game's HUD sprite routine):
+        // laid out as the HUD even during the goal / results screen's plain 4:3 (chain score popups
+        // still up or ending there, #49).
+        const std::uint32_t xf_hud_reg = 0x104Bu - 0x1018u;
+        const bool hud_sprite = g_hud_sprite_wide && (draw.xf_reg_mask & (1ull << xf_hud_reg)) != 0u &&
+                                draw.xf_regs[xf_hud_reg] != 0u;
+        const bool hud_ws = g_hud_widescreen || hud_sprite;
+        const bool force_4x3 = g_hud_force_4x3 && !hud_sprite;
         // Levels: side elements anchored without stretching; stage loading screen stays 4:3, edges continued.
         // Notas: docs/notas_codigo.md#gxcore-loading-screen-layout
         static std::uint32_t s_world_seen = 0;
@@ -2152,7 +2161,7 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
               return true;
           return false;
         };
-        if (g_hud_widescreen && !touches) {
+        if (hud_ws && !touches) {
           struct RowExt {
             float lo, hi;
             std::uint32_t n;
@@ -2208,7 +2217,7 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
         // results panel: counting it centred the whole HUD in 4:3 for a few frames (flicker).
         if (!loading_screen && !touches && ndc_max - ndc_min >= 0.6f && ndcy_max - ndcy_min >= 0.4f)
           s_panel_cur |= center < -0.15f ? 1u : center > 0.15f ? 2u : 0u;
-        const bool panel_screen = g_hud_widescreen && (s_panel_cur | s_panel_prev) == 3u;
+        const bool panel_screen = hud_ws && (s_panel_cur | s_panel_prev) == 3u;
         static const char* s_fl = std::getenv("SH_FLAG_LOG");
         if (s_fl != nullptr) {
           static const auto f0 = std::chrono::steady_clock::now();
@@ -2217,48 +2226,12 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
           if (ff != nullptr && ft >= std::atof(s_fl) && ft <= std::atof(s_fl) + 30.0)
             std::fprintf(ff, "%u %.3f ls=%d ps=%d pc=%u pp=%u tl=%d hw=%d tex=%08X %ux%u x[%.3f,%.3f] y[%.3f,%.3f]%c", g_hud_frame, ft,
                          loading_screen ? 1 : 0, panel_screen ? 1 : 0, s_panel_cur, s_panel_prev, text_line ? 1 : 0,
-                         g_hud_widescreen ? 1 : 0, draw.texture.address, draw.texture.width, draw.texture.height,
+                         hud_ws ? 1 : 0, draw.texture.address, draw.texture.width, draw.texture.height,
                          ndc_min, ndc_max, ndcy_min, ndcy_max, 10);
         }
-        // Side HUD still on screen when the goal sequence starts (the score popup of the last enemies)
-        // keeps the place it had until it goes away: only what that sequence draws itself (MISSION
-        // CLEAR, the results box) takes the plain 4:3 layout below (#49). Pieces are told apart by
-        // texture and row.
-        struct SidePiece {
-          std::uint32_t tex, frame;
-          float y0, y1, shift;
-        };
-        static std::vector<SidePiece> s_side_cur, s_side_last, s_side_kept;
-        static std::uint32_t s_side_frame = ~0u;
-        static bool s_side_forced = false;
-        if (s_side_frame != g_hud_frame) {
-          if (!s_side_forced)
-            s_side_last.swap(s_side_cur);  // the last frame laid out for the window
-          s_side_cur.clear();
-          s_side_frame = g_hud_frame;
-          if (g_hud_force_4x3 && !s_side_forced)
-            s_side_kept = s_side_last;
-          else if (!g_hud_force_4x3)
-            s_side_kept.clear();
-          s_side_forced = g_hud_force_4x3;
-          s_side_kept.erase(std::remove_if(s_side_kept.begin(), s_side_kept.end(),
-                                           [](const SidePiece& p) { return g_hud_frame - p.frame > 3u; }),
-                            s_side_kept.end());
-        }
-        const auto keep_side = [&](float shift) {
-          if (draw.texture.address != 0u && s_side_cur.size() < 256u)
-            s_side_cur.push_back({draw.texture.address, g_hud_frame, ndcy_min, ndcy_max, shift});
-        };
-        if (g_hud_force_4x3) {
+        if (force_4x3) {
           // goal / results screen: plain 4:3, nothing anchored, shifted or stretched (its box
           // grows from a thin bar whose halves would otherwise drift apart)
-          for (SidePiece& p : s_side_kept)
-            if (p.tex == draw.texture.address && ndcy_min < p.y1 + 0.05f && ndcy_max > p.y0 - 0.05f) {
-              x_shift = p.shift;
-              p.frame = g_hud_frame;
-              p.y0 = ndcy_min, p.y1 = ndcy_max;
-              break;
-            }
         } else if (movie_box) {
           // video frame in 4:3, centred, side bars (option "Vídeos en 4:3")
           xs *= kMovieOverscan;
@@ -2317,14 +2290,12 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
             yz = kGrow;
             t_title_art = 2;
           }
-        } else if (g_hud_widescreen && touch_l != touch_r) {
+        } else if (hud_ws && touch_l != touch_r) {
           const float edge = g_hud_area > 0.f ? std::min(1.f, xs * g_hud_area * 0.75f) : 1.f;
           x_shift = touch_l ? -(edge - xs) : edge - xs;
-          keep_side(x_shift);
-        } else if (g_hud_widescreen && !touches && (center < -0.3f || center > 0.3f)) {
+        } else if (hud_ws && !touches && (center < -0.3f || center > 0.3f)) {
           const float edge = g_hud_area > 0.f ? std::min(1.f, xs * g_hud_area * 0.75f) : 1.f;
           x_shift = center < 0.f ? -(edge - xs) : edge - xs;
-          keep_side(x_shift);
           if (s_anchor_cur.size() < 256u)
             s_anchor_cur.push_back({ndc_min, ndc_max, ndcy_min, ndcy_max});
           if (std::fabs(ndcy_min + ndcy_max) >= 0.5f && draw.texture.address != 0u && s_side_tex_cur.size() < 64u &&
