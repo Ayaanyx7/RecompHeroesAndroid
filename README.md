@@ -32,8 +32,8 @@
  <img width="1920" height="370" alt="newbanner" src="https://github.com/user-attachments/assets/8a38b65b-41e1-4bd4-b995-9e000d37c9f4" />
 </p>
 
+* Stability and Accurate original hardware rendering + bugfixes
 * HD Font Extended (more menus, titlecards, etc. not just subtitles)
-* Better 60+FPS stability 
 * Achievements
 * Super Sonic
 * More specific options for the "Others" tab
