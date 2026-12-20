@@ -1859,6 +1859,28 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
         ndc_min = std::min(ndc_min, nx);
         ndc_max = std::max(ndc_max, nx);
       }
+      if (s_ol != nullptr) {  // debug: where each ortho draw lands (4:3 NDC)
+        static const auto t1 = std::chrono::steady_clock::now();
+        const double t = std::chrono::duration<double>(std::chrono::steady_clock::now() - t1).count();
+        if (t >= std::atof(s_ol) && t <= std::atof(s_ol) + 1.0) {
+          float y0 = 1e9f, y1 = -1e9f;
+          for (std::uint32_t v = 0; v < plan.vertex_count; ++v) {
+            const float* vx = plan.vertices.data() + static_cast<std::size_t>(v) * kVertexFloats;
+            std::uint32_t row = 0;
+            std::memcpy(&row, vx + 3, sizeof row);
+            if (row > 60u)
+              continue;
+            const float* m1 = c.transformmatrices[row + 1u];
+            const float ny = pr[2] * (m1[0] * vx[0] + m1[1] * vx[1] + m1[2] * vx[2] + m1[3]) + pr[3];
+            y0 = std::min(y0, ny), y1 = std::max(y1, ny);
+          }
+          static FILE* of2 = std::fopen("ortho_ndc_log.txt", "w");
+          if (of2)
+            std::fprintf(of2, "f=%u t=%.3f tex=%08X %ux%u f%u x[%.3f,%.3f] y[%.3f,%.3f] hw=%d cm0=%04X\n", g_hud_frame, t,
+                         draw.texture.address, draw.texture.width, draw.texture.height, draw.texture.format, ndc_min,
+                         ndc_max, y0, y1, g_hud_widescreen ? 1 : 0, bp_valid_[0x41] ? bp_regs_[0x41] & 0xFFFFu : 0u);
+        }
+      }
       if (ndc_min <= ndc_max)
         wide_2d_map(g_perspective_x_scale, ndc_min, ndc_max, &oa, &ob);
       else
@@ -1926,6 +1948,23 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
         }
       } else if (g_menu_4x3) {
         oa = g_perspective_x_scale, ob = 0.f;  // menus in 4:3: uniform, centred
+      } else if (g_hud_widescreen && ndc_min <= ndc_max) {
+        // Levels: 2D drawn with an orthographic projection (special stages: power gauge, sphere
+        // counter, the "Links!" text flying to it) goes to the window sides like the flat-plane HUD.
+        // The shift grows from nothing at 0.3 of the 4:3 half-width to all of it at 0.4 (smoothstep):
+        // a piece flying from the middle to the counter never jumps. Pieces reaching an edge keep
+        // wide_2d_map; additive ones (lens flares, tied to the sun on screen) the 3D world's mapping.
+        const float touch_edge = ndc_max - ndc_min < 0.25f ? 0.999f : 0.98f;
+        const bool additive =
+            bp_valid_[0x41] && (bp_regs_[0x41] & 1u) != 0u && ((bp_regs_[0x41] >> 5) & 7u) == 1u;
+        const float oc = 0.5f * (ndc_min + ndc_max), od = std::fabs(oc);
+        if (ndc_min > -touch_edge && ndc_max < touch_edge && !additive && od > 0.3f) {
+          const float oxs = g_perspective_x_scale;
+          const float edge = g_hud_area > 0.f ? std::min(1.f, oxs * g_hud_area * 0.75f) : 1.f;
+          const float t = std::min(1.f, (od - 0.3f) / 0.1f), w = t * t * (3.f - 2.f * t);
+          oa = oxs;
+          ob = (oc < 0.f ? -1.f : 1.f) * (edge - oxs) * w;
+        }
       }
     }
     c.projection[0][0] = pr[0] * oa;
@@ -2181,9 +2220,45 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
                          g_hud_widescreen ? 1 : 0, draw.texture.address, draw.texture.width, draw.texture.height,
                          ndc_min, ndc_max, ndcy_min, ndcy_max, 10);
         }
+        // Side HUD still on screen when the goal sequence starts (the score popup of the last enemies)
+        // keeps the place it had until it goes away: only what that sequence draws itself (MISSION
+        // CLEAR, the results box) takes the plain 4:3 layout below (#49). Pieces are told apart by
+        // texture and row.
+        struct SidePiece {
+          std::uint32_t tex, frame;
+          float y0, y1, shift;
+        };
+        static std::vector<SidePiece> s_side_cur, s_side_last, s_side_kept;
+        static std::uint32_t s_side_frame = ~0u;
+        static bool s_side_forced = false;
+        if (s_side_frame != g_hud_frame) {
+          if (!s_side_forced)
+            s_side_last.swap(s_side_cur);  // the last frame laid out for the window
+          s_side_cur.clear();
+          s_side_frame = g_hud_frame;
+          if (g_hud_force_4x3 && !s_side_forced)
+            s_side_kept = s_side_last;
+          else if (!g_hud_force_4x3)
+            s_side_kept.clear();
+          s_side_forced = g_hud_force_4x3;
+          s_side_kept.erase(std::remove_if(s_side_kept.begin(), s_side_kept.end(),
+                                           [](const SidePiece& p) { return g_hud_frame - p.frame > 3u; }),
+                            s_side_kept.end());
+        }
+        const auto keep_side = [&](float shift) {
+          if (draw.texture.address != 0u && s_side_cur.size() < 256u)
+            s_side_cur.push_back({draw.texture.address, g_hud_frame, ndcy_min, ndcy_max, shift});
+        };
         if (g_hud_force_4x3) {
           // goal / results screen: plain 4:3, nothing anchored, shifted or stretched (its box
           // grows from a thin bar whose halves would otherwise drift apart)
+          for (SidePiece& p : s_side_kept)
+            if (p.tex == draw.texture.address && ndcy_min < p.y1 + 0.05f && ndcy_max > p.y0 - 0.05f) {
+              x_shift = p.shift;
+              p.frame = g_hud_frame;
+              p.y0 = ndcy_min, p.y1 = ndcy_max;
+              break;
+            }
         } else if (movie_box) {
           // video frame in 4:3, centred, side bars (option "Vídeos en 4:3")
           xs *= kMovieOverscan;
@@ -2245,9 +2320,11 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
         } else if (g_hud_widescreen && touch_l != touch_r) {
           const float edge = g_hud_area > 0.f ? std::min(1.f, xs * g_hud_area * 0.75f) : 1.f;
           x_shift = touch_l ? -(edge - xs) : edge - xs;
+          keep_side(x_shift);
         } else if (g_hud_widescreen && !touches && (center < -0.3f || center > 0.3f)) {
           const float edge = g_hud_area > 0.f ? std::min(1.f, xs * g_hud_area * 0.75f) : 1.f;
           x_shift = center < 0.f ? -(edge - xs) : edge - xs;
+          keep_side(x_shift);
           if (s_anchor_cur.size() < 256u)
             s_anchor_cur.push_back({ndc_min, ndc_max, ndcy_min, ndcy_max});
           if (std::fabs(ndcy_min + ndcy_max) >= 0.5f && draw.texture.address != 0u && s_side_tex_cur.size() < 64u &&
