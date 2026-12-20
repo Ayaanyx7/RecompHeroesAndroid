@@ -202,15 +202,15 @@ std::string tev_compare(bool vec, std::uint8_t comparison,
 
 // Fog (Dolphin PixelShaderGen WriteFog + PixelShaderManager fog constants).
 // Applied to prev.rgb after the alpha test, exactly Dolphin's order. GC zCoord
-// is the 24-bit screen depth (0=near, 0xFFFFFF=far); our substrate runs
-// reversed-Z so in.pos.z is near=1/far=0 → zCoord = (1-in.pos.z)*2^24 (same as
+// is the 24-bit screen depth (0=near, 0xFFFFFF=far); the substrate stores GC depth
+// as is (graphics/aurora lib/gx/gx.hpp UseReversedZ) → zCoord = in.pos.z*2^24 (same as
 // graphics/aurora lib/gx/shader.cpp:1501). Only called when fog_fsel != Off.
 void emit_fog(std::string& out, const ShaderKey& key) {
   const auto fsel = static_cast<FogType>(key.fog_fsel);
   if (fsel == FogType::Off)
     return;
   emit(out, "    // Fog (Dolphin WriteFog)\n"
-            "    var zCoord = i32((1.0 - in.pos.z) * 16777216.0);\n"
+            "    var zCoord = i32(in.pos.z * 16777216.0);\n"
             "    zCoord = clamp(zCoord, 0, 16777215);\n");
   if (static_cast<FogProjection>(key.fog_proj) == FogProjection::Perspective) {
     // ze = A / (B - (Zs >> B_SHF))
@@ -812,9 +812,9 @@ std::string generate_wgsl(const ShaderKey& key) {
             "    var clip = vec4f(dot(vsc.projection[0], viewpos), "
             "dot(vsc.projection[1], viewpos), dot(vsc.projection[2], "
             "viewpos), dot(vsc.projection[3], viewpos));\n"
-            // GC clip z lands in [-w, 0]; the substrate runs reversed-Z
-            // (graphics/aurora lib/gx/gx.hpp UseReversedZ), so flip.
-            "    clip.z = -clip.z;\n"
+            // GC clip z lands in [-w, 0] (near -w, far 0); the substrate stores GC depth as is
+            // (graphics/aurora lib/gx/gx.hpp UseReversedZ): [0, w].
+            "    clip.z = clip.z + clip.w;\n"
             "    o.pos = clip;\n");
   // Vertex colors (Dolphin VertexShaderGen WriteVertexBody). First select each
   // channel's vertex color with the GX presence rules: channel 0 prefers

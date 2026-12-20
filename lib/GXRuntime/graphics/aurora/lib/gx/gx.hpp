@@ -48,7 +48,12 @@ namespace aurora::gx {
 constexpr bool EnableNormalVisualization = false;
 constexpr bool EnableDebugPrints = false;
 constexpr bool UsePerPixelLighting = false;
-constexpr bool UseReversedZ = true;
+// Depth as the GameCube stores it (near 0, far 1) in the 32-bit float buffer: from 0.5 up its steps are
+// 2^-24, the GameCube's 24-bit Z. Faces the game draws on top of each other at the same depth tie, and
+// the later one wins (GX_LEQUAL). Reversed (1 - z) is finer near the far plane and splits those ties
+// by rounding noise: stripes where one face shows through another (Omega in the team select, #49).
+// gxcore's shaders follow it (gxcore_shader.cpp / gxcore_uber.cpp: clip.z + clip.w, fog zCoord).
+constexpr bool UseReversedZ = false;
 
 constexpr u32 MaxTextures = GX_MAX_TEXMAP;
 constexpr u32 MaxTluts = 20;
