@@ -77,6 +77,12 @@ else()
 endif()
 add_subdirectory(lib/GXRuntime EXCLUDE_FROM_ALL)
 
+# ---- RetroAchievements client (rcheevos v12.5.0, MIT; lib/rcheevos/VENDORED.txt) ----
+file(GLOB SH_RCHEEVOS_SOURCES lib/rcheevos/src/rcheevos/*.c lib/rcheevos/src/rapi/*.c)
+add_library(rcheevos STATIC ${SH_RCHEEVOS_SOURCES} lib/rcheevos/src/rc_client.c lib/rcheevos/src/rc_compat.c
+            lib/rcheevos/src/rc_util.c lib/rcheevos/src/rc_version.c lib/rcheevos/src/rhash/md5.c)
+target_include_directories(rcheevos PUBLIC lib/rcheevos/include lib/rcheevos/src/rhash PRIVATE lib/rcheevos/src)
+
 # ---- Disc export (user's own disc image -> game/) ----
 add_library(sh_disc STATIC common/disc_export.cpp)
 target_include_directories(sh_disc PUBLIC common)
@@ -151,8 +157,10 @@ if(SH_PPC_DIR AND EXISTS "${SH_PPC_DIR}/ppc_config.h" AND EXISTS "${CMAKE_CURREN
         runtime/src/pc_previews.cpp
         runtime/src/hd_text.cpp
         runtime/src/options_hex.cpp
+        runtime/src/extra_achievements.cpp runtime/src/retroachievements.cpp runtime/src/jpeg_write.cpp
         runtime/src/pause_options.cpp
         runtime/src/main_menu_exit.cpp
+        runtime/src/main_menu_cards.cpp
         runtime/src/cutscene_skip.cpp
         runtime/src/team_blast_homing.cpp
         runtime/src/cheats.cpp
@@ -185,7 +193,7 @@ if(SH_PPC_DIR AND EXISTS "${SH_PPC_DIR}/ppc_config.h" AND EXISTS "${CMAKE_CURREN
         target_include_directories(${name} PRIVATE runtime/include runtime/src runtime/src/third_party/ffmpeg/include)
         # Release version (updater.cpp compares it with the latest GitHub release): bump per release.
         target_compile_definitions(${name} PRIVATE SH_VERSION="0.9.82")
-        target_link_libraries(${name} PRIVATE sh_ppc sh_disc GXRuntime::runtime GXRuntime::aurora zstd::libzstd xxhash)
+        target_link_libraries(${name} PRIVATE sh_ppc sh_disc GXRuntime::runtime GXRuntime::aurora zstd::libzstd rcheevos xxhash)
         if(WIN32)
             target_link_libraries(${name} PRIVATE winmm comctl32 comdlg32 gdiplus bcrypt dwmapi dbghelp shell32)
         else()
@@ -209,4 +217,11 @@ if(SH_PPC_DIR AND EXISTS "${SH_PPC_DIR}/ppc_config.h" AND EXISTS "${CMAKE_CURREN
         endif()
     endfunction()
     sh_game_exe(SonicHeroes)
+    # debugHeroes.exe: the same game with its test aids compiled in (SH_DEBUG_TOOLS: e.g. the
+    # achievements' made-up list and unlock, SH_RA_FAKE*). Never packaged.
+    option(SH_DEBUG_TOOLS "Also build debugHeroes (test aids)" ON)
+    if(SH_DEBUG_TOOLS)
+        sh_game_exe(debugHeroes)
+        target_compile_definitions(debugHeroes PRIVATE SH_DEBUG_TOOLS=1)
+    endif()
 endif()

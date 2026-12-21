@@ -391,6 +391,33 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
     cats.push_back(std::move(lang));
   }
 
+  // Logros: RA on or off, whatever account is saved; the unlock popup's style (pc_menu_ach.inc
+  // ach_unlock_frame).
+  if (m.retroachievements != nullptr && m.ach_popup != nullptr) {
+    Category ach{T("Logros"), "sec_achievements", {}};
+    auto [g, s] = toggle(m.retroachievements);
+    ach.opts.push_back({"RetroAchievements",
+                        T("Conecta con RetroAchievements: inicia sesión con tu cuenta, cuenta los logros y avisa al "
+                          "conseguir cada uno. Desactivado: sin conexión, aunque haya una sesión guardada, y los "
+                          "logros no cuentan."),
+                        Kind::Toggle, g, s, {T("No"), T("Sí")}, 0, 0, 1});
+    auto [g2, s2] = integer(m.ach_popup);
+    ach.opts.push_back({T("Aviso de logro"),
+                        T("Cómo se avisa al conseguir un logro. Completo: el aviso entero, con sus sonidos. Reducido: una tira "
+                          "baja con la insignia, el nombre y el título animado encima. Minimalista: solo la insignia y "
+                          "«¡Logro desbloqueado!». Silencioso: el aviso entero, sin sonidos. Desactivado: sin aviso; el "
+                          "logro cuenta igual y se ve en EXTRA > Logros."),
+                        Kind::Choice, g2, s2, {T("Completo"), T("Reducido"), T("Minimalista"), T("Silencioso"), T("Desactivado")}, 0, 0, 1});
+    if (m.ach_volume != nullptr) {
+      auto [g3, s3] = integer(m.ach_volume);
+      ach.opts.push_back({T("Volumen del aviso"), T("Volumen de los sonidos del aviso de logro (sobre el de los efectos)."),
+                          Kind::Slider, g3, s3, {}, 0, 100, 5});
+    }
+    ach.opts.push_back({T("Ver logros"), T("Abre la lista de logros, como EXTRA > Logros."), Kind::Button, [] { return 0; },
+                        [](int) {}, {}, 3, 0, 1});
+    cats.push_back(std::move(ach));
+  }
+
   // Otros: changes to the original game, all off by default (= the console game), in sections
   // (g_otherSub: -1 the section list, else the one open; Back returns to the list).
   if (m.nitpick_team_select != nullptr) {
@@ -554,6 +581,13 @@ ImU32 rgba(int r, int g, int b, float a) {
   return IM_COL32(r, g, b, static_cast<int>(std::clamp(a, 0.f, 1.f) * 255.f + 0.5f));
 }
 
+// The section tabs' red (PC Settings carousel): the centre tab, the tabs next to it and the ones
+// going out. The achievements sign-in button wears the same box.
+struct Rgb {
+  int r, g, b;
+};
+constexpr Rgb kTabRed{186, 56, 56}, kTabRedSide{126, 25, 25}, kTabRedFar{100, 18, 18};
+
 void text_outlined(ImDrawList* dl, ImFont* f, float size, ImVec2 p, ImU32 col, ImU32 outline, float w,
                    const char* t) {
   static const float kDirs[8][2] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}, {-1, -1}, {1, -1}, {-1, 1}, {1, 1}};
@@ -601,6 +635,7 @@ struct Tex {
   int state = 0;  // 0 not asked, 1 loading, 2 ready, 3 missing
   ImTextureID id = 0;
   float w = 0.f, h = 0.f;
+  const uint8_t* rgba = nullptr;  // its pixels, kept by the runtime (the popup's header is drawn from them)
 };
 std::map<std::string, Tex> g_tex;
 struct Loaded {
@@ -623,6 +658,7 @@ void take_loaded() {
       t.id = aurora_imgui_add_texture(l.im.width, l.im.height, l.im.rgba);
       t.w = static_cast<float>(l.im.width);
       t.h = static_cast<float>(l.im.height);
+      t.rgba = l.im.rgba;
       t.state = 2;
     } else {
       t.state = 3;
@@ -884,6 +920,7 @@ struct CapOut {
 };
 std::mutex g_capMutex;
 CapOut g_capOut;
+uint32_t g_achShotId = 0;  // an unlock's screenshot waiting for its readback (pc_menu_ach.inc)
 
 // Area-average down to 480 lines (the console's resolution, whatever the internal scale), then a
 // light gaussian blur (sigma 2 there, about 4.5 pixels at 1080p).
@@ -961,7 +998,7 @@ void capture_frame(double now) {
   switch (g_cap) {
   case Cap::Arm:
     // A few frames after opening: the runtime has stopped drawing the game's 2D by then (pause box).
-    if (++g_capFrames >= 4) {
+    if (++g_capFrames >= 4 && g_achShotId == 0) {  // not while an unlock's screenshot has the readback
       aurora_request_framebuffer_readback();
       g_capSideReq = std::clamp(aurora_side_bars(), 0.f, 0.45f);
       g_cap = Cap::Wait;
@@ -1240,7 +1277,7 @@ float btn_img(ImDrawList* dl, int style, int which, ImVec2 c, float h, float alp
 
 // ---- Test hooks: SH_PCMENU_KEYS="t:KEY;t:KEY" presses those keys at t seconds of the SH_BURST clock
 // (aurora_burst_elapsed, so frame captures and key presses line up), one frame each ----
-// Pad: L1 R1 U D L R A X(west, back) Y(north, help) B(east). Keyboard: kQ kE kEsc kI kUp kDown kLeft kRight kEnter.
+// Pad: L1 R1 U D L R A X(west, back) Y(north, help) B(east) START. Keyboard: kQ kE kEsc kI kUp kDown kLeft kRight kEnter kF kO kDel.
 struct TestKey {
   double t;
   ImGuiKey key;
@@ -1259,7 +1296,9 @@ void test_keys(double now) {
           {"B", ImGuiKey_GamepadFaceRight},    {"kQ", ImGuiKey_Q},                  {"kE", ImGuiKey_E},
           {"kEsc", ImGuiKey_Escape},           {"kI", ImGuiKey_I},                  {"kUp", ImGuiKey_UpArrow},
           {"kDown", ImGuiKey_DownArrow},       {"kLeft", ImGuiKey_LeftArrow},       {"kRight", ImGuiKey_RightArrow},
-          {"kEnter", ImGuiKey_Enter},          {"OPEN", ImGuiKey_None}};  // OPEN: as the PC hexagon does
+          {"kEnter", ImGuiKey_Enter},          {"kF", ImGuiKey_F},                  {"kO", ImGuiKey_O},
+          {"kDel", ImGuiKey_Delete},
+          {"START", ImGuiKey_GamepadStart},    {"OPEN", ImGuiKey_None}};  // OPEN: as the PC hexagon does
       std::string s = env;
       size_t pos = 0;
       while (pos < s.size()) {
@@ -1351,6 +1390,7 @@ void skip_hold_frame(const AuroraRecompMenu& m, ImDrawList* dl, ImVec2 ds) {
 #include "pc_menu_coop.inc"
 #include "pc_menu_controls.inc"
 #include "pc_menu_rich.inc"
+#include "pc_menu_ach.inc"
 #include "pc_menu_quit.inc"
 
 // Controles: icon look for the controller cells (the setting, else the connected controller's type)
@@ -1403,6 +1443,8 @@ void finish_close(const AuroraRecompMenu* m) {
   g_closing = false;
   g_coop = false;
   g_coopMenu = false;
+  if (g_achMode)
+    ach_end();
   g_cap = Cap::Idle;
   g_unblock = true;  // PADBlockInput(false) once the close button is released
   if (m != nullptr && m->save != nullptr)
@@ -1474,6 +1516,7 @@ void draw(const AuroraRecompMenu* mp) {
     return;
   const double now = ImGui::GetTime();
   take_loaded();
+  ach_shot_pump(now);
   test_keys(aurora_burst_elapsed());
   track_last_device();
 
@@ -1510,6 +1553,8 @@ void draw(const AuroraRecompMenu* mp) {
     g_confirmArmed = false;
     open_menu(mp);
   }
+  if (g_achRequest.exchange(false) && (!g_open || g_closing))
+    ach_begin(mp);
   // Closed by Back: that button is still held, and the game must not take it as its own Back
   // (the pause menu would close too). Its pad comes back once the close keys are up.
   if (!g_open && g_unblock &&
@@ -1530,6 +1575,12 @@ void draw(const AuroraRecompMenu* mp) {
   }
 
   auto toast = [&](float alpha) {
+    g_promptStyle = prompt_style(m);  // the popup's hint: the device in use
+    // 4:3: the popup over the game picture, not the side bars.
+    const float pw = m.aspect != nullptr && *m.aspect == 0 ? std::min(ds.x, ds.y * 4.f / 3.f) : ds.x;
+    ach_unlock_frame(dl, ds, (ds.x - pw) * 0.5f, pw, ImGui::GetTime(), m.hd_font != nullptr && *m.hd_font,
+                     m.hud_filter != nullptr ? *m.hud_filter : 1,
+                     m.ach_popup != nullptr ? *m.ach_popup : 0);  // an achievement unlocked: over everything
     std::lock_guard lk{g_mutex};
     if (g_status.empty())
       return;
@@ -1616,6 +1667,12 @@ void draw(const AuroraRecompMenu* mp) {
   auto open_button = [&](const Opt& o) {
     if (o.lo < 0)  // an information row
       return;
+    if (o.lo == 3) {  // Logros > Ver logros: the achievements screen here, Back returns
+      ach_enter();
+      g_achFromSettings = true;
+      snd(2);
+      return;
+    }
     if (o.lo >= 10) {  // Otros: open a section
       g_otherRow = g_row;
       g_otherSub = o.lo - 10;
@@ -1696,6 +1753,9 @@ void draw(const AuroraRecompMenu* mp) {
   } else if (g_coop) {
     if (!g_closing)
       coop_input(mp, now, start_close);
+  } else if (g_achMode) {
+    if (!g_closing)
+      ach_input(mp, now, start_close);
   } else if (!g_closing) {
     if (pressed({ImGuiKey_Escape, pad_back_key(), ImGuiKey_Backspace, ImGuiKey_F1,
                  ImGuiKey_GamepadBack},
@@ -1864,8 +1924,8 @@ void draw(const AuroraRecompMenu* mp) {
   }
   // ---- 4. Title, dropping from the top ----
   {
-    const char* title = T(g_coop ? "Opciones Co-op" : "Opciones PC");
-    const Tex& t = word(g_coop ? "title_coop" : "title", title);
+    const char* title = T(g_coop ? "Opciones Co-op" : g_achMode ? "Logros" : "Opciones PC");
+    const Tex& t = word(g_coop ? "title_coop" : g_achMode ? "title_ach" : "title", title);
     const float drop = -(L.titleY + L.titleH + 40.f) * (1.f - titleE);
     const float alpha = clamp01(titleE * 1.5f) * gA;
     if (t.state == 2) {
@@ -1884,7 +1944,7 @@ void draw(const AuroraRecompMenu* mp) {
   // ---- 5. Section carousel ----
   const int style = prompt_style(m);
   g_promptStyle = style;
-  if (!g_coop) {
+  if (!g_coop && !g_achMode) {
     struct Slot {
       float cx, w, h, y0, r, g, b, wordH, tint, a;
     };
@@ -1895,10 +1955,11 @@ void draw(const AuroraRecompMenu* mp) {
     };
     auto slot_at = [&](float d) {
       const float sg = d < 0.f ? -1.f : 1.f;
-      const Slot c{L.tabCX, L.tabW0, L.tabH0, L.tabY0, 186, 56, 56, L.wordH0, 1.f, 1.f};
-      const Slot s1{L.tabCX + sg * L.tabOff, L.tabW1, L.tabH1, L.tabY1, 126, 25, 25, L.wordH1, 0.5f, 1.f};
-      const Slot s2{L.tabCX + sg * L.tabOff * 1.8f, L.tabW1 * 0.85f, L.tabH1 * 0.9f, L.tabY1 + 3.f, 100, 18, 18,
-                    L.wordH1 * 0.9f, 0.4f, 0.f};
+      const Slot c{L.tabCX, L.tabW0, L.tabH0, L.tabY0, kTabRed.r, kTabRed.g, kTabRed.b, L.wordH0, 1.f, 1.f};
+      const Slot s1{L.tabCX + sg * L.tabOff, L.tabW1, L.tabH1, L.tabY1, kTabRedSide.r, kTabRedSide.g, kTabRedSide.b,
+                    L.wordH1, 0.5f, 1.f};
+      const Slot s2{L.tabCX + sg * L.tabOff * 1.8f, L.tabW1 * 0.85f, L.tabH1 * 0.9f, L.tabY1 + 3.f, kTabRedFar.r,
+                    kTabRedFar.g, kTabRedFar.b, L.wordH1 * 0.9f, 0.4f, 0.f};
       const float ad = std::fabs(d);
       return ad <= 1.f ? lerp(c, s1, ad) : lerp(s1, s2, std::min(ad - 1.f, 1.f));
     };
@@ -1970,6 +2031,8 @@ void draw(const AuroraRecompMenu* mp) {
   // ---- 6. Option rows ----
   if (g_coop)
     coop_body(dl, m, L, now, cA);
+  else if (g_achMode)
+    ach_body(dl, m, L, now, cA, dt, click);
   else {
   const float rowE = ease_out(static_cast<float>(now - g_catTime) / 0.22f);
   const float rowsA = cA * rowE;
@@ -2227,7 +2290,7 @@ void draw(const AuroraRecompMenu* mp) {
   }
 
   // ---- Notes: the selected option's note (both games), the mods restart warning ----
-  if (!g_coop) {
+  if (!g_coop && !g_achMode) {
     const Opt& opt = cur.opts[g_row];
     if (opt.box != nullptr) {
       const float k = 1.3f * s;
@@ -2249,7 +2312,7 @@ void draw(const AuroraRecompMenu* mp) {
   }
 
   // ---- Description of the selected option, always, under the rows (left of the Back prompt) ----
-  if (!g_coop && g_otherSub == builtSub2 && g_row >= 0 && g_row < (int)cur.opts.size() &&
+  if (!g_coop && !g_achMode && g_otherSub == builtSub2 && g_row >= 0 && g_row < (int)cur.opts.size() &&
       cur.opts[g_row].box == nullptr && cur.opts[g_row].desc != nullptr && cur.opts[g_row].desc[0] != '\0') {
     const float x0 = L.nameX, x1 = L.narrow ? L.promptR - 400.f : L.sbX1;
     const float y0 = L.listY0 + L.rows * L.pitch + 6.f, y1 = 1072.f;
@@ -2278,6 +2341,37 @@ extern "C" {
 void aurora_pcmenu_set_options_screen(bool visible) { aurora::pcmenu::g_optionsScreen = visible; }
 // Open the menu on its first page (the game's PC hexagon). Any thread.
 void aurora_pcmenu_request_open() { aurora::pcmenu::g_requestOpen = true; }
+// Achievements screen (runtime retroachievements.cpp). Any thread.
+void aurora_ach_set_api(const AuroraAchApi* api) { aurora::pcmenu::g_achApi = api; }
+void aurora_ach_request_open() { aurora::pcmenu::g_achRequest = true; }
+// An unlock's popup (title, description UTF-8); queued after the one on screen. Any thread.
+void aurora_ach_unlock_popup(uint32_t id, const char* title, const char* desc) {
+  std::lock_guard lk{aurora::pcmenu::g_achPopupMutex};
+  aurora::pcmenu::g_achPopups.push_back({id, title != nullptr ? title : "", desc != nullptr ? desc : "", -1.0});
+}
+// The unlock popup up (its id, 0 none): runtime holds D-pad up on it. Any thread.
+uint32_t aurora_ach_popup_shown() { return aurora::pcmenu::g_achPopupShown.load(); }
+uint32_t aurora_ach_popup_sounds() { return aurora::pcmenu::g_achStamp.exchange(0u); }
+// The hold's progress (0..1) and whether it can open the screen now (the popup's hint shows).
+void aurora_ach_popup_hold(float progress, bool possible) {
+  aurora::pcmenu::g_achHoldP = progress;
+  aurora::pcmenu::g_achHoldOk = possible;
+}
+// The popup of id goes at once (its achievement opens in the screen).
+void aurora_ach_popup_dismiss(uint32_t id) {
+  std::lock_guard lk{aurora::pcmenu::g_achPopupMutex};
+  if (!aurora::pcmenu::g_achPopups.empty() && aurora::pcmenu::g_achPopups.front().id == id)
+    aurora::pcmenu::g_achPopups.front().gone = true;
+}
+// The achievements screen with id's detail open, as if chosen in its list. Any thread.
+void aurora_ach_request_detail(uint32_t id) {
+  aurora::pcmenu::g_achDetailReq = id;
+  aurora::pcmenu::g_achRequest = true;
+}
+void aurora_ach_request_shot(uint32_t id) {
+  std::lock_guard lk{aurora::pcmenu::g_achShotMutex};
+  aurora::pcmenu::g_achShotQueue.push_back(id);
+}
 // 2P panel / Co-op menu (runtime coop.cpp).
 void aurora_coop_set_state(const AuroraCoopState* state) {
   std::lock_guard lk{aurora::pcmenu::g_coopMutex};

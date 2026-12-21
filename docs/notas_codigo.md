@@ -106,6 +106,27 @@ sets a new locked pair. A locked controller that is unplugged hands its player t
 The old ini keyboard_player is gone (SettingsSave drops its line).
 ```
 
+## extra_achievements
+
+`runtime/src/extra_achievements.cpp`
+
+```
+Achievements as a native card of the game's EXTRA menu, built like EXIT.
+
+EXTRA (advertiseD ADV_MAINMENU, mode 8) has two cards on a 2x2 layout: CG Theater upper left,
+Audio Room lower right; its per-frame selection logic fn_1_4360 moves an up/down cursor (sel[2] at
++0x1AC: ids[], +0x80 count, +0x84 index; cursor slot 2) between them. main_menu_cards.cpp adds to
+MAIN.ANM a card cloned from CG Theater (objects 28 / 29, cursor frame 6, flash 8, segment cg..cgented)
+moved one column right (dx 298), with its own segment ach..achented. The wrap here moves the slot onto
+that segment (right from CG Theater, up from Audio Room), and A plays its decide segment (back to mode
+8) and then opens the achievements screen. The game draws, animates and lights it as its own. Art: CG
+Theater's cards (main_081 / main_084) with their words erased and ours written in their place with
+letters cut from the game's own labels (custom\achievements_button.png / _on.png win if present).
+With HD menu words, AchievementsReplace swaps that art for CG Theater's 4x card (its word's box cleaned)
+with our 4x word layer on top (menu_words/<lang>/ach_plain.png / ach_lit.png).
+```
+
+
 ## hd_font
 
 `runtime/src/hd_font.cpp`
@@ -282,6 +303,27 @@ wrote (an unpacked AppImage's program is in {install}/usr/bin, replaced by every
 ResourceDir: our read-only files shipped with the executable (SonicHeroes.pak, Launcher.pak,
 initial_pipeline_cache.db): the executable's folder (inside the AppImage when run from one).
 ```
+
+## retroachievements
+
+`runtime/src/retroachievements.cpp`
+
+```
+RetroAchievements through rcheevos' rc_client (lib/rcheevos), casual (softcore) only: hardcore is
+never enabled. RA rules and the RE: docs/achievements.md.
+ - Memory: RA's GameCube map is MEM1, RA 0x0-0x17FFFFF = guest 0x80000000+, big-endian like the
+   console, so reads are plain copies of guest RAM.
+ - Server calls: curl (Windows' own System32\curl.exe, curl on Linux), one worker thread each; the
+   request body goes through stdin (the password is never on a command line). Their callbacks run
+   on the game thread (RaFrame, every GXCopyDisp).
+ - Login: user + token in retroachievements.ini next to the exe; the password is never stored.
+   Nothing goes to the server until the player signs in.
+ - Game: rcheevos' GameCube disc hash, over the disc rebuilt from game/sys/ (boot.bin, bi2.bin,
+   apploader.img, main.dol at their disc offsets; the gap before main.dol reads as zero, as on the
+   disc). main.dol is checked at start, so this is always the RA-known USA disc.
+ - The PC menu's achievements screen (EXTRA > Achievements) reads snapshots through AuroraAchApi.
+```
+
 
 ## save_import
 

@@ -39,12 +39,12 @@ Button PadButton(PPCContext& ctx, uint8_t* base) {
     return ctx.r[3] <= kHelp ? Button(ctx.r[3]) : kNone;
 }
 
-void PlaySe(PPCContext& ctx, uint8_t* base, uint32_t se) {
+void PlaySe(PPCContext& ctx, uint8_t* base, uint32_t se, int8_t level) {
     const uint32_t s = Read32(kSoundMan);
     if (s == 0)
         return;
     GuestFrame f(ctx);
-    ctx.r[3] = s, ctx.r[4] = se, ctx.r[5] = 0, ctx.r[6] = 0;
+    ctx.r[3] = s, ctx.r[4] = se, ctx.r[5] = uint32_t(int32_t(level)), ctx.r[6] = 0;
     sub_800B52E8(ctx, base);
 }
 

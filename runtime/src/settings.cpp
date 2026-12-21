@@ -185,6 +185,13 @@ const char kDefaultIni[] =
     "rumble_strength = 100\n"
     "; menu_keep_bgm: musica en Opciones y Archivos de guardado, como en la version de PC\n"
     "menu_keep_bgm = false\n"
+    "; retroachievements: RetroAchievements: inicia sesion, cuenta logros y muestra avisos\n"
+    ";   (false: sin conexion, aunque haya una sesion guardada)\n"
+    "retroachievements = false\n"
+    "; ach_popup: aviso de logro: 0 completo, 1 reducido, 2 minimalista, 3 silencioso, 4 desactivado\n"
+    "ach_popup = 0\n"
+    "; ach_volume: volumen de los sonidos del aviso de logro 0-100 (sobre el de los efectos)\n"
+    "ach_volume = 100\n"
     "; cheat_f4 / _f12 / _f5 / _f10: trucos de teclado activos (camara libre, Team Blast lleno,\n"
     ";   victoria instantanea, ocultar HUD)\n"
     "cheat_f4 = false\n"
@@ -428,6 +435,12 @@ void SettingsLoad(const std::filesystem::path& path) {
         s.menu_keep_bgm = ParseBool(it->second);
     if (auto it = kv.find("pad_led"); it != kv.end())
         s.pad_led = ParseBool(it->second);
+    if (auto it = kv.find("retroachievements"); it != kv.end())
+        s.retroachievements = ParseBool(it->second);
+    if (auto it = kv.find("ach_popup"); it != kv.end())
+        s.ach_popup = std::clamp(std::atoi(it->second.c_str()), 0, 4);
+    if (auto it = kv.find("ach_volume"); it != kv.end())
+        s.ach_volume = std::clamp(std::atoi(it->second.c_str()), 0, 100);
     if (auto it = kv.find("clear_cache_on_exit"); it != kv.end())
         s.clear_cache_on_exit = ParseBool(it->second);
     if (auto it = kv.find("directinput"); it != kv.end())
@@ -566,6 +579,9 @@ void SettingsSave() {
         {"steady_speed", s.steady_speed ? "true" : "false"},
         {"rumble_strength", std::to_string(s.rumble_strength)},
         {"menu_keep_bgm", s.menu_keep_bgm ? "true" : "false"},
+        {"retroachievements", s.retroachievements ? "true" : "false"},
+        {"ach_popup", std::to_string(s.ach_popup)},
+        {"ach_volume", std::to_string(s.ach_volume)},
         {"cheat_f4", s.cheat_f4 ? "true" : "false"},
         {"cheat_f12", s.cheat_f12 ? "true" : "false"},
         {"cheat_f5", s.cheat_f5 ? "true" : "false"},
@@ -744,7 +760,10 @@ void SettingsApplyRenderer() {
             .cheat_flyinf = &g_settings.cheat_flyinf,
             .cheat_spboost = &g_settings.cheat_spboost,
             .cheat_sptime = &g_settings.cheat_sptime,
-            .steady_speed = &g_settings.steady_speed
+            .steady_speed = &g_settings.steady_speed,
+            .retroachievements = &g_settings.retroachievements,
+            .ach_popup = &g_settings.ach_popup,
+            .ach_volume = &g_settings.ach_volume,
         };
         aurora_set_recomp_menu(&menu);
         aurora_controls_apply(g_settings.controls_pad, g_settings.controls_keys);  // Controles remap

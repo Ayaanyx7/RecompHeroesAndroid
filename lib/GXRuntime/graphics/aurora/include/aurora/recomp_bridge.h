@@ -72,6 +72,9 @@ extern "C" struct AuroraRecompMenu {
   bool* cheat_spboost;   // endless boost in the special stages
   bool* cheat_sptime;    // the special stages' clock does not run
   bool* steady_speed;    // Otros: 1P below 60 FPS keeps the game's speed (runtime hle.cpp)
+  bool* retroachievements;  // Logros: RetroAchievements on (runtime retroachievements.cpp); null = the tab hidden
+  int* ach_popup;           // Logros: unlock popup 0 full, 1 reduced, 2 minimal, 3 silent, 4 none
+  int* ach_volume;          // Logros: the popup's sounds, percent
 };
 
 // Art of the PC menu, provided by the game runtime (runtime/src/menu_assets.cpp; layout shared with
@@ -94,6 +97,13 @@ extern "C" struct AuroraMenuFont {
   float top, bottom;   // rows of a 26-pixel row the game shows (2 .. 23.5)
   float cap, base;     // cap top and baseline rows (from the 'H')
 };
+// One line in the HD lettering: white coverage (a byte a px, w x h), the pen's start (x) and the
+// capitals' top (row) in it, and the line's advance (px).
+extern "C" struct AuroraMenuMask {
+  const uint8_t* alpha;
+  uint32_t w, h;
+  float pen_x, cap_top, adv;
+};
 extern "C" struct AuroraMenuAssets {
   // By name: "title_card", "background_standard", "background_standard_4_3", "options_background".
   bool (*image)(const char* name, AuroraMenuImage* out);
@@ -102,6 +112,12 @@ extern "C" struct AuroraMenuAssets {
   bool (*word)(int lang, const char* id, const char* utf8, AuroraMenuImage* out);
   // The subtitle font; hd: the HD font setting's redraw (Nunito) when available.
   bool (*font)(bool hd, AuroraMenuFont* out);
+  // The HUD filter's scale2x (gxcore upscale_ui_4x) of w x h RGBA into out4x (4w x 4h, the caller's).
+  void (*upscale_ui)(const uint8_t* rgba, uint32_t w, uint32_t h, uint8_t* out4x);
+  // A line of UTF-8 text in the HD lettering (fonts/ArchangelFont.ttf), its capitals cap px high, track px
+  // more between letters, at the screen's pixels. The bytes stay valid for the process (kept by text,
+  // size and track).
+  bool (*hd_line)(const char* utf8, float cap, float track, AuroraMenuMask* out);
 };
 
 // 2P panel / Co-op menu: the devices, published every frame by the game runtime (runtime/src/coop.cpp;
@@ -114,4 +130,36 @@ extern "C" struct AuroraCoopState {
   int32_t pad_type[4];   // PADControllerType
   int32_t kb_port;       // port the keyboard drives, -1 none
   int32_t start_key;     // SDL scancode of the keyboard's START (0: unknown)
+};
+
+// Achievements screen (EXTRA > Achievements): RetroAchievements, casual only, from the game runtime
+// (runtime/src/retroachievements.cpp; layout shared with it). Strings UTF-8. Any thread.
+extern "C" struct AuroraAchStatus {
+  int32_t state;  // 0 signed out, 1 signing in, 2 loading the set, 3 ready, 4 error, 5 game not on RA, 6 RA off (PC Settings)
+  int32_t count;  // achievements in the list
+  uint32_t unlocked, total, points, points_total;
+  uint32_t serial;  // changes whenever the list changes
+  char msg[192];    // server / network error text
+  char user[64], game[128];
+  uint32_t user_points;  // the account's casual (softcore) points
+};
+extern "C" struct AuroraAchItem {
+  uint32_t id, points;
+  int32_t unlocked;
+  float percent;  // measured progress 0..100, < 0 none
+  char title[128], desc[384], progress[32];
+  char when[32];     // unlock date on this memory card (else the account's), local time
+  int32_t has_shot;  // a screenshot of the unlock exists
+  float rarity;      // % of the set's players who have it (casual), < 0 unknown
+};
+extern "C" struct AuroraAchApi {
+  void (*status)(AuroraAchStatus* out);
+  bool (*item)(int32_t index, AuroraAchItem* out);
+  bool (*badge)(uint32_t id, bool locked, AuroraMenuImage* out);  // blocking (the menu's loader thread)
+  void (*login)(const char* user, const char* password);
+  void (*logout)();
+  void (*shot)(const uint8_t* rgba, uint32_t w, uint32_t h, uint32_t id);  // an unlock's frame (worker thread)
+  bool (*photo)(uint32_t id, AuroraMenuImage* out);                        // its thumbnail (blocking)
+  bool (*photo_full)(uint32_t id, AuroraMenuImage* out);                   // the whole frame (blocking)
+  bool (*avatar)(AuroraMenuImage* out);                                     // the account's picture (blocking)
 };

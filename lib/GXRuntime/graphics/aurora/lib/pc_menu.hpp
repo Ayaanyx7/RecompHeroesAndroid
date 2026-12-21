@@ -4,6 +4,15 @@
 
 #include <aurora/recomp_bridge.h>
 
+extern "C" void aurora_ach_set_api(const AuroraAchApi* api);
+extern "C" void aurora_ach_request_open();
+extern "C" uint32_t aurora_ach_popup_shown();                       // the unlock popup up (id, 0 none)
+extern "C" void aurora_ach_popup_hold(float progress, bool possible);  // hold D-pad up on it
+extern "C" void aurora_ach_popup_dismiss(uint32_t id);
+extern "C" void aurora_ach_request_detail(uint32_t id);             // the screen on id's detail  // opens the menu frame on the achievements screen
+extern "C" void aurora_ach_request_shot(uint32_t id);
+extern "C" void aurora_ach_unlock_popup(uint32_t id, const char* title, const char* desc);  // unlock popup  // screenshot of the next game frame for an unlock
+
 struct ImFont;
 
 namespace aurora::imgui {

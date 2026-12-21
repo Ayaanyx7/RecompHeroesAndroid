@@ -12,6 +12,10 @@
 #include <string>
 #include <vector>
 
+namespace sh::menu {
+struct CardSpec;  // native_menu.h
+}
+
 namespace sh {
 
 // ---- memory.cpp ----
@@ -211,6 +215,10 @@ struct Settings {
     bool invert_camera_x = false;
     bool invert_camera_y = false;
     bool pad_led = true;          // controller light bar in the team's colours
+    // Logros
+    bool retroachievements = false;  // RetroAchievements on: signs in, unlocks, popups (off: no connection)
+    int ach_popup = 0;               // unlock popup: 0 full, 1 reduced, 2 minimal, 3 silent, 4 none
+    int ach_volume = 100;            // its sounds, percent (on the effects' volume)
     char controls_pad[512] = {};  // remaps "id=name|...", empty = defaults
     char controls_keys[512] = {};
     // Otros (off = the original game, except main_menu_exit)
@@ -271,6 +279,7 @@ bool Player1Keyboard();          // coop.cpp: player 1 is on the keyboard (last 
 std::string KeyNameFor(uint32_t pad_button);  // coop.cpp: key bound to a GameCube button ("" none)
 void SkipIntroFrame(PPCContext& ctx, uint8_t* base);           // skip_intro.cpp
 uint16_t SkipIntroButtons();     // pad-1 buttons it presses
+uint16_t RaPadButtons();         // retroachievements.cpp: START to pause before an unlock's achievement opens
 void ButtonIconsInit();
 void RequestButtonIcons();
 void ButtonIconsDevice(bool keyboard, bool menu);  // menu: the menus' fixed buttons (PADSetMenuScheme)
@@ -294,8 +303,26 @@ bool StageLangReplace(uint64_t hash, uint32_t w, uint32_t h, std::vector<uint8_t
                       uint32_t& out_h);
 extern int g_lang_txd;        // last language given to SetModeSwitch (game order; its DOL texture dictionary)
 void PauseOptionsInit();      // pause_options.cpp
-// After each Expand2 (hle.cpp): MAIN.ANM gets the EXIT card (main_menu_exit.cpp). Returns the new size.
+void RaFrame(PPCContext& ctx, uint8_t* base);  // retroachievements.cpp, every frame
+// main_menu_cards.cpp: our native cards in the main menu's movie (MAIN.ANM).
+enum MainCard { kMainCardExit, kMainCardAch, kNumMainCards };
+struct MainCardArt {
+    const menu::CardSpec* spec = nullptr;
+    std::vector<uint8_t> rgba[2];  // plain, lit
+    uint32_t w[2] = {}, h[2] = {};
+};
+// After each Expand2 (hle.cpp): MAIN.ANM gets every card that is on. Returns the new size.
 uint32_t MainMenuAfterExpand(PPCContext& ctx, uint8_t* base, uint32_t dst, uint32_t size);
+// Index of the card's first FRAME label in the menu's label table (`obj`: ADV_MAINMENU); 0 if this
+// movie has no such card.
+uint32_t MainMenuCardLabels(uint32_t obj, MainCard card);
+// Each card's spec and art; false: off or art missing. main_menu_exit.cpp / extra_achievements.cpp.
+bool MainExitCard(MainCardArt& out);
+bool AchievementsCard(MainCardArt& out);
+// Texture hook: the Achievements card's 4x art with HD menu words.
+bool AchievementsReplace(uint32_t w, uint32_t h, const uint8_t* rgba, std::vector<uint8_t>& out, uint32_t& out_w,
+                         uint32_t& out_h);
+void AchievementsMenuMode(uint32_t obj, uint32_t mode);  // ADV_MAINMENU OnExec, every tick
 // Texture hook: the EXIT card's 4x art with HD menu words.
 bool MainExitReplace(uint32_t w, uint32_t h, const uint8_t* rgba, std::vector<uint8_t>& out, uint32_t& out_w,
                      uint32_t& out_h);
@@ -310,6 +337,7 @@ bool MenuWordsReady();  // active and loaded
 bool MenuWordsParts(uint64_t hash, uint32_t w, uint32_t h, const uint8_t* rgba, std::vector<uint8_t>* art,
                     std::vector<uint8_t>* layer);
 bool MenuWordsPauseWord(std::vector<uint8_t>& rgba, uint32_t& w, uint32_t& h);  // pause "Opciones" at 4x
+bool MenuWordsLayer(const char* name, std::vector<uint8_t>& rgba, uint32_t& w, uint32_t& h);  // ours, by file name
 bool HdFontOn();           // "Fuente HD" as the texture hooks see it
 void HdFontPreload();      // off the render thread, once
 void HdFontSaveLetters();  // learned letters to cache/

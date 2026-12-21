@@ -46,7 +46,7 @@ enum Button : uint32_t { kNone = 0, kBack = 1, kDecide = 2, kHelp = 3 };
 
 bool PadDir(PPCContext& ctx, uint8_t* base, uint32_t mask);  // newly pressed direction
 Button PadButton(PPCContext& ctx, uint8_t* base);
-void PlaySe(PPCContext& ctx, uint8_t* base, uint32_t se);
+void PlaySe(PPCContext& ctx, uint8_t* base, uint32_t se, int8_t level = 0);
 
 // RenderWare textures: `scratch` = 16 guest bytes for the name.
 uint32_t CurrentTexDict(PPCContext& ctx, uint8_t* base);

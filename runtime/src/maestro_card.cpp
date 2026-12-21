@@ -10,9 +10,13 @@
 //  - root anim: every keyframe item of the card / lit card gets a twin moved by (dx, dy), so the new
 //    card enters, leaves and hides with its source; inside the source segment the lit twin stays
 //    hidden;
-//  - a new segment, copy of the source one: cursor frame and flash moved, the lit card's items given
-//    to the new lit card, the source's button objects left out. Its first frame also carries what
-//    still differs from the state the source segment starts with (the game replays deltas from frame 0);
+//  - a new segment, copy of the source one: cursor frame and flash moved, the lit card's and the
+//    card's items given to the new lit card / card, the source's button objects left out. Its first
+//    frame also carries what still differs from the source segment's starting state with the two
+//    cards' roles swapped (the game replays deltas from frame 0);
+//  - the card that is not selected shows its plain art: in the source segment the new card, in the
+//    new segment the source card, are kept visible (sources such as EXTRA's CG Theater hide their
+//    plain card under the lit one; OPTIONS keeps it, so EXIT is unchanged by this rule);
 //  - cels, FRAME labels, counters and the 0x1B1 / 0x1A5 / 0x1A9 / 0x1B0 chunk sizes.
 // tools/re_menus/maestro_exit.py is the reference for the EXIT card (same bytes, maestro_exit_test.cpp).
 
@@ -107,6 +111,12 @@ Item Twin(const Item& it, int32_t obj, bool move, float dx, float dy) {
     t.obj = obj;
     if (move && (t.mask & 1)) Move(t.mtx, dx, dy);
     return t;
+}
+
+// The same item with its object made visible (if it sets visibility): the unselected card.
+Item Shown(Item it) {
+    if (it.mask & 8) Wr32(&it.show[0], 1);
+    return it;
 }
 
 Item ShowItem(int32_t obj, uint32_t visible, int32_t depth) {
@@ -512,9 +522,13 @@ size_t AddCard(uint8_t* buf, size_t size, size_t cap, const CardSpec& spec, std:
     for (int32_t k = 0; k < nfr; k++) {
         const auto& items = A.frames[size_t(k)].items;
         auto& ex = added[size_t(k)];
+        const bool in_src = k >= f0 && k <= f1;
         for (const Item& it : items)
-            if (it.obj == card) ex.push_back(Twin(it, new_card, true, dx, dy));
-        if (k >= f0 && k <= f1) {
+            if (it.obj == card) {
+                const Item t = Twin(it, new_card, true, dx, dy);
+                ex.push_back(in_src ? Shown(t) : t);
+            }
+        if (in_src) {
             if (k == f0) ex.push_back(ShowItem(new_lit, 0, lit_depth));
         } else {
             for (const Item& it : items)
@@ -531,6 +545,8 @@ size_t AddCard(uint8_t* buf, size_t size, size_t cap, const CardSpec& spec, std:
             if (drop.count(it.obj)) continue;
             if (it.obj == lit)
                 out.push_back(Twin(it, new_lit, true, dx, dy));
+            else if (it.obj == card)
+                out.push_back(Shown(it));
             else
                 out.push_back(Twin(it, it.obj, moved(it.obj), dx, dy));
         }
@@ -555,6 +571,12 @@ size_t AddCard(uint8_t* buf, size_t size, size_t cap, const CardSpec& spec, std:
         if (o == new_lit) {
             want = pst[lit];
             if (want.mask & 1) Move(want.mtx, dx, dy);
+        } else if (o == new_card) {
+            want = pst[card];
+            want.obj = new_card;
+            if (want.mask & 1) Move(want.mtx, dx, dy);
+        } else if (o == card) {
+            want = Shown(pst[card]);
         } else if (o == lit) {
             want.mask |= 8;
             Wr32(&want.show[0], 0);

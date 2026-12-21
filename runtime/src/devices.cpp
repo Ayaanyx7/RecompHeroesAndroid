@@ -262,7 +262,7 @@ void SiLatchPads() {
     }
     g_connected_mask = connected;
     g_si_latched = 0;
-    pads[0].button |= AutoInputButtons() | SkipIntroButtons();
+    pads[0].button |= AutoInputButtons() | SkipIntroButtons() | RaPadButtons();
     if (connected & 2u) {
         pads[1].button |= AutoInputButtons(1);
         if (int sx = 0, sy = 0, cx = 0, cy = 0; AutoStick(sx, sy, cx, cy, 1)) {

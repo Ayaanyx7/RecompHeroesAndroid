@@ -967,6 +967,13 @@ bool MenuWordsParts(uint64_t hash, uint32_t w, uint32_t h, const uint8_t* rgba, 
     return true;
 }
 
+// A layer of ours by file name in the current language (menu_words/<lang>/<name>), e.g. the EXTRA
+// Achievements card's word: 4x RGBA.
+bool MenuWordsLayer(const char* name, std::vector<uint8_t>& rgba, uint32_t& w, uint32_t& h) {
+    const LangWords* L = g_cur.load(std::memory_order_acquire);
+    return MenuWordsReady() && L != nullptr && PakLoad(L->dir + name, rgba, w, h);
+}
+
 bool HdFontOn() { return g_hd_on.load(std::memory_order_relaxed); }
 
 // The PC pause menu's "Opciones" line (pause_options.cpp builds it from the disc's pause words):
