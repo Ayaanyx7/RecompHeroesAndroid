@@ -84,9 +84,9 @@ la de Dolphin (Documentos\Dolphin Emulator\GC; solo una vez). Tambien: copia los
 MemoryCardA.USA.raw de Dolphin a una carpeta import\ junto al exe y arranca (la tarjeta actual se guarda
 antes como saves\MemoryCardA.raw.bak-fecha; lo importado se renombra a .importado).
 
-Dos jugadores: con dos mandos, cada uno es un jugador. Teclado + mando: Opciones PC > Interfaz > Teclado =
-Jugador 2 (sin mando conectado el teclado sigue siendo el jugador 1). La pausa de 2 jugadores tambien
-tiene Opciones.
+Dos jugadores: con dos mandos, cada uno es un jugador. Teclado + mando tambien vale: el ultimo que pulsa
+antes de entrar en 2 jugadores es el jugador 1. Para elegirlo, Opciones Co-op en el menu de 2 jugadores.
+La pausa de 2 jugadores tambien tiene Opciones.
 
 Mods (carpeta mods\ junto al exe, una subcarpeta por mod, tal cual se descomprime de GameBanana):
 - Packs de texturas de Dolphin (archivos tex1_...dds/png, p. ej. Load\Textures\G9SE8P\...): se cargan solos.

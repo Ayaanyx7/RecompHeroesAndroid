@@ -80,15 +80,17 @@ All of the game's PowerPC code (`main.dol` plus its 18 REL modules) is translate
 
 ### PC Settings menu
 - Built into the game's own **Options** screen and the in-stage pause menu (1 and 2 players).
-- **Display:** internal resolution (native or a multiple of 640×480), MSAA, anisotropic filtering, V-Sync, full screen, window size and frame rate.
-- **Interface:** HUD filtering, button icon style (GameCube / Xbox / PlayStation), 2D pillarboxing.
+- **Display:** aspect ratio, full screen, V-Sync, video format, 4:3 menus, frame rate and FPS counter.
+- **Graphics:** internal resolution (native or a multiple of 640×480), texture and anisotropic filtering, model shine and renderer.
+- **Interface:** HUD mode, HD font, subtitle background and size, HUD filtering.
+- **Controls:** button icon style (GameCube / Xbox / PlayStation), rebinding, camera inversion, vibration.
 - **Sound:** per-category volumes (music, effects, voices and videos).
 - **Language:** game language (written to the console's SRAM, as the game expects).
 - **Mods:** turn each installed mod on or off. A warning appears when a change needs a restart.
 - **Achievements:** RetroAchievements sign-in and popup options (off by default).
 
 ### Other tab
-- **Cheats** (off by default): F4 free camera, F12 full Team Blast gauge, F5 instant stage clear, F10 hide HUD.
+- **Cheats** (off by default): F4 free camera, F12 full Team Blast gauge, F5 instant stage clear, F10 hide HUD, rings always at 999, moon jump, endless flight, and endless boost and time in special stages.
 - **Modifiers** (off by default): full Amy and Espio movesets, PAL60 speed (120 %).
 - **Fixes** for quirks of the original game, each one optional.
 
@@ -110,7 +112,7 @@ All of the game's PowerPC code (`main.dol` plus its 18 REL modules) is translate
 ### Other improvements
 - Emulated memory card (`saves/MemoryCardA.raw`), written in the background so saving never stutters.
 - Dolphin saves: while the memory card has no Sonic Heroes save, a save found in Dolphin's folders is imported automatically (once); or drop `.gci` files / a `MemoryCardA.USA.raw` card into an `import/` folder next to the exe (the game's folder with RecompLauncher) (the card is backed up first).
-- Two players: a second controller is player 2; keyboard + controller works too (PC options > Interface > Keyboard = Player 2).
+- Two players: a second controller is player 2; keyboard + controller works too (the last one pressed before entering 2P is player 1; **Co-op settings** in the 2P menu lets each player pick a device).
 - Native video playback (Sofdec) using a small set of FFmpeg features.
 - High-level emulation of the DSP's AX audio microcode (ADPCM / PCM, envelopes, looping, stereo mix).
 - Keyboard and controller support (SDL3).

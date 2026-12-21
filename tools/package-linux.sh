@@ -42,7 +42,8 @@ Con RecompLauncher es igual: ajustes, partidas, mods y caché en la carpeta del 
 Partidas de Dolphin: si la tarjeta no tiene partida de Sonic Heroes se importa sola la de Dolphin
 (~/.local/share/dolphin-emu/GC o ~/.dolphin-emu/GC). También: copia los .gci o MemoryCardA.USA.raw a una
 carpeta import/ junto al ejecutable (en la carpeta del juego con el launcher) y arranca.
-Dos jugadores: con dos mandos, cada uno es un jugador; teclado + mando: Opciones PC > Interfaz > Teclado = Jugador 2.
+Dos jugadores: con dos mandos, cada uno es un jugador. Teclado + mando también vale: el último que pulsa antes
+de entrar en 2 jugadores es el jugador 1. Para elegirlo, Opciones Co-op en el menú de 2 jugadores.
 EOF
 # Flat like the Windows zip (RecompLauncher), every entry under ./: the in-game updater (0.9.3 on,
 # updater.cpp) extracts with --strip-components=1, which only drops that ./.
