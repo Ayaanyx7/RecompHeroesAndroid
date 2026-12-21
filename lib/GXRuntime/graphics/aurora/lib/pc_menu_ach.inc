@@ -5,6 +5,7 @@
 // the list (badge, title, description, points, progress), the selected one's full text below it.
 std::atomic<const AuroraAchApi*> g_achApi{nullptr};
 std::atomic<bool> g_achRequest{false};
+std::atomic<bool> g_achLiveReq{false};  // that request over the running game (it could not pause)
 // Hold D-pad up on an unlock's popup (runtime retroachievements.cpp): the popup up (its id, 0 none),
 // the hold (0..1) and whether it can open the screen now (the hint shown), the one to open there.
 std::atomic<uint32_t> g_achPopupShown{0};

@@ -618,6 +618,7 @@ bool g_confirmArmed = true;
 
 // ---- Animation and navigation state ----
 bool g_closing = false;
+bool g_live = false;  // open over the running game (an unlock where it cannot pause): no frozen backdrop
 double g_openTime = 0.0, g_closeTime = 0.0;
 int g_catTarget = 0;  // unwrapped section index: the carousel turns past the ends
 float g_catPos = 0.f, g_catFrom = 0.f;
@@ -1429,7 +1430,7 @@ void open_menu(const AuroraRecompMenu* m) {
   g_catPos = g_catFrom = static_cast<float>(g_catTarget);
   g_catTime = -10.0;
   g_scrollTarget = 0.f;
-  g_cap = Cap::Arm;
+  g_cap = g_live ? Cap::Idle : Cap::Arm;  // live: the game itself stays behind
   g_capRetake = false;  // this take covers it
   g_capSideFailed = -1.f;
   g_capFrames = 0;
@@ -1446,6 +1447,7 @@ void finish_close(const AuroraRecompMenu* m) {
   if (g_achMode)
     ach_end();
   g_cap = Cap::Idle;
+  g_live = false;
   g_unblock = true;  // PADBlockInput(false) once the close button is released
   if (m != nullptr && m->save != nullptr)
     m->save();
@@ -1548,13 +1550,19 @@ void draw(const AuroraRecompMenu* mp) {
     }
   }
   if (g_requestOpen.exchange(false) && (!g_open || g_closing)) {
+    g_live = false;
     g_catTarget = 0;
     g_row = 0;
     g_confirmArmed = false;
     open_menu(mp);
   }
-  if (g_achRequest.exchange(false) && (!g_open || g_closing))
-    ach_begin(mp);
+  if (g_achRequest.exchange(false)) {
+    const bool live = g_achLiveReq.exchange(false);
+    if (!g_open || g_closing) {
+      g_live = live;
+      ach_begin(mp);
+    }
+  }
   // Closed by Back: that button is still held, and the game must not take it as its own Back
   // (the pause menu would close too). Its pad comes back once the close keys are up.
   if (!g_open && g_unblock &&
@@ -1889,14 +1897,16 @@ void draw(const AuroraRecompMenu* mp) {
       dl->AddRectFilled(ImVec2(i1.x, L.pic0.y), L.pic1, rgba(0, 0, 0, bgA * capA));
     }
     dl->AddImage(g_capTex, i0, i1, ImVec2(0, 0), ImVec2(1, 1), rgba(255, 255, 255, bgA * capA));
-  } else if (g_cap == Cap::Failed || tOpen > 1.f) {
+  } else if (!g_live && (g_cap == Cap::Failed || tOpen > 1.f)) {
     cover(dl, image("options_background"), L.pic0, L.pic1, rgba(255, 255, 255, bgA));
   }
   // ---- 2. Veil with the logo and scan lines ----
   {
     const Tex& veil = image(L.narrow ? "background_standard_4_3" : "background_standard");
     const ImVec2 a = L.narrow ? P(0, 0) : ImVec2(0, 0), b = L.narrow ? P(L.bw, 1080) : ds;
-    if (veil.state == 2)
+    if (g_live)  // the running game shows through
+      dl->AddRectFilled(a, b, rgba(2, 2, 6, 0.6f * bgA));
+    else if (veil.state == 2)
       cover(dl, veil, a, b, rgba(255, 255, 255, bgA));
     else
       dl->AddRectFilled(a, b, rgba(2, 2, 6, 0.82f * bgA));
@@ -2365,9 +2375,11 @@ void aurora_ach_popup_dismiss(uint32_t id) {
   if (!aurora::pcmenu::g_achPopups.empty() && aurora::pcmenu::g_achPopups.front().id == id)
     aurora::pcmenu::g_achPopups.front().gone = true;
 }
-// The achievements screen with id's detail open, as if chosen in its list. Any thread.
-void aurora_ach_request_detail(uint32_t id) {
+// The achievements screen with id's detail open, as if chosen in its list; live: over the running game
+// (no frozen backdrop). Any thread.
+void aurora_ach_request_detail(uint32_t id, bool live) {
   aurora::pcmenu::g_achDetailReq = id;
+  aurora::pcmenu::g_achLiveReq = live;
   aurora::pcmenu::g_achRequest = true;
 }
 void aurora_ach_request_shot(uint32_t id) {

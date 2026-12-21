@@ -21,7 +21,6 @@
 #include <mutex>
 #include <string>
 #include <thread>
-#include <utility>
 #include <vector>
 
 #ifdef _WIN32
@@ -67,7 +66,7 @@ uint32_t aurora_ach_popup_sounds();  // once each: the popup's sounds due (1 bad
 void aurora_ach_test_layer(int k);   // tests: only the popup's layer k, still
 void aurora_ach_popup_hold(float progress, bool possible);
 void aurora_ach_popup_dismiss(uint32_t id);
-void aurora_ach_request_detail(uint32_t id);
+void aurora_ach_request_detail(uint32_t id, bool live);
 bool aurora_pcmenu_is_open();
 int PADFixedUpHeld(uint32_t port);  // aurora pad.cpp: D-pad up / Up arrow, whatever the remap
 }
@@ -1020,9 +1019,8 @@ void AchievementsOpenScreen() {
 // Hold D-pad up (pad 1; fixed like the menus' buttons: the pad's D-pad, Up arrow on the keyboard) 0.5 s on an unlock's popup: that achievement's detail
 // in the achievements screen, as if chosen in its list. In a stage the game pauses first (its own
 // pause menu, START for a few latches: RaPadButtons) and the screen opens over it, so play resumes
-// from the pause. Most unlocks come where the game cannot pause (a boss beaten, the goal, an event): the
-// hint shows there too, and a hold there opens the screen at the first moment one can (play again, a
-// menu).
+// from the pause. Most unlocks come where the game cannot pause (a boss beaten, the goal, an event): there
+// the screen opens over the running game (no frozen backdrop; the game gets a neutral pad meanwhile).
 namespace {
 constexpr uint32_t kActionMode = 0x8029C31Cu;   // ACTION +0x0C: 5 play, 6 pause
 constexpr uint32_t kActionPause = 0x8029C330u;  // ACTION +0x20: pausing allowed (0 during events)
@@ -1032,18 +1030,17 @@ std::atomic<int> g_pause_latches{0};
 
 void PopupHold() {
     static int held = 0, wait = 0;
-    static uint32_t pending = 0;   // pausing for this one's screen
-    static uint32_t deferred = 0;  // held where nothing could open it: opens at the first moment one can
-    auto open = [](uint32_t id) {
+    static uint32_t pending = 0;  // pausing for this one's screen
+    auto open = [](uint32_t id, bool live) {
         aurora_ach_set_api(&kApi);
-        aurora_ach_request_detail(id);
+        aurora_ach_request_detail(id, live);
     };
     const bool stage = StageLoaded();
     const uint32_t mode = stage ? Read32(kActionMode) : 0u;
     if (pending != 0) {  // pausing: the screen once the pause is up, else given up after 1.5 s
         if (mode == 6u ? ++wait > 6 : ++wait > 90) {
             if (mode == 6u)
-                open(pending);
+                open(pending, false);
             pending = 0;
         }
         return;
@@ -1056,13 +1053,9 @@ void PopupHold() {
             wait = 0;
             g_pause_latches = 3;
         } else {
-            open(id);
+            open(id, false);
         }
     };
-    if (deferred != 0 && now) {
-        begin(std::exchange(deferred, 0u));
-        return;
-    }
     const uint32_t id = aurora_ach_popup_shown();
     const bool show = id != 0 && !menu;
     held = show && PADFixedUpHeld(0) != 0 ? held + 1 : 0;
@@ -1075,7 +1068,7 @@ void PopupHold() {
     if (now)
         begin(id);
     else
-        deferred = id;
+        open(id, true);  // it cannot pause: over the running game
 }
 }  // namespace
 
