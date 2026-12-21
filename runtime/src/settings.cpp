@@ -438,11 +438,7 @@ void SettingsLoad(const std::filesystem::path& path) {
     if (auto it = kv.find("retroachievements"); it != kv.end())
         s.retroachievements = ParseBool(it->second);
     if (auto it = kv.find("ach_popup"); it != kv.end())
-        {
-            // 3 was Silencioso (the popup without sounds, gone: ach_volume covers it); 4 Desactivado is now 3
-            const int v = std::atoi(it->second.c_str());
-            s.ach_popup = v == 3 ? 0 : std::clamp(v == 4 ? 3 : v, 0, 3);
-        }
+        s.ach_popup = std::clamp(std::atoi(it->second.c_str()), 0, 3);
     if (auto it = kv.find("ach_volume"); it != kv.end())
         s.ach_volume = std::clamp(std::atoi(it->second.c_str()), 0, 100);
     if (auto it = kv.find("clear_cache_on_exit"); it != kv.end())
