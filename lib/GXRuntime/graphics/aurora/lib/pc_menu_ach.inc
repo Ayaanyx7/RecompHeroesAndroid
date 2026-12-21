@@ -27,7 +27,8 @@ int g_achDetail = -1;            // index in the set, -1 none
 int g_achAvOpen = 0;             // openings of the screen (the account picture is looked up on each)
 double g_achDetailT = -10.0;     // opened (or closing) at
 bool g_achDetailOut = false;     // closing
-float g_achFromTop = 0.f;        // layout y of its row's top
+int g_achDetailRow = 0;          // its row in the list: the flight starts and ends where that row is now
+bool g_achDesc = false;          // the selected one's description box over the list's last 2 rows
 float g_achListY0 = 372.f;       // the list's top (layout), as last drawn
 bool g_achFull = false, g_achFullOut = false;
 double g_achFullT = -10.0;
@@ -188,11 +189,11 @@ float ach_full_f(double now) {
   return ease_in_out(t);
 }
 // instant: already open (from an unlock's popup: the screen opens on it, no flight from its row).
-void ach_open_detail(int index, float fromTop, double now, bool instant = false) {
+void ach_open_detail(int index, int row, double now, bool instant = false) {
   g_achDetail = index;
   g_achDetailT = instant ? now - 0.5 : now;
   g_achDetailOut = false;
-  g_achFromTop = fromTop;
+  g_achDetailRow = row;
   snd(2);
 }
 void ach_close_detail(double now) {
@@ -221,6 +222,7 @@ void ach_enter() {
   g_achSel = 0;
   g_achDetail = -1;
   g_achDetailOut = g_achFull = g_achFullOut = false;
+  g_achDesc = false;
   g_achScroll = g_achScrollT = g_achSelY = 0.f;
   g_achField = g_achUser.empty() ? 0 : 1;
   g_achLogoutT = -10.0;
@@ -317,6 +319,11 @@ void ach_input(const AuroraRecompMenu* mp, double now, const std::function<void(
     }
     return;
   }
+  if (g_achDesc && !form && pressed({ImGuiKey_Escape, pad_back_key(), ImGuiKey_GamepadBack, ImGuiKey_Backspace}, false)) {
+    g_achDesc = false;  // Back closes the description box first
+    snd(4);
+    return;
+  }
   if (pressed({ImGuiKey_Escape, pad_back_key(), ImGuiKey_GamepadBack, ImGuiKey_F1},
               false) ||
       (!form && pressed({ImGuiKey_Backspace}, false))) {
@@ -399,12 +406,12 @@ void ach_input(const AuroraRecompMenu* mp, double now, const std::function<void(
         g_achSel = i;
         g_achScroll = g_achScrollT = std::clamp(static_cast<float>(i) - 1.f, 0.f, static_cast<float>(std::max(0, n - kAchRows)));
         g_achSelY = static_cast<float>(i);
-        ach_open_detail(order[static_cast<size_t>(i)], g_achListY0 + kAchPitch * (static_cast<float>(i) - g_achScroll), now, true);
+        ach_open_detail(order[static_cast<size_t>(i)], i, now, true);
         return;
       }
   }
   if (aKey && g_achSel >= 0 && g_achSel < n) {
-    ach_open_detail(order[static_cast<size_t>(g_achSel)], g_achListY0 + kAchPitch * (static_cast<float>(g_achSel) - g_achScroll), now);
+    ach_open_detail(order[static_cast<size_t>(g_achSel)], g_achSel, now);
     return;
   }
   if (pressed({ImGuiKey_GamepadDpadUp, ImGuiKey_GamepadLStickUp, ImGuiKey_UpArrow, ImGuiKey_W}))
@@ -424,8 +431,13 @@ void ach_input(const AuroraRecompMenu* mp, double now, const std::function<void(
   g_achSel = std::clamp(g_achSel, 0, n - 1);
   if (g_achSel != before)
     snd(1);
-  // Sign out: north (Y / triangle) or Delete, twice within 3 s.
+  // The selected one's description under the list: north (Y / triangle, I).
   if (menu_pressed("NORTH")) {
+    g_achDesc = !g_achDesc;
+    snd(g_achDesc ? 2 : 4);
+  }
+  // Sign out: START (any pad) or Supr, twice within 3 s.
+  if (menu_pressed("LOGOUT")) {
     if (now - g_achLogoutT < 3.0) {
       if (const AuroraAchApi* a = g_achApi.load(); a != nullptr && a->logout != nullptr)
         a->logout();
@@ -1337,7 +1349,7 @@ void ach_list(ImDrawList* dl, const Layout& L, int style, double now, float a, f
     if (click && mouse.x >= ra.x && mouse.x < rb.x && mouse.y >= ra.y && mouse.y < rb.y && mouse.y >= P(0, listY0).y &&
         mouse.y < P(0, listY1).y) {
       if (on) {
-        ach_open_detail(order[static_cast<size_t>(i)], top, now);
+        ach_open_detail(order[static_cast<size_t>(i)], i, now);
       } else {
         g_achSel = i;
         snd(1);
@@ -1350,6 +1362,26 @@ void ach_list(ImDrawList* dl, const Layout& L, int style, double now, float a, f
              a, 0.f);
   }
   dl->PopClipRect();
+  // ---- The selected one's description (north): a box over the list's last 2 rows, the rest still seen ----
+  if (g_achDesc && g_achSel >= 0 && g_achSel < n) {
+    AuroraAchItem it{};
+    if (api != nullptr && api->item != nullptr && api->item(order[static_cast<size_t>(g_achSel)], &it)) {
+      const ImVec2 ba = P(x0, listY1 - kAchPitch * 2.f + 5.f), bb = P(x1, listY1 - 5.f);
+      dl->AddRectFilled(ba, bb, rgba(6, 14, 64, 0.96f * a), 10.f * s);
+      dl->AddRect(ba, bb, rgba(255, 215, 60, 0.9f * a), 10.f * s, 0, 3.f * s);
+      const float pad = 22.f * s, w = bb.x - ba.x - pad * 2.f, kt = 1.3f * s, kd = 1.2f * s;
+      float y = ba.y + pad * 0.7f;
+      text(dl, ImVec2(ba.x + pad, y), kt, rgba(255, 215, 60, a), ach_fit(it.title, kt, w).c_str());
+      y += line_h(kt) * 1.15f;
+      std::vector<std::string> lines = wrap(it.desc, kd, w);
+      const size_t maxL = static_cast<size_t>(std::max(1.f, std::floor((bb.y - pad * 0.5f - y) / (line_h(kd) * 1.1f))));
+      ach_clip_lines(lines, maxL, kd, w);
+      for (const std::string& l : lines) {
+        text(dl, ImVec2(ba.x + pad, y), kd, rgba(236, 241, 255, a), l.c_str());
+        y += line_h(kd) * 1.1f;
+      }
+    }
+  }
   // ---- Scroll bar (as the options list's) ----
   {
     const ImVec2 ta = P(L.sbX0, listY0), tb = P(L.sbX1, listY1);
@@ -1378,7 +1410,8 @@ void ach_list(ImDrawList* dl, const Layout& L, int style, double now, float a, f
     text(dl, ImVec2(tx, yName - mid_off(kn)), kn, rgba(255, 255, 255, a), st.user);
     const bool armed = now - g_achLogoutT < 3.0;
     const std::string out = armed ? std::string(T("Pulsa otra vez para cerrar sesión"))
-                                  : std::string("(") + "[NORTH] " + T("Cerrar sesión") + ")";
+                                  : std::string("(") + "[LOGOUT] " + T("Cerrar sesión") + ")   [NORTH] " +
+                                        T(g_achDesc ? "Ocultar descripción" : "Mostrar descripción");
     rich_text(dl, ImVec2(tx + text_w(st.user, kn) + 24.f * s, yName - mid_off(ko)), ko,
               armed ? rgba(255, 220, 90, a) : rgba(170, 185, 225, 0.85f * a), out);
     // Points with the language's thousands separator (1,234 English, 1 234 French, 1.234 the rest).
@@ -1416,7 +1449,8 @@ void ach_detail(ImDrawList* dl, const Layout& L, double now, float a, float dv, 
   // The row's card (badge, title, points) moved straight up (same size, same x) to where the counters
   // and the bar were: its highlight turns into the plain card, the date line and the share fade out
   // (the left column shows them) and the title moves to the card's middle.
-  const float top = g_achFromTop + (196.f - g_achFromTop) * dv;
+  const float from = g_achListY0 + kAchPitch * (static_cast<float>(g_achDetailRow) - g_achScroll);  // its row, now
+  const float top = from + (196.f - from) * dv;
   const float u = 1.f - dv, pulse = 0.5f + 0.5f * std::sin(static_cast<float>(now) * 4.f);
   const ImU32 bg = rgba(static_cast<int>(40.f * u), static_cast<int>(90.f * u), static_cast<int>(12.f + 198.f * u),
                         (0.5f + (0.42f + 0.08f * pulse - 0.5f) * u) * a);

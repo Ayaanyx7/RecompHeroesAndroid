@@ -4,8 +4,8 @@
 // rotate the camera (as bound now in Controles), [START] (Enter on the keyboard), [NORTH] (north face
 // button, Supr on the keyboard), [BACK] (Back in the menus: B / Circle or the GameCube's B, Esc; pad.cpp
 // menu_buttons / menu_keyboard), [EAST] / [WEST] (Xbox / PS face buttons), and
-// [DUP] (D-pad up / Up arrow, fixed), keyboard-only keys [ESC] [DEL] [TAB] [ENTER] [F11] [ALT]; the menu buttons below ([FACE2] [NORTH] [SHL]
-// [SHR]). Option names take them too.
+// [DUP] (D-pad up / Up arrow, fixed), keyboard-only keys [ESC] [DEL] [TAB] [ENTER] [F11] [ALT]; the menu buttons below ([FACE2] [NORTH] [LOGOUT]
+// [SHL] [SHR]). Option names take them too.
 
 // ---- Menu buttons: one name per button of the menus, drawn and read through the same entry ----
 // A token names it in texts ([FACE2] ...); help_icon draws the art of the device in use (the pad's
@@ -15,6 +15,7 @@ ImGuiKey menu_free_face() {  // the menus' X: the side face button that is not B
   return pad_back_key() == ImGuiKey_GamepadFaceRight ? ImGuiKey_GamepadFaceLeft : ImGuiKey_GamepadFaceRight;
 }
 ImGuiKey menu_north() { return ImGuiKey_GamepadFaceUp; }
+ImGuiKey menu_start() { return ImGuiKey_GamepadStart; }
 ImGuiKey menu_l1() { return ImGuiKey_GamepadL1; }
 ImGuiKey menu_r1() { return ImGuiKey_GamepadR1; }
 struct MenuButton {
@@ -26,7 +27,8 @@ struct MenuButton {
 };
 constexpr MenuButton kMenuButtons[] = {
     {"FACE2", menu_free_face, ImGuiKey_U, SDL_SCANCODE_U, -1},
-    {"NORTH", menu_north, ImGuiKey_Delete, SDL_SCANCODE_DELETE, -1},
+    {"NORTH", menu_north, ImGuiKey_I, SDL_SCANCODE_I, -1},           // Y / triangle (the game's Y: I)
+    {"LOGOUT", menu_start, ImGuiKey_Delete, SDL_SCANCODE_DELETE, -1},  // START on any pad, Supr
     {"SHL", menu_l1, ImGuiKey_Q, SDL_SCANCODE_Q, 0},
     {"SHR", menu_r1, ImGuiKey_E, SDL_SCANCODE_E, 1},
 };
@@ -45,6 +47,7 @@ SDL_GamepadButton menu_sdl_button(ImGuiKey k) {
   case ImGuiKey_GamepadFaceLeft: return SDL_GAMEPAD_BUTTON_WEST;
   case ImGuiKey_GamepadFaceRight: return SDL_GAMEPAD_BUTTON_EAST;
   case ImGuiKey_GamepadFaceUp: return SDL_GAMEPAD_BUTTON_NORTH;
+  case ImGuiKey_GamepadStart: return SDL_GAMEPAD_BUTTON_START;
   default: return SDL_GAMEPAD_BUTTON_SOUTH;
   }
 }
@@ -55,8 +58,9 @@ float help_icon(ImDrawList* dl, const std::string& t, ImVec2 c, float h, float a
     if (b->shoulder >= 0)
       if (const float w = btn_img(dl, st0, b->shoulder, c, h, a, measure); w > 0.f)
         return w;
+    const bool tall = st0 == 3 && b->pad() == ImGuiKey_GamepadStart;  // the PlayStation OPTIONS pill, as [START]
     return st0 == 0 || b->shoulder >= 0 ? ctl::key_icon(dl, b->sc, c, h, a, measure)
-                                        : ctl::pad_icon(dl, st0, menu_sdl_button(b->pad()), c, h, a, measure);
+                                        : ctl::pad_icon(dl, st0, menu_sdl_button(b->pad()), c, tall ? h * 1.45f : h, a, measure);
   }
   const int st = g_promptStyle;
   const int pst = st == 0 ? 1 : st;  // a controller button named while the keyboard is in use: GameCube art

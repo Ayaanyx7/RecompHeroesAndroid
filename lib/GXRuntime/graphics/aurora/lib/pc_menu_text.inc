@@ -228,6 +228,8 @@
 {"Puntos", "Points", "Punkte", "Points", "Punti"},
 {"Ningún logro con este filtro.", "No achievements with this filter.", "Keine Erfolge mit diesem Filter.", "Aucun succès avec ce filtre.", "Nessun obiettivo con questo filtro."},
 {"Sin conseguir", "Not earned yet", "Noch nicht erreicht", "Pas encore obtenu", "Non ancora ottenuto"},
+{"Mostrar descripción", "Show description", "Beschreibung anzeigen", "Afficher la description", "Mostra descrizione"},
+{"Ocultar descripción", "Hide description", "Beschreibung ausblenden", "Masquer la description", "Nascondi descrizione"},
 {"Pantalla completa", "Full screen", "Vollbild", "Plein écran", "Schermo intero"},
 {"Progreso", "Progress", "Fortschritt", "Progression", "Progresso"},
 {"Estado", "Status", "Status", "État", "Stato"},
