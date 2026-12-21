@@ -1,7 +1,7 @@
 {
   "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
   "format": 1,
-  "name": "Sonic Heroes Recompiled",
+  "name": "HeroesRecomp",
   "repo": "projectarchangelrecomped/RecompHeroes",
   "inputs": [
     {
