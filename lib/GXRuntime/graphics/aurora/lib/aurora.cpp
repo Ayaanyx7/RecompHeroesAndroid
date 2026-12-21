@@ -458,6 +458,7 @@ AuroraInfo initialize(int argc, char* argv[], const AuroraConfig& config) noexce
   } else {
     g_config.appName = strdup(g_config.appName);
   }
+  g_config.windowTitle = g_config.windowTitle != nullptr ? strdup(g_config.windowTitle) : g_config.appName;
   if (g_config.userPath == nullptr) {
     g_config.userPath = SDL_GetPrefPath(nullptr, g_config.appName);
   } else {

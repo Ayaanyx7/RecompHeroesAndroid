@@ -116,6 +116,11 @@ typedef struct {
    * This can be set to 0 to disable allocating this region.
    */
   uint32_t mem2Size;
+  /*
+   * The window's title (and the screensaver inhibit name). Null = appName, which also names the
+   * user and cache folders: a title of its own leaves those where they are.
+   */
+  const char* windowTitle;
 } AuroraConfig;
 
 typedef struct {

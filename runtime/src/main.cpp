@@ -753,6 +753,7 @@ static int RunPrecompile() {
     SettingsLoad(ExeDir() / "SonicHeroes.ini");
     AuroraBackendConfig cfg{};
     cfg.app_name = "Sonic Heroes";
+    cfg.window_title = "HeroesRecomp";  // app_name stays: it names the user and cache folders
     cfg.window_width = 640;
     cfg.window_height = 360;
     cfg.vsync = false;
@@ -911,6 +912,7 @@ static int RunGameImpl() {
     }
     AuroraBackendConfig cfg{};
     cfg.app_name = "Sonic Heroes";
+    cfg.window_title = "HeroesRecomp";  // app_name stays: it names the user and cache folders
     cfg.window_width = g_settings.window_width;
     cfg.window_height = g_settings.window_height;
     // The game paces itself on the emulated 60 Hz retrace. A blocking host vsync inside the frame

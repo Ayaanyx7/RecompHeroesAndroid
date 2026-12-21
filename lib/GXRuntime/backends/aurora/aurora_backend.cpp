@@ -267,6 +267,7 @@ bool dol_aurora_initialize(int argc, char** argv,
     config.appName =
         backend_config->app_name != nullptr ? backend_config->app_name
                                             : defaults.app_name;
+    config.windowTitle = backend_config->window_title;
     config.resourcesPath = backend_config->resources_path;
     config.userPath = backend_config->user_path;
     config.cachePath = backend_config->cache_path;

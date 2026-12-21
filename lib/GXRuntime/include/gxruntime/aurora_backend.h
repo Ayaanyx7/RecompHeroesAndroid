@@ -28,6 +28,7 @@ typedef struct AuroraBackendConfig {
     const void* icon_rgba8;  // window icon, RGBA8 icon_width x icon_height (null = none)
     unsigned icon_width;
     unsigned icon_height;
+    const char* window_title;  // null = app_name (the folders keep app_name either way)
 } AuroraBackendConfig;
 
 bool dol_aurora_initialize(int argc, char** argv,
