@@ -2194,6 +2194,9 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
           xs *= kMovieOverscan;  // boot logos: always 4:3, edge column under the bars
         } else if (g_menu_4x3) {
           // menus in 4:3 (option menus_4_3): uniform, centred, under the side bars
+        } else if (draw.texture.width == 602u && draw.texture.height == 602u && draw.texture.format == 5u) {
+          // Expanding rings of the advertise menus' backdrop (adv_bg bg_028): always 4:3 proportions; as an
+          // edge panel they were stretched while they touched the edges and jumped when they stopped.
         } else if (band_art) {
           // Audio Room scrolling band: uniform, centred; continued to the window edges below
           band_fill = true;
