@@ -32,8 +32,8 @@ Fiber g_main_fiber;
 Fiber* g_current = nullptr;
 std::unordered_map<uint32_t, Fiber*> g_owner;
 
-// The physical address (cached 0x8..., uncached 0xC...) of the whole RAM: 0x01FFFFFF only covered
-// 32 MB and the RAM is 64 MB now (0979fd8).
+// The physical address (cached 0x8..., uncached 0xC...) of the whole guest RAM (32 MB now; it was 64 MB
+// when this stopped masking with 0x01FFFFFF, 0979fd8).
 uint32_t Norm(uint32_t ea) { return (ea & 0x3FFFFFFFu) | 0x80000000u; }
 
 void SwitchTo(Fiber* target) {

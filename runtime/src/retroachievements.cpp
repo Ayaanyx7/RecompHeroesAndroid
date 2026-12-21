@@ -1307,11 +1307,15 @@ void RaFrame(PPCContext& ctx, uint8_t* base) {
     }
     for (auto& fn : work)
         fn();
-    if (g_client == nullptr)
-        return;
-    rc_client_do_frame(g_client);
-    if (g_dirty)
+    if (g_client != nullptr && g_dirty)
         Rebuild();
+}
+
+// Every VI retrace (devices.cpp, game thread): the sets count frames as the console's video fields, like
+// Dolphin, so a hit count keeps its time when the game draws one frame every 2 fields (2P at 30 FPS).
+void RaRetrace() {
+    if (g_client != nullptr)
+        rc_client_do_frame(g_client);
 }
 
 }  // namespace sh

@@ -128,7 +128,7 @@ Grep: `grep -n "STORYMANAGE" docs/re/funcs.txt`, address→unit: find `@unit a-b
   from block END (new block +8 = old +8, +0xC = old). RwMalloc fn_800125F0 -> sub_80012A94: <= 0x100 from
   the small tail, else from the list tail backwards. free fn_800126C8 -> sub_80012740: merges with +0xC
   (down) / +8 (up) neighbours when free (+0 or +4 set: a lone free block looks allocated); no range checks.
-- Extra guest RAM: kExtraRamSize 40 MB (64 total, both builds) at 0x81800000 committed, added at the first
+- Extra guest RAM: kExtraRamSize 8 MB (32 total, both builds; RA sets mask pointers & 0x1FFFFFF) at 0x81800000 committed, added at the first
   frame drawn (JoinExtraRam): fence 0x40 allocated at 0x81800000 (+0xC = old top block, top +8 = fence) + free
   block after it, appended at list tail.
 - Crash log (runtime main.cpp LogGuestStack): PPC back chain from r1, saved LR at caller frame +4.

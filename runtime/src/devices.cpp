@@ -949,6 +949,7 @@ void RequestEarlyRetrace() {
 }
 
 void VideoRetraceTick() {
+    RaRetrace();
     ModsCheatsTick();
     dol_interrupts_assert_vi_retrace(&g_irq);
     SiLatchPads();

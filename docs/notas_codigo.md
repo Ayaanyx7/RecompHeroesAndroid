@@ -44,7 +44,8 @@ twice (plat::ReserveGuest), PPC_HOST is base + ea: no 0xBFFFFFFF mask on every a
 ```
 Late stages leave the game heap little room (Lost Jungle: 2 MB free, biggest block 1.8 MB). At the
 first frame drawn, both builds give the heap the guest RAM above the console's 24 MB
-(kExtraRamSize, 40 MB: 64 MB in all; committed by MemoryInit, the game's OS still reports 24 MB): a block the heap
+(kExtraRamSize, 8 MB: 32 MB in all, never past 0x82000000: RetroAchievements sets mask the game's
+pointers with 0x1FFFFFF and big RwMallocs take this block's top; committed by MemoryInit, the game's OS still reports 24 MB): a block the heap
 (fn_80012994 / RwMalloc fn_800125F0 / free fn_800126C8) treats like its own. Heap: one free list
 in address order, head r13-0x6CB4 (0x8042C0AC), tail r13-0x6CB8 (0x8042C0A8); blocks of 0x20-byte
 headers {+0 prev free, +4 next free, +8 next block up, +0xC next block down, +0x10 size}, a block

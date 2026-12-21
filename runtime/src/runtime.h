@@ -20,9 +20,10 @@ namespace sh {
 
 // ---- memory.cpp ----
 constexpr uint32_t kMem1Size = 0x01800000u;
-// Guest RAM past the console's 24 MB (64 MB in all): the game's OS still sees 24 MB; JoinExtraRam
-// hands the rest to the game heap once it exists.
-constexpr uint32_t kExtraRamSize = 0x02800000u;
+// Guest RAM past the console's 24 MB (32 MB in all): the game's OS still sees 24 MB; JoinExtraRam
+// hands the rest to the game heap once it exists. Never past 0x82000000: RetroAchievements sets follow
+// the game's pointers with & 0x1FFFFFF (32 MB), and big RwMallocs are cut from the top of this block.
+constexpr uint32_t kExtraRamSize = 0x00800000u;
 constexpr uint32_t kGuestRamSize = kMem1Size + kExtraRamSize;
 constexpr uint32_t kGuestRamEnd = 0x80000000u + kGuestRamSize;  // first address past guest RAM
 constexpr uint32_t kLockedCacheSize = 0x4000u;
@@ -304,6 +305,7 @@ bool StageLangReplace(uint64_t hash, uint32_t w, uint32_t h, std::vector<uint8_t
 extern int g_lang_txd;        // last language given to SetModeSwitch (game order; its DOL texture dictionary)
 void PauseOptionsInit();      // pause_options.cpp
 void RaFrame(PPCContext& ctx, uint8_t* base);  // retroachievements.cpp, every frame
+void RaRetrace();                              // retroachievements.cpp, every VI retrace
 // main_menu_cards.cpp: our native cards in the main menu's movie (MAIN.ANM).
 enum MainCard { kMainCardExit, kMainCardAch, kNumMainCards };
 struct MainCardArt {
