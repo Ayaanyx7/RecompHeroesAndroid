@@ -1981,8 +1981,9 @@ const PxTex* px_tex(const std::string& key, const Tex& t, float k, int fit_w = 0
   return &(s_px[key] = r);
 }
 
-// The game's own lettering (sonic_font.png: the disc's sonic_e.prs, corrected; 16 x 16 cells of 24 x 24,
-// latin-1 code = cell, row 384 red = advance): s as one white picture, its caps on rows 5-20.
+// The game's own lettering (sonic_font: the disc's sonic_e.prs, corrected, built at start by the runtime's
+// disc_font.cpp; 16 x 16 cells of 24 x 24, latin-1 code = cell, row 384 red = advance): s as one white
+// picture, its caps on rows 5-20.
 const Tex* sonic_text(const std::string& s) {
   const Tex& at = image("sonic_font");
   if (at.state != 2 || at.rgba == nullptr || at.w < 384.f || at.h < 385.f)

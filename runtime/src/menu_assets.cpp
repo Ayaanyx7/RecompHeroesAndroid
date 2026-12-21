@@ -1,11 +1,13 @@
 // PC options menu art, handed to aurora's pc_menu.cpp (which only draws):
 // - images by name: custom\menu_assets\<file> (the player's edits) -> SonicHeroes.pak menu/<file>;
+//   sonic_font (the achievements popup's lettering) is built from the player's disc instead (disc_font.cpp);
 // - words in the game's title font, requested by (language, id, text): see MenuWord below;
 // - the game's subtitle font (font/a_euascii_0..2.png of the player's disc, via hd_font.cpp) at 4x and
 //   2x, white with the letter coverage in alpha, plus each cp1252 glyph's box.
 // Everything is cached for the life of the process (the menu uploads each image once). A thread
 // started at init decodes it all ahead, so the first opening does not wait for PNG decoding.
 #include "disc_assets.h"
+#include "disc_font.h"
 #include <aurora/recomp_bridge.h>
 #include "platform.h"
 #include "runtime.h"
@@ -383,7 +385,7 @@ Img& GetImage(const std::string& name) {
     // Button prompt icons (btn_ps_l1, btn_xb_x, ...): our own drawings in menu/buttons/.
     std::string file = FileOf(name) != nullptr ? FileOf(name) : "";
     // Achievements sign-in screen: the RetroAchievements logo (ra_*) and the Kimberley text glyphs.
-    if (file.empty() && (name.rfind("ra_", 0) == 0 || name.rfind("ach_head_", 0) == 0 || name == "kim_text" || name == "sonic_font"))
+    if (file.empty() && (name.rfind("ra_", 0) == 0 || name.rfind("ach_head_", 0) == 0 || name == "kim_text"))
         file = name + ".png";
     if (file.empty() && name.rfind("btn_", 0) == 0)
         file = "buttons/" + name + ".png";
@@ -397,6 +399,12 @@ Img& GetImage(const std::string& name) {
             BleedFar(im.rgba, im.w, im.h, 4);
     } else if (name.rfind("coop_", 0) == 0) {
         im.ok = LoadCoop(name, im);
+        if (im.ok)
+            BleedFar(im.rgba, im.w, im.h, 4);
+    } else if (name == "sonic_font") {  // the achievements popup's lettering: custom\menu_assets\sonic_font.png
+        // (modders) -> built from the player's disc (disc_font.cpp); never in the pak
+        im.ok = CustomLoad("menu_assets/sonic_font.png", im.rgba, im.w, im.h) ||
+                BuildSonicFontAtlas(g_game_dir, im.rgba, im.w, im.h);
         if (im.ok)
             BleedFar(im.rgba, im.w, im.h, 4);
     } else if (!file.empty()) {
@@ -574,7 +582,7 @@ void Preload() {
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
 #endif
     AuroraMenuImage im{};
-    for (const char* n : {"title_card", "background_standard", "background_standard_4_3", "options_background"})
+    for (const char* n : {"title_card", "background_standard", "background_standard_4_3", "options_background", "sonic_font"})
         CbImage(n, &im);
     AuroraMenuFont* f = new AuroraMenuFont{};
     CbFont(g_settings.hd_font, f);
