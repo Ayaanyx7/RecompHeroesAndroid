@@ -14,6 +14,7 @@
 
 #include <aurora/gfx.h>
 #include <aurora/imgui.h>
+#include <dolphin/gx/GXAurora.h>
 #include <dolphin/pad.h>
 #include <imgui.h>
 #include <SDL3/SDL.h>
@@ -912,6 +913,12 @@ float g_capSide = 0.f;     // bars of the frame shown
 float g_capSideReq = 0.f;  // bars when the readback was asked
 float g_capSideShown = 0.f;    // bars asked for the backdrop shown
 float g_capSideFailed = -1.f;  // bars a retake could not read: not tried again for them
+float g_capAspReq = 0.f, g_capAspShown = 0.f, g_capAspFailed = -1.f;  // the same for the framebuffer's w / h
+float content_aspect() {
+  u32 w = 0, h = 0;
+  AuroraGetRenderSize(&w, &h);
+  return h != 0u ? static_cast<float>(w) / static_cast<float>(h) : 0.f;
+}
 struct CapOut {
   std::vector<uint8_t> rgba;
   uint32_t w = 0, h = 0;
@@ -985,9 +992,13 @@ void blur_480(const std::vector<uint8_t>& src, uint32_t w, uint32_t h, CapOut& o
 }
 
 void capture_frame(double now) {
-  // Bars changed under the menu (aspect, 4:3 menus, video format): the frame is taken again.
-  const float bars = std::clamp(aurora_side_bars(), 0.f, 0.45f);
-  if (g_cap == Cap::Done && std::fabs(bars - g_capSideShown) > 1e-3f && std::fabs(bars - g_capSideFailed) > 1e-3f)
+  // The picture under the menu changed shape (side bars or the framebuffer's aspect: aspect option, 4:3
+  // menus, video format): the frame is taken again. A resize that lands after the readback was asked
+  // mismatches again, so it is taken once more.
+  const float bars = std::clamp(aurora_side_bars(), 0.f, 0.45f), asp = content_aspect();
+  const bool moved = std::fabs(bars - g_capSideShown) > 1e-3f || std::fabs(asp - g_capAspShown) > 1e-3f;
+  const bool failed = std::fabs(bars - g_capSideFailed) <= 1e-3f && std::fabs(asp - g_capAspFailed) <= 1e-3f;
+  if (g_cap == Cap::Done && moved && !failed)
     g_capRetake = true;
   // Taken only once it can act on it: one asked during a readback or blur is kept for after it.
   if (g_open && !g_closing && g_cap == Cap::Done && g_capRetake.exchange(false)) {
@@ -1002,6 +1013,7 @@ void capture_frame(double now) {
     if (++g_capFrames >= 4 && g_achShotId == 0) {  // not while an unlock's screenshot has the readback
       aurora_request_framebuffer_readback();
       g_capSideReq = std::clamp(aurora_side_bars(), 0.f, 0.45f);
+      g_capAspReq = content_aspect();
       g_cap = Cap::Wait;
       g_capT = now;
     }
@@ -1033,7 +1045,7 @@ void capture_frame(double now) {
       if (now - g_capT > 2.0) {
         g_cap = g_capRedo ? Cap::Done : Cap::Failed;  // no readback (unsupported surface format): the stock backdrop
         if (g_capRedo)
-          g_capSideFailed = g_capSideReq;  // the old backdrop stays
+          g_capSideFailed = g_capSideReq, g_capAspFailed = g_capAspReq;  // the old backdrop stays
         g_capRedo = false;
       }
     }
@@ -1053,6 +1065,7 @@ void capture_frame(double now) {
     }
     g_capSide = g_capOut.side;
     g_capSideShown = g_capSideReq;
+    g_capAspShown = g_capAspReq;
     g_cap = Cap::Done;
     g_capT = g_capRedo ? now - 1.0 : now;  // a new take shows at once, without the fade in
     g_capRedo = false;
@@ -1432,7 +1445,7 @@ void open_menu(const AuroraRecompMenu* m) {
   g_scrollTarget = 0.f;
   g_cap = g_live ? Cap::Idle : Cap::Arm;  // live: the game itself stays behind
   g_capRetake = false;  // this take covers it
-  g_capSideFailed = -1.f;
+  g_capSideFailed = g_capAspFailed = -1.f;
   g_capFrames = 0;
   g_capRedo = false;
   ++g_capGen;
