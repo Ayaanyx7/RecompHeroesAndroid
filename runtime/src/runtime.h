@@ -288,7 +288,6 @@ void ButtonIconsUpdate();        // button_icons.cpp: apply style (and auto-dete
 
 // ---- menus ----
 void OptionsHexInit();        // options_hex.cpp: PC hexagon
-void OptionsHexTitleFrame();
 void SyncGameLanguage(PPCContext& ctx, uint8_t* base);  // game language = the ini one, every frame
 // 0 en, 1 de, 2 fr, 3 es, 4 it; -1 not yet. Set by the game thread (SyncGameLanguage), read by the
 // GX thread (menus drawn there): atomic, and read once through GameLanguageOr.
@@ -315,6 +314,7 @@ struct MainCardArt {
 };
 // After each Expand2 (hle.cpp): MAIN.ANM gets every card that is on. Returns the new size.
 uint32_t MainMenuAfterExpand(PPCContext& ctx, uint8_t* base, uint32_t dst, uint32_t size);
+uint32_t OptionsAfterExpand(PPCContext& ctx, uint8_t* base, uint32_t dst, uint32_t size);  // options_hex.cpp
 // Index of the card's first FRAME label in the menu's label table (`obj`: ADV_MAINMENU); 0 if this
 // movie has no such card.
 uint32_t MainMenuCardLabels(uint32_t obj, MainCard card);
@@ -326,6 +326,8 @@ bool AchievementsReplace(uint32_t w, uint32_t h, const uint8_t* rgba, std::vecto
                          uint32_t& out_h);
 void AchievementsMenuMode(uint32_t obj, uint32_t mode);  // ADV_MAINMENU OnExec, every tick
 // Texture hook: the EXIT card's 4x art with HD menu words.
+bool OptionsPcReplace(uint32_t w, uint32_t h, const uint8_t* rgba, std::vector<uint8_t>& out, uint32_t& out_w,
+                      uint32_t& out_h);  // options_hex.cpp: PC hexagon title, HD
 bool MainExitReplace(uint32_t w, uint32_t h, const uint8_t* rgba, std::vector<uint8_t>& out, uint32_t& out_w,
                      uint32_t& out_h);
 

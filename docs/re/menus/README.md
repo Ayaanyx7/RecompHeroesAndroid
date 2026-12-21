@@ -69,7 +69,7 @@ cursor sin dibujar nada; A → segmento `exitent` → `ADV_WINDOW` Sí/No nativo
 por idioma, "No" por defecto) → Sí cierra, No vuelve a modo 5; B como el juego (título). Se borra la maqueta:
 `main_menu_exit.cpp` (arte/cursor fingido) y rol `kMainCard` de gxcore.
 
-**Fase 2 · Hexágono PC.** Parche de `OPTION.ANM`/`ADV_OPTION.TXD` (opciones §6): 3 objetos nuevos,
+**Fase 2 · Hexágono PC (hecha, 2026-12-21).** Parche de `OPTION.ANM`/`ADV_OPTION.TXD` (opciones §6): 3 objetos nuevos,
 desplazamiento −32 px de los hexágonos, segmento `pc`/`pced`, rejilla del juego (3,3) con ids
 [0,1,5,2,3,4], wrap de SetMode caso 6. Se borra la maqueta `kOpt*` de gxcore y el cursor fingido de
 `options_hex.cpp`.

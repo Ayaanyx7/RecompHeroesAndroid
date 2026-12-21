@@ -1,4 +1,5 @@
-// PC hexagon in the Options screen: fn_1_BF80 replaced by a 3+3 grid; A opens the PC menu.
+// PC hexagon in the Options screen, a native entry of its movie (OPTION.ANM, OptionsAfterExpand) on a
+// 3+3 grid (fn_1_BF80); A opens the PC menu.
 // Notas: docs/notas_codigo.md#options_hex
 #ifdef _WIN32
 #define NOMINMAX
@@ -15,10 +16,13 @@
 #endif
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <memory>
+#include <mutex>
 #include <string>
 #include <cstdint>
 #include <vector>
@@ -36,11 +40,6 @@ extern "C" uint32_t aurora_pcmenu_take_sounds();
 namespace gxruntime::gxcore {
 extern std::uint32_t g_hud_frame;
 extern std::uint32_t g_opt_alive_frame;
-extern bool g_opt_pc_selected;
-extern unsigned g_opt_title_slot;
-void set_opt_texture(unsigned slot, std::uint32_t w, std::uint32_t h, const std::uint8_t* rgba);
-void set_opt_texture_scaled(unsigned slot, std::uint32_t w, std::uint32_t h, const std::uint8_t* rgba, float scale);
-void set_opt_texture_mipped(unsigned slot, std::uint32_t w, std::uint32_t h, const std::uint8_t* rgba);
 std::vector<std::uint8_t> decode_texture(std::uint32_t format, std::uint32_t width, std::uint32_t height,
                                          const std::uint8_t* data, std::size_t size);
 std::vector<std::uint8_t> decode_ci(std::uint32_t format, std::uint32_t width, std::uint32_t height,
@@ -55,14 +54,32 @@ namespace gxc = gxruntime::gxcore;
 using namespace Gdiplus;
 #endif
 
-bool g_pc = false;  // PC hexagon selected
-
-
-void SetOption(PPCContext& ctx, uint8_t* base, uint32_t obj, uint32_t id) {
-    PlaySe(ctx, base, kSeCursor);
+// OPTION.ANM with the PC hexagon: its label table (advertiseD .data +0x3AB4, {3, 38 keys, keys}) gets
+// "pc" / "pced" (keys 38 / 39) in g_guest_scratch, as the main menu's (main_menu_cards.cpp, which
+// uses scratch 0x000-0x3B0).
+constexpr uint32_t kOptOrigLabels = 38;
+constexpr uint32_t kScOptKeys = 0x400;    // 40 x {char*, f32}
+constexpr uint32_t kScOptLabels = 0x540;  // 2 x 16 B
+constexpr uint32_t kScOptPairs = 0x560;   // fn_1_B03C table: the game's 5 key pairs (rodata +0xF48) + ours
+constexpr uint32_t kScOptName = 0x590;    // 16 B
+constexpr uint32_t kPcId = 5;
+uint32_t OptTable() {
+    const uint32_t d = g_rel_sec[1][6];
+    return d != 0 && sh::Read32(d + 0x3AB4u) == 3u ? d + 0x3AB4u : 0u;
+}
+bool OptExtended(uint32_t table) {
+    return sh::Read32(table + 8u) == sh::g_guest_scratch + kScOptKeys && sh::Read32(table + 4u) == kOptOrigLabels + 2u;
+}
+// The screen's movie has the PC hexagon (this load of OPTION.ANM was patched).
+bool PcNative(uint32_t obj) {
+    const uint32_t t = sh::Read32(obj + 0x38u);
+    return sh::g_guest_scratch != 0 && t != 0 && t == OptTable() && OptExtended(t);
+}
+// Selects hexagon `id`: the game's key pairs, or ours with the PC hexagon (id 5 = keys 38 / 39).
+void SelectOption(PPCContext& ctx, uint8_t* base, uint32_t obj, uint32_t id, bool native) {
     sh::Write32(obj + 0x94u, id);
-    ctx.r[3] = obj, ctx.r[4] = g_rel_sec[1][5] + 0xF48u, ctx.r[5] = id;
-    sub_9000B128(ctx, base);  // title of the option
+    ctx.r[3] = obj, ctx.r[4] = native ? sh::g_guest_scratch + kScOptPairs : g_rel_sec[1][5] + 0xF48u, ctx.r[5] = id;
+    sub_9000B128(ctx, base);  // fn_1_B03C: its selected loop and title
 }
 void Back(PPCContext& ctx, uint8_t* base, uint32_t obj) {
     ctx.r[3] = 0x803E774Cu;
@@ -596,23 +613,107 @@ void MakeTitle(std::vector<uint8_t>& rgba, uint32_t& w, uint32_t& h, const wchar
 
 namespace sh {
 namespace {
-// The PC SETTINGS title, plain and HD (kept: the slot is set again when "Fuente HD" changes).
+// The PC SETTINGS title, plain and HD (into the Options texture dictionary at each load, CurrentTitle).
 std::vector<uint8_t> g_title, g_title_hd;
 uint32_t g_title_w = 0, g_title_h = 0, g_title_hw = 0, g_title_hh = 0;
-int g_title_is_hd = -1;  // slots filled: -1 not yet (or again), 0 plain only, 1 plain + HD (slot 9)
 // Other languages: the same HD word the PC menu shows as its title (the game's title font cut from
 // the disc, menu_title_font.cpp), so both say the same in the same letters. The English one above is
 // cut from the disc's title letters (and its HD one is the pak's).
 const char* const kTitleText[5] = {"PC Settings", "PC-Einstellungen", "Options PC", "Opciones PC", "Opzioni PC"};
 std::vector<uint8_t> g_lang_title[5];
 uint32_t g_lang_title_w[5] = {}, g_lang_title_h[5] = {};
-int g_title_lang = -1;  // language slot 1 holds
 // With "Fuente HD" / a texture pack: pc_settings_title_hd_<lang>.png (tools/hd_pc_title_lang.py, the
 // English HD title's letters and style), loaded once; a custom\ one wins.
 const char* const kLangCode[5] = {"en", "de", "fr", "es", "it"};
 std::vector<uint8_t> g_lang_title_hd[5];
 uint32_t g_lang_title_hw[5] = {}, g_lang_title_hh[5] = {};
 bool g_lang_title_hd_tried[5] = {};
+
+// The PC hexagon's icon, as it goes into the Options texture dictionary.
+std::vector<uint8_t> g_icon;
+uint32_t g_icon_w = 0, g_icon_h = 0;
+
+// Width down to maxw (box filter on premultiplied texels), height in proportion.
+void FitWidth(std::vector<uint8_t>& rgba, uint32_t& w, uint32_t& h, uint32_t maxw) {
+    if (w <= maxw || h == 0)
+        return;
+    const uint32_t nw = maxw, nh = std::max(1u, uint32_t(std::lround(double(h) * maxw / w)));
+    std::vector<uint8_t> out(size_t(nw) * nh * 4u);
+    for (uint32_t y = 0; y < nh; ++y)
+        for (uint32_t x = 0; x < nw; ++x) {
+            const uint32_t x0 = x * w / nw, x1 = std::max(x0 + 1u, (x + 1u) * w / nw);
+            const uint32_t y0 = y * h / nh, y1 = std::max(y0 + 1u, (y + 1u) * h / nh);
+            double c[4] = {0, 0, 0, 0};
+            for (uint32_t sy = y0; sy < y1; ++sy)
+                for (uint32_t sx = x0; sx < x1; ++sx) {
+                    const uint8_t* q = &rgba[(size_t(sy) * w + sx) * 4u];
+                    const double a = q[3] / 255.0;
+                    c[0] += q[0] * a, c[1] += q[1] * a, c[2] += q[2] * a, c[3] += a;
+                }
+            uint8_t* d = &out[(size_t(y) * nw + x) * 4u];
+            const double n = double(x1 - x0) * (y1 - y0);
+            for (int k = 0; k < 3; ++k)
+                d[k] = c[3] > 0 ? uint8_t(std::min(255.0, c[k] / c[3] + 0.5)) : 0;
+            d[3] = uint8_t(std::min(255.0, c[3] / n * 255.0 + 0.5));
+        }
+    rgba.swap(out);
+    w = nw, h = nh;
+}
+
+// Transparent texels added right and below up to nw x nh (the game's rasters: whole 4x4 tiles).
+void PadTo(std::vector<uint8_t>& rgba, uint32_t& w, uint32_t& h, uint32_t nw, uint32_t nh) {
+    if (nw <= w && nh <= h)
+        return;
+    nw = std::max(nw, w), nh = std::max(nh, h);
+    std::vector<uint8_t> out(size_t(nw) * nh * 4u, 0);
+    for (uint32_t y = 0; y < h; ++y)
+        std::memcpy(&out[size_t(y) * nw * 4u], &rgba[size_t(y) * w * 4u], size_t(w) * 4u);
+    rgba.swap(out);
+    w = nw, h = nh;
+}
+
+// The title texture of the language being loaded: plain (in the dictionary) and HD (texture hook),
+// and its size in the movie's units (the game's title height).
+struct TitleArt {
+    std::vector<uint8_t> plain, hd;
+    uint32_t w = 0, h = 0, hw = 0, hh = 0;
+    float box_w = 0.f, box_h = 0.f;
+};
+std::mutex g_cur_title_mu;
+std::shared_ptr<const TitleArt> g_cur_title;
+
+bool LangTitleHd(int lang);
+std::shared_ptr<const TitleArt> CurrentTitle() {
+    auto t = std::make_shared<TitleArt>();
+    int lang = std::clamp(GameLanguageOr(g_settings.language), 0, 4);
+    if (lang != 0 && g_lang_title[lang].empty() &&
+        !MenuTitleWordCached(lang, "title", kTitleText[lang], g_lang_title[lang], g_lang_title_w[lang],
+                             g_lang_title_h[lang]))
+        lang = 0;  // no title font on this disc: the English title
+    if (lang != 0) {
+        // drawn at the plain title's height, whatever the word's resolution
+        t->plain = g_lang_title[lang], t->w = g_lang_title_w[lang], t->h = g_lang_title_h[lang];
+        t->box_h = float(g_title_h);
+        t->box_w = float(t->w) * float(g_title_h) / float(std::max(1u, t->h));
+        if (LangTitleHd(lang))
+            t->hd = g_lang_title_hd[lang], t->hw = g_lang_title_hw[lang], t->hh = g_lang_title_hh[lang];
+    } else {
+        t->plain = g_title, t->w = g_title_w, t->h = g_title_h;
+        t->box_w = float(g_title_w), t->box_h = float(g_title_h);
+        if (!g_title_hd.empty())
+            t->hd = g_title_hd, t->hw = g_title_hw, t->hh = g_title_hh;
+    }
+    if (t->w > 1024u)  // the dictionary's largest raster; the HD one goes through the texture hook
+        FitWidth(t->plain, t->w, t->h, 1024u);
+    // Whole 4x4 tiles: the plain one padded right and below, the HD one in proportion, the box too.
+    const uint32_t w0 = t->w, h0 = t->h;
+    PadTo(t->plain, t->w, t->h, (t->w + 3u) & ~3u, (t->h + 3u) & ~3u);
+    t->box_w *= float(t->w) / float(w0), t->box_h *= float(t->h) / float(h0);
+    if (!t->hd.empty())
+        PadTo(t->hd, t->hw, t->hh, uint32_t(std::lround(double(t->w) * t->hw / w0)),
+              uint32_t(std::lround(double(t->h) * t->hh / h0)));
+    return t;
+}
 
 bool LangTitleHd(int lang) {
     if (!g_lang_title_hd_tried[lang]) {
@@ -639,19 +740,20 @@ void OptionsHexInit() {
     std::vector<uint8_t> hd;
     uint32_t hw = 0, hh = 0;
     if (w == h) {
-        // settings_logo_hd.png: HD version of a square icon (mipmapped: drawn smaller than its size).
+        // settings_logo_hd.png: HD version of a square icon.
         if (CustomLoad("settings_logo_hd.png", hd, hw, hh) && hw == hh && hw > side) {
-            PadToQuad(hd, hw, hh);
-            gxc::set_opt_texture_mipped(0, hw, hh, hd.data());
+            rgba = std::move(hd), w = hw, h = hh;
             Log("custom: settings_logo_hd.png (%ux%u)", hw, hh);
-        } else {
-            PadToQuad(rgba, w, h);
-            gxc::set_opt_texture(0, w, h, rgba.data());
         }
+        PadToQuad(rgba, w, h);
     } else {
         CentreArt(rgba, w, h);  // generated / non-square art: centred on the hexagon whatever its margins
-        gxc::set_opt_texture(0, w, h, rgba.data());
     }
+    // One level in the menu's texture dictionary: about three texels per unit of its 104-unit quad.
+    FitWidth(rgba, w, h, 320);
+    PadTo(rgba, w, h, (w + 3u) & ~3u, (h + 3u) & ~3u);
+    g_icon = std::move(rgba);
+    g_icon_w = w, g_icon_h = h;
     // Title: custom\ file, else the pak's (drawn from the HD title), else cut from the disc's Options
     // title letters (its C and g are rough), else a plain font. Older versions saved that disc cut to
     // custom\: left unedited, it gives way to the pak's title (and the file is updated).
@@ -672,7 +774,7 @@ void OptionsHexInit() {
             MakeTitle(rgba, w, h);  // disc layout not recognised: plain font
         CustomSave("pc_settings_title.png", rgba, w, h);
     }
-    // pc_settings_title_hd.png: same title at a multiple of that size, drawn over the same area, while
+    // pc_settings_title_hd.png: same title at a multiple of that size, in its place (texture hook), while
     // a texture pack is on (next to the pack's 4x titles) or with "Fuente HD". A custom\ one always;
     // the pak's (CustomLoad falls back to it) only over the pak's own title (an edited one wins).
     std::vector<uint8_t> pak, pak_hd;
@@ -689,49 +791,124 @@ void OptionsHexInit() {
     }
     g_title = std::move(rgba);
     g_title_w = w, g_title_h = h;
-    g_title_is_hd = -1;
-    OptionsHexTitleFrame();
 }
 
-// Per frame: the title follows "Fuente HD" (and the texture packs). Both versions stay loaded, the
-// plain one in slot 1 and the HD one in slot 9, and gxcore is told which to draw: switching "Fuente
-// HD" with the Options screen up needs no new texels (gxcore reads them while it draws). The slots
-// are refilled only for another language, while the Options screen is not drawn (a language
-// change reloads it).
-void OptionsHexTitleFrame() {
-    if (g_title.empty())
-        return;
-    int lang = std::clamp(GameLanguageOr(g_settings.language), 0, 4);
-    if (lang != 0 && g_lang_title[lang].empty() &&
-        !MenuTitleWordCached(lang, "title", kTitleText[lang], g_lang_title[lang], g_lang_title_w[lang],
-                             g_lang_title_h[lang]))
-        lang = 0;  // no title font on this disc: the English title
-    const bool visible = gxc::g_opt_alive_frame != 0u && gxc::g_hud_frame - gxc::g_opt_alive_frame <= 3u;
-    if ((lang != g_title_lang || g_title_is_hd < 0) && !(g_title_is_hd >= 0 && visible)) {
-        g_title_lang = lang;
-        if (lang != 0) {
-            // drawn at the plain title's height, whatever the word's resolution
-            gxc::set_opt_texture_scaled(1, g_lang_title_w[lang], g_lang_title_h[lang], g_lang_title[lang].data(),
-                                        float(g_lang_title_h[lang]) / float(g_title_h));
-            g_title_is_hd = LangTitleHd(lang);
-            if (g_title_is_hd)
-                gxc::set_opt_texture_scaled(9, g_lang_title_hw[lang], g_lang_title_hh[lang],
-                                            g_lang_title_hd[lang].data(),
-                                            float(g_lang_title_hh[lang]) / float(g_title_h));
-        } else {
-            gxc::set_opt_texture(1, g_title_w, g_title_h, g_title.data());
-            g_title_is_hd = !g_title_hd.empty();
-            if (g_title_is_hd)
-                gxc::set_opt_texture_scaled(9, g_title_hw, g_title_hh, g_title_hd.data(),
-                                            float(g_title_hw) / float(g_title_w));
-        }
+// HD title over the plain one in the Options movie's texture (button_icons.cpp texture hook), with
+// "Fuente HD" or a texture pack on, as the game's own titles.
+bool OptionsPcReplace(uint32_t w, uint32_t h, const uint8_t* rgba, std::vector<uint8_t>& out, uint32_t& out_w,
+                      uint32_t& out_h) {
+    std::shared_ptr<const TitleArt> t;
+    {
+        std::lock_guard<std::mutex> lock(g_cur_title_mu);
+        t = g_cur_title;
     }
-    const bool hd_on = g_settings.hd_font || ModsTexturePacksLoaded() > 0;
-    gxc::g_opt_title_slot = hd_on && g_title_is_hd > 0 ? 9u : 1u;
+    if (!t || t->hd.empty() || w != t->w || h != t->h || !(g_settings.hd_font || ModsTexturePacksLoaded() > 0) ||
+        std::memcmp(rgba, t->plain.data(), t->plain.size()) != 0)
+        return false;
+    out = t->hd;
+    out_w = t->hw, out_h = t->hh;
+    return true;
+}
+
+// After Expand2: OPTION.ANM gets the PC hexagon (maestro_card.cpp AddEntry). Layout 3+3: every
+// hexagon and its icons 32 units left (the upper row's third place, 541.2, fits the 640 screen);
+// the PC hexagon right of Vibration, cloned from it, icon on the TV's quad (+30 %), title on the
+// selected title's place. In the old frames it takes the state of the hexagon on Vibration's place
+// (Audio's in Vibration's own submenu frames), leaving and coming back with the others; its selected
+// loop 'pc'..'pced' is a copy of Audio's, the speaker's pulse on its icon.
+// Notas: docs/notas_codigo.md#options_hex
+uint32_t OptionsAfterExpand(PPCContext& ctx, uint8_t* base, uint32_t dst, uint32_t size) {
+    using namespace sh::menu;
+    if (g_guest_scratch == 0 || size < 0x100u || size > 0x200000u || g_icon.empty() || g_title.empty())
+        return size;
+    const uint8_t* p = GuestPtr(dst, size);
+    if (p == nullptr || p[0] != 0xB1 || p[1] != 0x01 || p[2] != 0 || p[3] != 0)
+        return size;
+    static constexpr char kTag[] = "vib2eded";  // only OPTION.ANM has it
+    if (std::search(p, p + size, kTag, kTag + sizeof kTag) == p + size)
+        return size;
+    const uint32_t table = OptTable();
+    if (table == 0)
+        return size;
+    const uint32_t orig_keys = g_rel_sec[1][6] + 0x3984u;
+    if (OptExtended(table))  // reloaded with advertiseD still resident
+        RestoreLabels(table, orig_keys, kOptOrigLabels);
+    const uint32_t cap = Read32(table + 0x24u);
+    if (Read32(table + 4u) != kOptOrigLabels || Read32(table + 8u) != orig_keys || cap < size) {
+        Log("opciones: tabla de etiquetas inesperada, sin hexágono PC");
+        return size;
+    }
+    const auto t0 = std::chrono::steady_clock::now();
+    const std::shared_ptr<const TitleArt> title = CurrentTitle();
+    GuestFrame frame(ctx);
+    const uint32_t name = g_guest_scratch + kScOptName;
+    const uint32_t dict = CurrentTexDict(ctx, base);
+    const uint32_t model = IsRam(dict) ? FindTexture(ctx, base, dict, "option_007", name) : 0u;
+    if (!IsRam(model)) {
+        Log("opciones: sin diccionario de Opciones al cargar OPTION.ANM");
+        return size;
+    }
+    if ((!IsRam(FindTexture(ctx, base, dict, "option_pc0", name)) &&
+         !AddTexture(ctx, base, dict, model, "option_pc0", g_icon, g_icon_w, g_icon_h, name)) ||
+        (!IsRam(FindTexture(ctx, base, dict, "option_pc1", name)) &&
+         !AddTexture(ctx, base, dict, model, "option_pc1", title->plain, title->w, title->h, name))) {
+        Log("opciones: sin texturas del hexágono PC");
+        return size;
+    }
+    // Upper row: Audio 272.8, Vibration 407.0, PC 541.2 (after the shift); 134.2 apart.
+    constexpr float kStep = 439.0f - 304.8f;
+    const auto follow = [&](float dx) {
+        return std::vector<FollowRange>{
+            {0, 18, 6, dx, 0.f, true},        // opt: enters with Vibration
+            {19, 174, -1, 0.f, 0.f, false},   // the five selected loops: at rest
+            {175, 191, 6, dx, 0.f, true},     // audio2: leaves with Vibration
+            {192, 207, 4, dx + kStep, 0.f, true},  // vib2: Vibration goes up; Audio's place (o4) leaves
+            {208, 228, 2, dx, 0.f, true},     // lang2: o2 on Vibration's place
+            {229, 248, 2, dx, 0.f, true},     // file2
+            {249, 260, 6, dx, 0.f, true},     // audio2ed: back with Vibration
+            {261, 272, 4, dx + kStep, 0.f, true},  // vib2ed: back with Audio's place
+            {273, 284, 6, dx, 0.f, true},     // lang2ed
+        };
+    };
+    EntrySpec spec;
+    for (int32_t o = 2; o <= 15; ++o)
+        spec.shift.push_back(o);
+    for (int32_t o : {20, 21, 22, 23, 24, 26})
+        spec.shift.push_back(o);
+    spec.shift_dx = -32.f;
+    spec.tpl_labels = {"audio", "audioed"};
+    spec.new_labels = {"pc", "pced"};
+    spec.objs.push_back({6, nullptr, 0.f, 0.f, false, 33, 2, 2.f * kStep, 0.f, follow(kStep)});
+    spec.objs.push_back({5, "option_pc0", 104.f, 83.2f, false, 35, 3, 2.f * kStep, 0.f, follow(kStep)});
+    spec.objs.push_back({16, "option_pc1", title->box_w, title->box_h, true, 41, 16, 0.f, 0.f, {}});
+    spec.cursor = 15;
+    spec.cdx = 2.f * kStep, spec.cdy = 0.f;
+    spec.cursor_depth = 33;
+    std::string err;
+    const size_t n = AddEntry(GuestPtr(dst, cap), size, cap, spec, &err);
+    if (n == 0) {
+        Log("opciones: OPTION.ANM sin hexágono PC (%s)", err.c_str());
+        return size;
+    }
+    static const char* const kNames[2] = {"pc", "pced"};
+    ExtendLabels(table, g_guest_scratch + kScOptKeys, g_guest_scratch + kScOptLabels, kNames, 2);
+    const uint32_t pairs = g_guest_scratch + kScOptPairs, game = g_rel_sec[1][5] + 0xF48u;
+    for (uint32_t i = 0; i < 10u; ++i)
+        Write32(pairs + i * 4u, Read32(game + i * 4u));
+    Write32(pairs + 40u, kOptOrigLabels);
+    Write32(pairs + 44u, kOptOrigLabels + 1u);
+    {
+        std::lock_guard<std::mutex> lock(g_cur_title_mu);
+        g_cur_title = title;
+    }
+    Log("opciones: hexágono PC nativo en OPTION.ANM (%u → %zu B, %.1f ms)", size, n,
+        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+    return uint32_t(n);
 }
 }  // namespace sh
 
-// fn_1_BF80: Options screen selection, 3+3 grid with the PC hexagon (upper right).
+// fn_1_BF80: Options screen selection (mode 6). With the PC hexagon in the movie: the game's grid
+// helper on 3+3 cells (ids 0 1 5 / 2 3 4) and the key pairs with ours; else the game's 2+3.
 void hle_fn_1_BF80(PPCContext& ctx, uint8_t* base) {
     const uint32_t lr = ctx.lr;
     const uint32_t obj = ctx.r[3];
@@ -746,48 +923,37 @@ void hle_fn_1_BF80(PPCContext& ctx, uint8_t* base) {
             PlaySe(ctx, base, kSeBack);
     }
     gxc::g_opt_alive_frame = gxc::g_hud_frame != 0 ? gxc::g_hud_frame : 1;
+    const uint32_t grid = obj + 0x2CCu;
+    const bool native = PcNative(obj);
+    if (native && sh::Read32(grid + 0x80u) == 5u) {  // the screen's Create filled 0..4
+        static constexpr uint32_t kIds[6] = {0, 1, kPcId, 2, 3, 4};
+        for (uint32_t i = 0; i < 6u; ++i)
+            sh::Write32(grid + i * 4u, kIds[i]);
+        sh::Write32(grid + 0x80u, 6);
+        ctx.r[3] = grid, ctx.r[4] = sh::Read32(obj + 0x94u);
+        sub_90011ACC(ctx, base);  // the cell of the selected id
+    }
+    // SetMode(6) (back from the help window) takes the game's pair for the id: for ours that would
+    // be another loop. Put ours back before this frame is drawn.
+    if (native && sh::Read32(obj + 0x94u) == kPcId &&
+        (sh::Read32(obj + 0x70u) != kOptOrigLabels || sh::Read32(obj + 0x74u) != kOptOrigLabels + 1u))
+        SelectOption(ctx, base, obj, kPcId, true);
     ctx.r[3] = obj;
     sub_800A8120(ctx, base);
-    const uint32_t grid = obj + 0x2CCu;
-    const uint32_t cell = sh::Read32(grid + 0x84u);
-    if (!g_pc) {
-        // Upper right of the 3+3 grid: right from Rumble, up from Movie.
-        const bool fromRumble = cell == 1 && PadDir(ctx, base, kRight);
-        const bool fromMovie = cell == 4 && PadDir(ctx, base, kUp);
-        if (fromRumble || fromMovie) {
-            g_pc = true;
-            if (fromMovie) {
-                sh::Write32(grid + 0x84u, 1);
-                SetOption(ctx, base, obj, 1);  // the game's cursor waits on Rumble
-            } else {
-                PlaySe(ctx, base, kSeCursor);
-            }
-        } else {
-            ctx.r[3] = grid, ctx.r[4] = 2, ctx.r[5] = 3, ctx.r[6] = 0xFFFFFFFFu;
-            sub_90011B94(ctx, base);
-            const int32_t id = (int32_t)ctx.r[3];
-            if (id != -1 && (uint32_t)id != sh::Read32(obj + 0x94u))
-                SetOption(ctx, base, obj, (uint32_t)id);
-        }
-    } else if (PadDir(ctx, base, kLeft)) {
-        g_pc = false;  // back to Rumble
+    ctx.r[3] = grid, ctx.r[4] = native ? 3u : 2u, ctx.r[5] = 3, ctx.r[6] = 0xFFFFFFFFu;
+    sub_90011B94(ctx, base);
+    if (const int32_t moved = (int32_t)ctx.r[3]; moved != -1 && (uint32_t)moved != sh::Read32(obj + 0x94u)) {
         PlaySe(ctx, base, kSeCursor);
-    } else if (PadDir(ctx, base, kDown)) {
-        g_pc = false;  // down-left: Movie
-        sh::Write32(grid + 0x84u, 4);
-        SetOption(ctx, base, obj, 4);
+        SelectOption(ctx, base, obj, (uint32_t)moved, native);
     }
-    gxc::g_opt_pc_selected = g_pc;
 
     const Button button = PadButton(ctx, base);
     const uint32_t id = sh::Read32(obj + 0x94u);
     if (button == kBack) {
-        g_pc = false;
-        gxc::g_opt_pc_selected = false;
         Back(ctx, base, obj);
     } else if (button == kDecide) {
         PlaySe(ctx, base, kSeDecide);
-        if (g_pc) {
+        if (id == kPcId) {
             aurora_pcmenu_request_open();
         } else if (id == 0 || id == 1 || id == 3) {
             sh::Write32(obj + 0x2Cu, 1);
@@ -806,10 +972,8 @@ void hle_fn_1_BF80(PPCContext& ctx, uint8_t* base) {
             sh::Write32(obj + 0x60u, 0xB);
             sh::Write32(obj + 0x64u, 0x22);
             sh::Write32(obj + 0x68u, 0x23);
-        } else if (id == 5) {
-            Back(ctx, base, obj);
         }
-    } else if (button == kHelp && !g_pc) {
+    } else if (button == kHelp && id < kPcId) {  // the game has no help text for ours
         ctx.r[3] = obj, ctx.r[4] = sh::Read32(g_rel_sec[1][5] + 0x1018u + id * 4u);
         sub_800A8174(ctx, base);
     }
@@ -1014,8 +1178,6 @@ bool Restore(PPCContext& ctx, uint8_t* base, ScreenReload& r, uint32_t obj) {
         }
         return true;
     case 7:  // the new screen starts on Audio (like the game's own reload): the PC hexagon too
-        g_pc = false;
-        gxc::g_opt_pc_selected = false;
         return true;
     case 6:  // once on the stage list (5): stage, team and the frame of that stage
         if (m != 5u || want != 5u)

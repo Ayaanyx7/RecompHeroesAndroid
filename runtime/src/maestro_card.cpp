@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <map>
@@ -65,6 +66,7 @@ struct Item {
     std::array<uint8_t, 16> co{};         // 0x04 color multiplier
     std::array<uint8_t, 8> show{};        // 0x08 {visible, depth}
     std::array<uint8_t, 16> morph{};      // 0x10 morph
+    size_t at = 0;                        // where its matrix chunk is in the stream (scanned items)
 };
 
 bool SameField(const Item& a, const Item& b, uint32_t bit) {
@@ -300,6 +302,7 @@ struct Reader {
             size_t st = p;
             Matrix();
             if (!bad) std::memcpy(it.mtx.data(), b + st, kMtxSize);
+            it.at = st;
         }
         if (it.mask & 2) take(it.cm.data(), 16);
         if (it.mask & 4) take(it.co.data(), 16);
@@ -695,6 +698,344 @@ size_t AddCard(uint8_t* buf, size_t size, size_t cap, const CardSpec& spec, std:
     const size_t out_size = size + size_t(total);
     if (out_size > cap) return Fail(err, "buffer too small");
     std::vector<uint8_t> pb(buf, buf + size);
+    for (const auto& [at, v] : pat) Wr32(pb.data() + at, v);
+    std::stable_sort(ins.begin(), ins.end(), [](const Insert& a, const Insert& b) {
+        return a.at != b.at ? a.at < b.at : a.order < b.order;
+    });
+    std::vector<uint8_t> out;
+    out.reserve(out_size);
+    size_t cur = 0;
+    for (const Insert& i : ins) {
+        out.insert(out.end(), pb.begin() + ptrdiff_t(cur), pb.begin() + ptrdiff_t(i.at));
+        out.insert(out.end(), i.bytes.begin(), i.bytes.end());
+        cur = i.at;
+    }
+    out.insert(out.end(), pb.begin() + ptrdiff_t(cur), pb.end());
+    std::memcpy(buf, out.data(), out.size());
+    if (err) err->clear();
+    return out.size();
+}
+
+
+namespace {
+float PosX(const Item& it) { return std::bit_cast<float>(Le32(&it.mtx[kMtxPos])); }
+bool Visible(const Item& it) { return (it.mask & 8) && Le32(&it.show[0]) != 0; }
+
+// The path of a rep's first node (a rectangle) resized to w x h, from its left and top edges or about
+// its centre; the distances along the path follow.
+bool ResizeRep(std::vector<uint8_t>& rb, float w, float h, bool top_left) {
+    size_t p = 8;  // {ver, nodes}
+    if (rb.size() < p + 8 + 12 + 16 || !(Le32(&rb[p]) & 4)) return false;
+    p += 8;  // {has, node flag}
+    if (Le32(&rb[p]) != 0x1A1u) return false;
+    p += 12;
+    const uint32_t n = Le32(&rb[p + 4]);
+    p += 16;  // {1, nodes, flags, inset}
+    if (n < 2 || p + size_t(n) * 24 > rb.size()) return false;
+    auto at = [&](uint32_t i, int f) { return &rb[p + size_t(i) * 24 + 4 + size_t(f) * 4]; };
+    auto get = [&](uint32_t i, int f) { return std::bit_cast<float>(Le32(at(i, f))); };
+    float x0 = 1e30f, x1 = -1e30f, y0 = 1e30f, y1 = -1e30f;
+    for (uint32_t i = 0; i < n; i++) {
+        x0 = std::min(x0, get(i, 0)), x1 = std::max(x1, get(i, 0));
+        y0 = std::min(y0, get(i, 1)), y1 = std::max(y1, get(i, 1));
+    }
+    const float nx0 = top_left ? x0 : 0.5f * (x0 + x1 - w), ny1 = top_left ? y1 : 0.5f * (y0 + y1 + h);
+    float px = 0.f, py = 0.f, dist = 0.f;
+    for (uint32_t i = 0; i < n; i++) {
+        const float x = get(i, 0) - x0 < x1 - get(i, 0) ? nx0 : nx0 + w;
+        const float y = get(i, 1) - y0 < y1 - get(i, 1) ? ny1 - h : ny1;
+        if (i) dist += std::hypot(x - px, y - py);
+        Wr32(at(i, 0), std::bit_cast<uint32_t>(x));
+        Wr32(at(i, 1), std::bit_cast<uint32_t>(y));
+        Wr32(at(i, 4), std::bit_cast<uint32_t>(dist));
+        px = x, py = y;
+    }
+    return true;
+}
+}  // namespace
+
+size_t AddEntry(uint8_t* buf, size_t size, size_t cap, const EntrySpec& spec, std::string* err) {
+    if (!buf || spec.objs.empty()) return Fail(err, "bad arguments");
+    Scan s;
+    std::string why;
+    if (!ScanStream(buf, size, s, why)) return Fail(err, why);
+    for (const Label& l : s.labels)
+        if (l.type == 2 && l.name == spec.new_labels[0]) return Fail(err, "already patched");
+    int lab_idx[2];
+    for (int k = 0; k < 2; k++) {
+        lab_idx[k] = -1;
+        for (size_t i = 0; i < s.labels.size() && lab_idx[k] < 0; i++)
+            if (s.labels[i].type == 2 && s.labels[i].name == spec.tpl_labels[k]) lab_idx[k] = int(i);
+        if (lab_idx[k] < 0) return Fail(err, "template labels missing");
+    }
+    const int32_t f0 = s.labels[size_t(lab_idx[0])].value, f1 = s.labels[size_t(lab_idx[1])].value;
+    int32_t root_idx = -1;
+    for (size_t a = 0; a < s.anims.size() && root_idx < 0; a++)
+        if (s.anims[a].parent == -1) root_idx = int32_t(a);
+    if (root_idx < 0) return Fail(err, "no root anim");
+    Anim& A = s.anims[size_t(root_idx)];
+    const int32_t nfr = int32_t(A.frames.size());
+    if (!(0 < f0 && f0 < f1 && f1 < nfr) || A.cels.size() != A.frames.size())
+        return Fail(err, "template segment out of range");
+    const int32_t len = f1 - f0 + 1;
+    const int32_t nch = int32_t(s.children.size()), nrep = int32_t(s.reps.size());
+    const int32_t nobj = int32_t(spec.objs.size());
+    auto bad_obj = [&](int32_t o) { return o < 0 || o >= nch; };
+    if (bad_obj(spec.cursor)) return Fail(err, "few children");
+    for (int32_t o : spec.shift)
+        if (bad_obj(o)) return Fail(err, "few children");
+    for (const EntryObject& o : spec.objs) {
+        if (bad_obj(o.clone) || (o.give != -1 && bad_obj(o.give))) return Fail(err, "few children");
+        for (const FollowRange& r : o.follow)
+            if ((r.src != -1 && bad_obj(r.src)) || r.k0 < 0 || r.k1 >= nfr || r.k0 > r.k1)
+                return Fail(err, "bad follow range");
+    }
+
+    std::vector<uint8_t> pb(buf, buf + size);
+    // room for the entry: every root keyframe of those objects moved
+    const std::set<int32_t> shift(spec.shift.begin(), spec.shift.end());
+    if (spec.shift_dx != 0.f)
+        for (Frame& fr : A.frames)
+            for (Item& it : fr.items)
+                if ((it.mask & 1) && shift.count(it.obj)) {
+                    Move(it.mtx, spec.shift_dx, 0.f);
+                    std::memcpy(pb.data() + it.at, it.mtx.data(), kMtxSize);
+                }
+
+    // reps + children
+    std::vector<uint8_t> new_reps, new_children;
+    int32_t reps_added = 0;
+    for (const EntryObject& o : spec.objs) {
+        const Child& c = s.children[size_t(o.clone)];
+        std::vector<uint8_t> cb(buf + c.start, buf + c.end);
+        if (o.tex) {
+            std::set<uint32_t> used;
+            for (size_t at : c.shapes) used.insert(Le32(buf + at));
+            if (used.size() != 1) return Fail(err, "entry object without a single rep");
+            const uint32_t rep = *used.begin();
+            if (rep >= uint32_t(nrep) || s.reps[rep].names.empty()) return Fail(err, "entry rep without texture");
+            const Rep& r = s.reps[rep];
+            std::vector<uint8_t> rb(buf + r.start, buf + r.end);
+            const size_t tl = std::strlen(o.tex) + 1;
+            for (const auto& [at, n] : r.names) {
+                if (tl > n) return Fail(err, "texture name too long");
+                uint8_t* d = rb.data() + (at - r.start);
+                std::memset(d, 0, n);
+                std::memcpy(d, o.tex, tl);
+            }
+            if (o.w > 0.f && o.h > 0.f && !ResizeRep(rb, o.w, o.h, o.top_left)) return Fail(err, "entry rep path");
+            new_reps.insert(new_reps.end(), rb.begin(), rb.end());
+            for (size_t at : c.shapes) Wr32(cb.data() + (at - c.start), uint32_t(nrep + reps_added));
+            reps_added++;
+        }
+        new_children.insert(new_children.end(), cb.begin(), cb.end());
+    }
+
+    // the sources' state in every existing frame
+    std::set<int32_t> srcs;
+    for (const EntryObject& o : spec.objs)
+        for (const FollowRange& r : o.follow)
+            if (r.src >= 0) srcs.insert(r.src);
+    std::vector<State> snap(static_cast<size_t>(nfr));
+    {
+        State st;
+        for (int32_t k = 0; k < nfr; k++) {
+            Apply(st, A.frames[size_t(k)].items);
+            for (int32_t o : srcs)
+                if (auto it = st.find(o); it != st.end()) snap[size_t(k)][o] = it->second;
+        }
+    }
+    // the new objects in the existing frames: deltas of the state each one takes, frame by frame
+    std::vector<std::vector<Item>> added(static_cast<size_t>(nfr));
+    for (int32_t i = 0; i < nobj; i++) {
+        const EntryObject& o = spec.objs[size_t(i)];
+        const int32_t id = nch + i;
+        std::vector<std::pair<float, float>> xr(o.follow.size(), {1e30f, -1e30f});
+        for (size_t q = 0; q < o.follow.size(); q++) {
+            const FollowRange& r = o.follow[q];
+            if (r.src < 0) continue;
+            for (int32_t k = r.k0; k <= r.k1; k++)
+                if (auto f = snap[size_t(k)].find(r.src); f != snap[size_t(k)].end() && (f->second.mask & 1) &&
+                                                          Visible(f->second))
+                    xr[q].first = std::min(xr[q].first, PosX(f->second)),
+                    xr[q].second = std::max(xr[q].second, PosX(f->second));
+        }
+        Item cur = ShowItem(id, 0, -666), prev;
+        prev.obj = id;
+        for (int32_t k = 0; k < nfr; k++) {
+            size_t q = 0;
+            while (q < o.follow.size() && !(o.follow[q].k0 <= k && k <= o.follow[q].k1)) q++;
+            if (q < o.follow.size() && o.follow[q].src >= 0) {
+                const FollowRange& r = o.follow[q];
+                if (auto f = snap[size_t(k)].find(r.src); f != snap[size_t(k)].end()) {
+                    Item d = f->second;
+                    d.obj = id;
+                    d.mask &= 0x0Fu;
+                    if (d.mask & 1) {
+                        float p = 1.f;
+                        if (r.converge && xr[q].second - xr[q].first > 1e-3f)
+                            p = std::clamp((PosX(d) - xr[q].first) / (xr[q].second - xr[q].first), 0.f, 1.f);
+                        Move(d.mtx, r.dx * p, r.dy * p);
+                    }
+                    if (d.mask & 8) Wr32(&d.show[4], uint32_t(o.depth));
+                    for (uint32_t bit : kBits)
+                        if (d.mask & bit) CopyField(cur, d, bit);
+                    cur.mask |= d.mask;
+                }
+            }
+            Item out;
+            out.obj = id;
+            for (uint32_t bit : kBits)
+                if ((cur.mask & bit) && (!(prev.mask & bit) || !SameField(cur, prev, bit))) {
+                    out.mask |= bit;
+                    CopyField(out, cur, bit);
+                }
+            if (out.mask) {
+                added[size_t(k)].push_back(out);
+                for (uint32_t bit : kBits)
+                    if (out.mask & bit) CopyField(prev, out, bit);
+                prev.mask |= out.mask;
+            }
+        }
+    }
+
+    // the new segment: the template's, with the given objects' items on the new ones
+    std::vector<std::vector<Item>> seg(static_cast<size_t>(len));
+    for (int32_t j = 0; j < len; j++)
+        for (const Item& it : A.frames[size_t(f0 + j)].items) {
+            int32_t gi = -1;
+            for (int32_t i = 0; i < nobj && gi < 0; i++)
+                if (spec.objs[size_t(i)].give == it.obj) gi = i;
+            if (gi >= 0) {
+                const EntryObject& o = spec.objs[size_t(gi)];
+                Item t = Twin(it, nch + gi, true, o.gdx, o.gdy);
+                if (t.mask & 8) Wr32(&t.show[4], uint32_t(o.depth));
+                seg[size_t(j)].push_back(t);
+            } else if (it.obj == spec.cursor) {
+                Item t = Twin(it, it.obj, true, spec.cdx, spec.cdy);
+                if (t.mask & 8) Wr32(&t.show[4], uint32_t(spec.cursor_depth));
+                seg[size_t(j)].push_back(t);
+            } else {
+                seg[size_t(j)].push_back(it);
+            }
+        }
+    // its first frame: the state the template starts from (with its first frame on it), whatever the
+    // frames before (submenus included) left (the game replays deltas from frame 0)
+    {
+        State all, want;
+        for (int32_t k = 0; k < nfr; k++) {
+            Apply(all, A.frames[size_t(k)].items);
+            Apply(all, added[size_t(k)]);
+            if (k == f0 - 1) want = all;
+        }
+        Apply(want, seg[0]);
+        State have = all;
+        Apply(have, seg[0]);
+        std::vector<Item> fix;
+        for (const auto& [o, w] : want) {
+            auto hi = have.find(o);
+            Item f;
+            f.obj = o;
+            for (uint32_t bit : kBits)
+                if ((w.mask & bit) && (hi == have.end() || !(hi->second.mask & bit) || !SameField(w, hi->second, bit))) {
+                    f.mask |= bit;
+                    CopyField(f, w, bit);
+                }
+            if (f.mask) fix.push_back(f);
+        }
+        seg[0].insert(seg[0].end(), fix.begin(), fix.end());
+    }
+
+    // new bytes (sizes as in AddCard)
+    std::vector<uint8_t> new_labels;
+    for (int k = 0; k < 2; k++) {
+        size_t n = std::strlen(spec.new_labels[size_t(k)]) + 1;
+        Put32(new_labels, uint32_t(n));
+        new_labels.insert(new_labels.end(), spec.new_labels[size_t(k)], spec.new_labels[size_t(k)] + n);
+        Put32(new_labels, 2);
+        Put32(new_labels, uint32_t(nfr + s.labels[size_t(lab_idx[k])].value - f0));
+    }
+    std::vector<uint8_t> new_cels;
+    for (int32_t j = 0; j < len; j++) {
+        int32_t lab = -1;
+        for (int k = 0; k < 2; k++)
+            if (A.cels[size_t(f0 + j)].label == lab_idx[k]) lab = int32_t(s.labels.size()) + k;
+        Put32(new_cels, uint32_t(lab));
+        Put32(new_cels, uint32_t(nfr + j));
+        Put32(new_cels, 0);
+        Put32(new_cels, uint32_t(-1));
+    }
+    struct Insert {
+        size_t at;
+        int order;
+        std::vector<uint8_t> bytes;
+    };
+    std::vector<Insert> ins;
+    std::vector<std::pair<size_t, uint32_t>> pat;
+    int64_t frames_delta = 0, size_delta = 0;
+    for (int32_t k = 0; k < nfr; k++) {
+        const auto& ex = added[size_t(k)];
+        if (ex.empty()) continue;
+        const Frame& fr = A.frames[size_t(k)];
+        std::vector<uint8_t> x;
+        for (const Item& it : ex) Serialize(it, x);
+        int64_t dsz = int64_t(x.size()) - 12 * int64_t(CountMatrices(ex));
+        frames_delta += int64_t(x.size());
+        size_delta += dsz;
+        pat.emplace_back(fr.size_at, uint32_t(int64_t(fr.size) + dsz));
+        pat.emplace_back(fr.nitems_at, uint32_t(fr.items.size() + ex.size()));
+        ins.push_back({fr.end, 0, std::move(x)});
+    }
+    std::vector<uint8_t> new_frames;
+    for (int32_t j = 0; j < len; j++) {
+        const Frame& src = A.frames[size_t(f0 + j)];
+        std::vector<uint8_t> x, xs;
+        for (const Item& it : seg[size_t(j)]) Serialize(it, x);
+        for (const Item& it : src.items) Serialize(it, xs);
+        int64_t dsz = int64_t(x.size()) - int64_t(xs.size()) -
+                      12 * (int64_t(CountMatrices(seg[size_t(j)])) - int64_t(CountMatrices(src.items)));
+        size_t start = new_frames.size();
+        PutF32(new_frames, float(double(nfr + j) / 60.0));
+        Put32(new_frames, 0x1B0);
+        Put32(new_frames, uint32_t(int64_t(src.size) + dsz));
+        Put32(new_frames, kRwVersion);
+        new_frames.insert(new_frames.end(), src.hdr, src.hdr + 8);
+        Put32(new_frames, uint32_t(seg[size_t(j)].size()));
+        new_frames.insert(new_frames.end(), x.begin(), x.end());
+        size_delta += int64_t(new_frames.size() - start) - 12 * int64_t(CountMatrices(seg[size_t(j)]));
+    }
+    frames_delta += int64_t(new_frames.size());
+    pat.emplace_back(s.nlabels_at, uint32_t(s.labels.size() + 2));
+    pat.emplace_back(s.scene_size_at, Le32(buf + s.scene_size_at) + uint32_t(new_reps.size() + new_children.size()));
+    pat.emplace_back(s.nchildren_at, uint32_t(nch + nobj));
+    pat.emplace_back(s.nreps_at, uint32_t(nrep + reps_added));
+    pat.emplace_back(A.ncels_at, uint32_t(nfr + len));
+    pat.emplace_back(A.size_at, uint32_t(int64_t(Le32(buf + A.size_at)) + size_delta));
+    pat.emplace_back(A.nframes_at, uint32_t(nfr + len));
+    ins.push_back({s.labels_end, 0, std::move(new_labels)});
+    ins.push_back({s.reps_end, 0, std::move(new_reps)});
+    ins.push_back({s.children_end, 0, std::move(new_children)});
+    ins.push_back({A.cels_end, 0, std::move(new_cels)});
+    ins.push_back({A.end, 1, std::move(new_frames)});
+    // nested anims of the copies
+    std::vector<uint8_t> new_anims;
+    uint32_t n_new_anims = 0;
+    for (int32_t i = 0; i < nobj; i++)
+        for (const Anim& x : s.anims)
+            if (x.parent == root_idx && x.pos == spec.objs[size_t(i)].clone) {
+                size_t at = new_anims.size();
+                new_anims.insert(new_anims.end(), buf + x.ncels_at, buf + x.end);
+                Wr32(new_anims.data() + at + (x.pos_at - x.ncels_at), uint32_t(nch + i));
+                n_new_anims++;
+            }
+    pat.emplace_back(s.nanims_at, uint32_t(s.anims.size() + n_new_anims));
+    ins.push_back({s.end, 2, std::move(new_anims)});
+    int64_t total = 0;
+    for (const Insert& i : ins) total += int64_t(i.bytes.size());
+    pat.emplace_back(4, uint32_t(int64_t(Le32(buf + 4)) + total - (frames_delta - size_delta)));
+
+    const size_t out_size = size + size_t(total);
+    if (out_size > cap) return Fail(err, "buffer too small");
     for (const auto& [at, v] : pat) Wr32(pb.data() + at, v);
     std::stable_sort(ins.begin(), ins.end(), [](const Insert& a, const Insert& b) {
         return a.at != b.at ? a.at < b.at : a.order < b.order;

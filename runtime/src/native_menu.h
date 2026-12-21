@@ -28,6 +28,40 @@ struct CardSpec {
 // Returns the new size, or 0 with buf untouched (already patched, bad stream, cap too small).
 size_t AddCard(uint8_t* buf, size_t size, size_t cap, const CardSpec& spec, std::string* err);
 
+// An entry added to a menu whose cursor is one shared object moved by each segment (the Options
+// hexagons: docs/re/menus/opciones_hexagonos.md 6). Objects are root children copied from existing
+// ones; in the existing frames each one's state is taken from another object's, frame by frame; a
+// new segment, copy of a template one, gives the template's items of some objects to the new ones.
+struct FollowRange {
+    int32_t k0, k1;  // root frames, inclusive
+    int32_t src;     // object whose state is taken; -1: the previous frame's state is kept
+    float dx, dy;    // offset of its matrix
+    // Offset scaled by the source's progress across its x range in these frames (0 at its leftmost
+    // x): an entry further right than its source leaves and comes back with the others.
+    bool converge;
+};
+struct EntryObject {
+    int32_t clone;     // root child copied (record and nested anim)
+    const char* tex;   // texture of its own rep (copy of the source's); nullptr: the source's rep
+    float w, h;        // that rep's path (a rectangle) resized to w x h; 0: as the source's
+    bool top_left;     // resized from its left and top edges (a title), else about its centre
+    int32_t depth;     // its depth (the shown flag comes from what it follows)
+    int32_t give;      // template object whose items it takes in the new segment (-1: none)
+    float gdx, gdy;    // offset of those items
+    std::vector<FollowRange> follow;  // existing frames (outside the ranges: hidden, then held)
+};
+struct EntrySpec {
+    std::vector<int32_t> shift;  // objects moved by shift_dx in every root frame (room for the entry)
+    float shift_dx;
+    std::array<const char*, 2> tpl_labels;  // template segment: first and last FRAME labels
+    std::array<const char*, 2> new_labels;
+    std::vector<EntryObject> objs;
+    int32_t cursor;  // shared cursor object: its template items moved by (cdx, cdy), depth cursor_depth
+    float cdx, cdy;
+    int32_t cursor_depth;
+};
+size_t AddEntry(uint8_t* buf, size_t size, size_t cap, const EntrySpec& spec, std::string* err);
+
 // ---- guest helpers (native_menu.cpp) ----
 // Own stack frame for direct guest calls from a wrap or HLE (the helpers below open their own).
 struct GuestFrame {

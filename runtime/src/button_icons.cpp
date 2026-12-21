@@ -1066,6 +1066,8 @@ bool ReplaceEditable(uint64_t hash, uint32_t w, uint32_t h, const uint8_t* rgba,
                      uint32_t& out_w, uint32_t& out_h) {
     if (sh::MainExitReplace(w, h, rgba, out, out_w, out_h))  // main menu EXIT card (main_menu_exit.cpp)
         return true;
+    if (sh::OptionsPcReplace(w, h, rgba, out, out_w, out_h))  // Options PC hexagon title (options_hex.cpp)
+        return true;
     if (sh::AchievementsReplace(w, h, rgba, out, out_w, out_h))  // EXTRA Achievements card (extra_achievements.cpp)
         return true;
     if (sh::StageLangReplace(hash, w, h, out, out_w, out_h))  // language changed in a stage (stage_language.cpp)

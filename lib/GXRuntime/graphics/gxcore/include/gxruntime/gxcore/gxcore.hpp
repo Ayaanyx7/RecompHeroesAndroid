@@ -88,13 +88,9 @@ inline constexpr unsigned kWatchMax = 8;
 extern std::uint64_t g_watch_hash[kWatchMax];
 extern std::uint32_t g_watch_seen[kWatchMax];
 extern unsigned g_watch_count;
-// Options screen PC hexagon (runtime options_hex.cpp): the game's 5 option hexagons are laid out
-// 3+3 and a 6th one (PC options) is drawn with the game's own hexagon art plus our icon.
+// Options screen (runtime options_hex.cpp; the PC hexagon is part of the game's movie there).
 extern std::uint32_t g_opt_alive_frame;  // g_hud_frame when the options selection last ran
-extern bool g_opt_pc_selected;           // cursor on the PC hexagon
-extern unsigned g_opt_title_slot;        // the PC hexagon's title: plain (1) or HD (9) art
-// slot 0: icon (RGBA8), slot 1: title shown while the PC hexagon is selected,
-// slot 2: pause menu "Options" word, slot 3: pause menu box art one line taller.
+// RGBA8 art: slot 2 pause menu "Options" word, slot 3 pause menu box art one line taller.
 // In-stage pause menu Options line (runtime pause_options.cpp): the game's box art and its
 // Restart / Quit words are recognised by their texel addresses (physical) while the game's pause
 // cursor runs; the box is drawn one line taller, "Options" in the Quit line, Quit one line lower.
@@ -109,8 +105,6 @@ void set_opt_texture(unsigned slot, std::uint32_t w, std::uint32_t h, const std:
 // Same, the texture keeping its exact width (no rounding up to whole tiles: art that maps 1:1 on a
 // game sprite of that width).
 void set_opt_texture_exact(unsigned slot, std::uint32_t w, std::uint32_t h, const std::uint8_t* rgba);
-// Same with a mip chain (art drawn smaller than its size, e.g. an HD icon): trilinear.
-void set_opt_texture_mipped(unsigned slot, std::uint32_t w, std::uint32_t h, const std::uint8_t* rgba);
 // Texture filtering: smooth = always bilinear/trilinear (+anisotropy); false = game filters.
 extern bool g_texture_smooth;
 // Full-screen videos in 4:3 with side bars (else zoomed to fill a wider window).

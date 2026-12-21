@@ -477,10 +477,6 @@ struct PlanTexture {
 // host bytes (converted by the substrate's GX codecs at upload).
 enum : std::uint8_t {
   kOptNone = 0,
-  kOptHexBottom,    // option hexagon, lower row
-  kOptHexTopFirst,  // first upper-row hexagon of the frame (the PC hexagon is drawn before it)
-  kOptHex,          // other upper-row hexagon
-  kOptIcon,         // icon on the last hexagon
   kOptTitle,        // selected option's title
   kPauseHead,       // pause menu box art (drawn one line taller)
   kPauseQuit,       // pause menu Quit word ("Options" drawn in its place, Quit one line lower)

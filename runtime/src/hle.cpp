@@ -859,7 +859,23 @@ void hook_Expand2__FPvPv(PPCContext& ctx, uint8_t* base) {
 void hle_Expand2__FPvPv(PPCContext& ctx, uint8_t* base) {
     const uint32_t dst = ctx.r[4], lr = ctx.lr;
     const uint32_t n = Prs(ctx, base, ctx.r[3], dst, nullptr);
-    ctx.r[3] = sh::MainMenuAfterExpand(ctx, base, dst, n);  // MAIN.ANM: the EXIT card
+    uint32_t m = sh::MainMenuAfterExpand(ctx, base, dst, n);  // MAIN.ANM: the EXIT card
+    m = sh::OptionsAfterExpand(ctx, base, dst, m);           // OPTION.ANM: the PC hexagon
+    // Debug: SH_DUMP_ANM=<dir> writes every Rt2dMaestro stream as the game reads it (maestro.py).
+    static const char* s_dump = std::getenv("SH_DUMP_ANM");
+    if (s_dump != nullptr && m >= 16u) {
+        const uint8_t* p = sh::GuestPtr(dst, m);
+        if (p != nullptr && p[0] == 0xB1 && p[1] == 0x01 && p[2] == 0 && p[3] == 0) {
+            static unsigned s_n = 0;
+            char path[512];
+            std::snprintf(path, sizeof path, "%s/anm_%03u_%u.bin", s_dump, s_n++, m);
+            if (FILE* f = std::fopen(path, "wb")) {
+                std::fwrite(p, 1, m, f);
+                std::fclose(f);
+            }
+        }
+    }
+    ctx.r[3] = m;
     ctx.lr = lr;
 }
 #endif

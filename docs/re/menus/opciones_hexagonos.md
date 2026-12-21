@@ -268,6 +268,18 @@ disco del jugador, nada empaquetado) y que su EasySelect lo maneje con un id 5.
    memoria guest propia + `{"pc",0}`, `{"pced",0}` (índices 38, 39) y escribir da+0x3AB4+4 = 40,
    +8 = puntero nuevo (`sub_8012D080` rellena los frames por nombre; B03C y EasySelect leen +8).
 
+### 6.1b Hecho (2026-12-21)
+
+`options_hex.cpp` `OptionsAfterExpand` + `maestro_card.cpp` `AddEntry` (genérico: objetos copiados que
+siguen el estado de otro por rangos de fotogramas, con desplazamiento convergente, y segmento nuevo
+copia de otro). Diferencias con el plan: sin foto completa en kf 285 (basta la corrección del primer
+fotograma: lo que deja cualquier segmento ⊕ el primer fotograma de `audio`); el icono hace el pulso de
+Audio (sin giro); texturas RGBA8 añadidas al diccionario (`AddTexture`, como SALIR), no al TXD del .one;
+claves en `g_guest_scratch` 0x400-0x5A0. Rangos que sigue: 0-18 Vib (T6), 175-191 T6, 192-207 T4 (hueco
+de Audio) +2 pasos, 208-248 T2, 249-260 T6, 261-272 T4, 273-284 T6; 19-174 quieto. Verificado: ANM
+releído con `maestro.py` (48 hijos, 42 etiquetas, 315 fotogramas, fin exacto), MAIN.ANM idéntico,
+submenús, Datos, 5 idiomas en vivo, 16:9↔4:3 en vivo, Fuente HD.
+
 ### 6.2 Código (hooks)
 
 | Dónde | Qué |

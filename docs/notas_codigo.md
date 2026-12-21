@@ -240,11 +240,18 @@ HUD digits). A texture asked before its turn is built there and then, as before.
 PC options as a native entry of the game's Options screen.
 
 The Options screen (REL module 1) lays out 5 hexagons (Audio, Rumble / Game Data, Language,
-Movie) and moves its cursor with a 2+3 grid helper. fn_1_BF80 is its per-frame selection logic;
-it is replaced here (config/recomp.ini [hle]) by the same logic on a 3+3 grid whose third upper
-cell is the PC hexagon: the game's cursor stays on Rumble underneath while it is selected, and A
-opens the PC options menu. gxcore lays the hexagons out 3+3 and draws the PC one with the game's
-own hexagon art plus our icon (and our title while selected).
+Movie) and moves its cursor with a 2+3 grid helper. The PC hexagon is part of the screen's own
+movie: OptionsAfterExpand (Expand2 hook, as the main menu's cards) patches OPTION.ANM at each load
+(maestro_card.cpp AddEntry): every hexagon 32 units left, 3 new objects (hexagon cloned from
+Vibration, icon on a copy of the TV's quad +30 %, title on a copy of the selected title's place),
+which take the state of the hexagon on Vibration's place in the existing frames (submenus and
+exits included), and a new selected loop 'pc'..'pced' copied from Audio's. Its art (icon, title,
+HD title) goes into the Options texture dictionary as option_pc0 / option_pc1 (the HD title over
+the plain one through the texture hook, with "Fuente HD" or a pack). The label table at advertiseD
+.data +0x3AB4 gets keys 38/39 in guest scratch. fn_1_BF80 is replaced (config/recomp.ini [hle]) by
+the same logic on the game's grid helper with 3+3 cells, ids 0 1 5 / 2 3 4, and the key pairs of
+fn_1_B03C plus ours; A on id 5 opens the PC options menu. Nothing is drawn by gxcore any more.
+SH_DUMP_ANM=<dir> writes every Maestro stream as the game reads it (maestro.py).
 
 Options object (r3): +0x2C state, +0x44/+0x48/+0x60..+0x6C submenu request, +0x94 option id,
 +0x2CC cursor grid (ids[], +0x80 count, +0x84 cell, +0x88 wrap).

@@ -147,7 +147,6 @@ void PcMenuInit() {
 }
 
 void PcMenuFrame() {
-    OptionsHexTitleFrame();
     aurora_pcmenu_set_options_screen(false);  // the PC hexagon is the entry there now
     // PC menu up in a stage: the game's 2D (pause box, HUD) is left out of the frames, so the
     // menu's blurred backdrop is the scene alone. On the Options screen everything is 2D: kept.

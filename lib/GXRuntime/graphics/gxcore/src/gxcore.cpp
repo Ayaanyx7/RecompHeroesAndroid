@@ -35,8 +35,6 @@ std::uint64_t g_watch_hash[kWatchMax] = {};
 std::uint32_t g_watch_seen[kWatchMax] = {};
 unsigned g_watch_count = 0;
 std::uint32_t g_opt_alive_frame = 0;
-bool g_opt_pc_selected = false;
-unsigned g_opt_title_slot = 1;
 PauseOpt g_pause_opt;
 namespace {
 // PE pixel format (BP 0x43 bits 0-2): only RGBA6_Z24 (1) keeps alpha in the EFB (Dolphin
@@ -52,18 +50,15 @@ bool efb_has_alpha(bool zcontrol_valid, std::uint32_t zcontrol) {
   static const bool dolphin = std::getenv("SH_EFB_NO_ALPHA") != nullptr;
   return !dolphin || efb_format_has_alpha(zcontrol_valid, zcontrol);
 }
-// Options PC hexagon textures, GX RGBA8 (4x4 tiles: 32 bytes AR then 32 bytes GB per tile).
+// Pause menu art (runtime pause_options.cpp), GX RGBA8 (4x4 tiles: 32 bytes AR then 32 bytes GB per tile).
 struct OptTex {
   std::vector<std::uint8_t> gx;
   std::uint32_t w = 0, h = 0;
   float scale = 1.f;  // texels per texel of the low-resolution art (HD art: 4)
-  std::uint32_t levels = 1;  // mip levels stored back to back in gx
 };
-// Slots 0-3: options PC hexagon. 4-7: unused. 8/9: main menu EXIT card (plain / selected).
+// Slots 2/3: pause menu "Options" word and box art; the others unused.
 constexpr unsigned kOptSlots = 10;
 OptTex g_opt_tex[kOptSlots];
-// Hexagon layout: everything moves left so the third upper hexagon fits (game's 4:3 NDC).
-constexpr float kOptLayoutDx = -0.10f;
 
 bool opt_screen_active() {
   if (g_opt_alive_frame != 0u && g_hud_frame - g_opt_alive_frame <= 3u)
@@ -102,52 +97,6 @@ void set_opt_texture_scaled(unsigned slot, std::uint32_t w, std::uint32_t h, con
   t.gx.reserve(std::size_t(t.w) * t.h * 4u);
   append_gx_rgba8(t.gx, rgba, w, h);
   t.scale = scale > 0.f ? scale : 1.f;
-  g_opt_tex[slot] = std::move(t);
-}
-void set_opt_texture_mipped(unsigned slot, std::uint32_t w, std::uint32_t h, const std::uint8_t* rgba) {
-  if (slot >= kOptSlots || rgba == nullptr || w == 0u || h == 0u)
-    return;
-  OptTex t;
-  t.w = (w + 3u) & ~3u;
-  t.h = (h + 3u) & ~3u;
-  t.levels = 0;
-  // Premultiplied level (box filter without dark edges), level 0 padded to whole tiles.
-  std::vector<float> cur(std::size_t(t.w) * t.h * 4u, 0.f);
-  for (std::uint32_t y = 0; y < h; ++y)
-    for (std::uint32_t x = 0; x < w; ++x) {
-      const std::uint8_t* p = rgba + (std::size_t(y) * w + x) * 4u;
-      float* q = &cur[(std::size_t(y) * t.w + x) * 4u];
-      const float a = p[3] / 255.f;
-      q[0] = p[0] / 255.f * a, q[1] = p[1] / 255.f * a, q[2] = p[2] / 255.f * a, q[3] = a;
-    }
-  std::uint32_t lw = t.w, lh = t.h;
-  for (;;) {
-    std::vector<std::uint8_t> level(std::size_t(lw) * lh * 4u);
-    for (std::size_t i = 0; i < std::size_t(lw) * lh; ++i) {
-      const float a = cur[i * 4u + 3u];
-      for (int c = 0; c < 3; ++c)
-        level[i * 4u + c] = a > 0.f ? std::uint8_t(std::min(cur[i * 4u + c] / a, 1.f) * 255.f + 0.5f) : 0u;
-      level[i * 4u + 3u] = std::uint8_t(std::min(a, 1.f) * 255.f + 0.5f);
-    }
-    bleed_transparent(level, lw, lh, 2);  // bilinear edges blend into the art's colour, not black
-    append_gx_rgba8(t.gx, level.data(), lw, lh);
-    ++t.levels;
-    if ((lw == 1u && lh == 1u) || t.levels == 11u)
-      break;
-    const std::uint32_t nw = std::max(lw >> 1, 1u), nh = std::max(lh >> 1, 1u);
-    std::vector<float> next(std::size_t(nw) * nh * 4u, 0.f);
-    for (std::uint32_t y = 0; y < nh; ++y)
-      for (std::uint32_t x = 0; x < nw; ++x) {
-        const std::uint32_t x0 = std::min(x * 2u, lw - 1u), x1 = std::min(x * 2u + 1u, lw - 1u);
-        const std::uint32_t y0 = std::min(y * 2u, lh - 1u), y1 = std::min(y * 2u + 1u, lh - 1u);
-        float* q = &next[(std::size_t(y) * nw + x) * 4u];
-        for (int c = 0; c < 4; ++c)
-          q[c] = 0.25f * (cur[(std::size_t(y0) * lw + x0) * 4u + c] + cur[(std::size_t(y0) * lw + x1) * 4u + c] +
-                          cur[(std::size_t(y1) * lw + x0) * 4u + c] + cur[(std::size_t(y1) * lw + x1) * 4u + c]);
-      }
-    cur.swap(next);
-    lw = nw, lh = nh;
-  }
   g_opt_tex[slot] = std::move(t);
 }
 void set_opt_texture(unsigned slot, std::uint32_t w, std::uint32_t h, const std::uint8_t* rgba) {
@@ -2387,40 +2336,19 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
           }
         }
       }
-      // Options screen: hexagons (and the icons on them) laid out 3+3; roles for the PC
-      // hexagon injection in on_consumed_draw (draw order: lower row, then upper row, each
-      // right to left; every icon right after its hexagon; then the title).
-      if (hud && draw.texture.width != 0u && opt_screen_active()) {
-        static std::uint32_t s_frame = ~0u;
-        static float s_hex[4];
-        static bool s_have_hex = false, s_top_seen = false;
-        if (s_frame != g_hud_frame) {
-          s_frame = g_hud_frame;
-          s_have_hex = s_top_seen = false;
+      // Options screen: the selected option's title (its first texel row, see opt_emit).
+      if (hud && draw.texture.width != 0u && draw.texture.height >= 24u && draw.texture.height <= 40u &&
+          draw.texture.width >= 96u && opt_screen_active()) {
+        const float cy = 0.5f * (ndcy_min + ndcy_max);
+        if (ndc_min < -0.75f && cy > 0.38f && cy < 0.53f) {
+          plan.opt_role = kOptTitle;
+          plan.opt_xs = xs;
+          plan.opt_left = xs * ndc_min + x_shift;
+          plan.opt_w = xs * (ndc_max - ndc_min);
+          plan.opt_h = (ndcy_max - ndcy_min) * yz;
+          plan.opt_cx = xs * 0.5f * (ndc_min + ndc_max) + x_shift;
+          plan.opt_cy = cy * yz;
         }
-        const float cx = 0.5f * (ndc_min + ndc_max), cy = 0.5f * (ndcy_min + ndcy_max);
-        std::uint8_t role = kOptNone;
-        if (draw.texture.width == 140u && draw.texture.height == 150u) {
-          s_hex[0] = ndc_min, s_hex[1] = ndc_max, s_hex[2] = ndcy_min, s_hex[3] = ndcy_max;
-          s_have_hex = true;
-          role = cy <= 0.f ? kOptHexBottom : s_top_seen ? kOptHex : kOptHexTopFirst;
-          s_top_seen |= cy > 0.f;
-        } else if (s_have_hex && cx > s_hex[0] && cx < s_hex[1] && cy > s_hex[2] && cy < s_hex[3] &&
-                   ndc_max - ndc_min < s_hex[1] - s_hex[0]) {
-          role = kOptIcon;
-        } else if (draw.texture.height >= 24u && draw.texture.height <= 40u && draw.texture.width >= 96u &&
-                   ndc_min < -0.75f && cy > 0.38f && cy < 0.53f) {
-          role = kOptTitle;
-        }
-        if (role != kOptNone && role != kOptTitle)
-          x_shift += xs * kOptLayoutDx;
-        plan.opt_role = role;
-        plan.opt_xs = xs;
-        plan.opt_left = xs * ndc_min + x_shift;
-        plan.opt_w = xs * (ndc_max - ndc_min);
-        plan.opt_h = (ndcy_max - ndcy_min) * yz;
-        plan.opt_cx = xs * cx + x_shift;
-        plan.opt_cy = cy * yz;
       }
       // In-stage pause menu Options line (runtime pause_options.cpp). Draw order there: box art,
       // Continue, Restart, Quit, the PAUSE label, then the selection bar (4x4 texture); the bar is
@@ -3040,16 +2968,6 @@ struct OptTexBind {
   std::uint32_t texmap_mask = 0;
   PlanTexture textures[8]{};
 };
-OptTexBind opt_get(const DrawPlan& p) {
-  OptTexBind b;
-  b.has_texture = p.has_texture, b.address = p.tex_address, b.size = p.tex_size, b.format = p.tex_format;
-  b.width = p.tex_width, b.height = p.tex_height, b.data = p.tex_data, b.available = p.tex_available;
-  b.has_tlut = p.has_tlut, b.tlut_address = p.tlut_address, b.tlut_format = p.tlut_format;
-  b.tlut_entries = p.tlut_entries, b.tlut_data = p.tlut_data, b.tlut_available = p.tlut_available;
-  b.texmap_mask = p.texmap_mask;
-  std::copy(std::begin(p.textures), std::end(p.textures), std::begin(b.textures));
-  return b;
-}
 void opt_set(DrawPlan& p, const OptTexBind& b) {
   p.has_texture = b.has_texture, p.tex_address = b.address, p.tex_size = b.size, p.tex_format = b.format;
   p.tex_width = b.width, p.tex_height = b.height, p.tex_data = b.data, p.tex_available = b.available;
@@ -3081,17 +2999,6 @@ bool opt_set_custom(DrawPlan& p, unsigned slot) {
     }
   }
   opt_set(p, b);
-  if (t.levels > 1u) {
-    // Mipmapped art (HD, drawn smaller than its size): linear + mip linear over all its levels.
-    const std::uint32_t m1 = ((t.levels - 1u) * 16u) << 8;
-    p.tex_mode0 = (p.tex_mode0 & ~0xF0u) | 0x10u | (6u << 5);
-    p.tex_mode1 = m1;
-    for (std::uint32_t i = 0; i < 8u; ++i)
-      if (p.texmap_mask & (1u << i)) {
-        p.textures[i].mode0 = (p.textures[i].mode0 & ~0xF0u) | 0x10u | (6u << 5);
-        p.textures[i].mode1 = m1;
-      }
-  }
   return true;
 }
 // Move a perspective HUD draw by (tx, ty) in final NDC (z coefficient of the projection).
@@ -3099,215 +3006,15 @@ void opt_move(DrawPlan& p, float tx, float ty) {
   p.constants.projection[0][2] -= tx;
   p.constants.projection[1][2] -= ty;
 }
-// Rotate a HUD sprite by ang (radians) and scale it by k about its own centre. The HUD's view
-// units are not square on screen: r = screen size of one x unit / one y unit (4:3 frame).
-void opt_spin(DrawPlan& p, float ang, float k, float r) {
-  float cx = 0.f, cy = 0.f;
-  std::uint32_t n = 0, rows[8];
-  std::uint32_t nrows = 0;
-  for (std::uint32_t v = 0; v < p.vertex_count; ++v) {
-    const float* vx = p.vertices.data() + std::size_t(v) * kVertexFloats;
-    std::uint32_t row = 0;
-    std::memcpy(&row, vx + 3, sizeof row);
-    if (row > 60u)
-      continue;
-    const float* m0 = p.constants.transformmatrices[row];
-    const float* m1 = p.constants.transformmatrices[row + 1u];
-    cx += m0[0] * vx[0] + m0[1] * vx[1] + m0[2] * vx[2] + m0[3];
-    cy += m1[0] * vx[0] + m1[1] * vx[1] + m1[2] * vx[2] + m1[3];
-    ++n;
-    bool have = false;
-    for (std::uint32_t i = 0; i < nrows; ++i)
-      have |= rows[i] == row;
-    if (!have && nrows < 8u)
-      rows[nrows++] = row;
-  }
-  if (n == 0u)
-    return;
-  cx /= float(n), cy /= float(n);
-  const float c = std::cos(ang) * k, s = std::sin(ang) * k;
-  const float sx = s / r, sy = s * r;  // rotation in screen-square units
-  // Without per-vertex matrix indices the shader reads the current matrix copy (posnormalmatrix).
-  bool pn = false;
-  for (std::uint32_t i = 0; i < nrows; ++i)
-    pn |= std::memcmp(p.constants.transformmatrices[rows[i]], p.constants.posnormalmatrix[0],
-                      sizeof(float) * 8u) == 0;
-  if (pn && nrows < 8u)
-    rows[nrows++] = 0xFFFFu;
-  for (std::uint32_t i = 0; i < nrows; ++i) {
-    float* m0 = rows[i] == 0xFFFFu ? p.constants.posnormalmatrix[0] : p.constants.transformmatrices[rows[i]];
-    float* m1 = rows[i] == 0xFFFFu ? p.constants.posnormalmatrix[1] : p.constants.transformmatrices[rows[i] + 1u];
-    for (int j = 0; j < 4; ++j) {
-      const float a = m0[j], b = m1[j];
-      m0[j] = c * a - sx * b;
-      m1[j] = sy * a + c * b;
-    }
-    m0[3] += cx - (c * cx - sx * cy);
-    m1[3] += cy - (sy * cx + c * cy);
-  }
-}
-
-struct OptFrame {
-  std::uint32_t frame = ~0u;
-  int n_bottom = 0;
-  OptTexBind bottom_tex[3];
-  float bottom_cx[3] = {}, bottom_cy = 0.f;
-  float last_hex_cx = 0.f, last_hex_cy = 0.f;
-  bool last_hex_bottom = false;
-  DrawPlan icon_tpl;  // icon of the rightmost lower hexagon: template for the PC icon
-  float icon_hex_cx = -1e9f, icon_hex_cy = 0.f;
-  bool have_icon = false;
-  // The game's cursor stays on the hexagon left of the PC one (Rumble) while the PC one is
-  // selected, so that icon would play its "selected" animation: it is drawn at rest instead
-  // (geometry kept from a frame where it was not selected; kept across frames).
-  bool after_top_first = false, top_lit = false;
-  int top_icon = 0;  // icons drawn so far on that hexagon (Rumble: vibration lines, then hand)
-  float top_cx = 0.f, top_cy = 0.f;
-  static constexpr int kRestIcons = 4;
-  DrawPlan rest_icon[kRestIcons];
-  bool have_rest[kRestIcons] = {};
-  float rest_hex_cx = 0.f, rest_hex_cy = 0.f;
-  // PC icon: turns while selected.
-  float spin = 0.f;
-  std::chrono::steady_clock::time_point spin_time{};
-};
-OptFrame g_optf;
 float g_pause_line = 0.f;  // pause menu line spacing in final NDC (from this frame's Quit word)
 
 void opt_emit(DrawPlan& plan, void (*observer)(const DrawPlan&, void*), void* user) {
-  OptFrame& f = g_optf;
-  if (f.frame != g_hud_frame) {
-    f.frame = g_hud_frame;
-    f.n_bottom = 0;
-    f.have_icon = false;
-    f.icon_hex_cx = -1e9f;
-  }
   switch (plan.opt_role) {
-  case kOptHexBottom:
-    f.after_top_first = false;
-    if (f.n_bottom < 3) {
-      f.bottom_tex[f.n_bottom] = opt_get(plan);
-      f.bottom_cx[f.n_bottom] = plan.opt_cx;
-      ++f.n_bottom;
-    }
-    f.bottom_cy = plan.opt_cy;
-    f.last_hex_cx = plan.opt_cx, f.last_hex_cy = plan.opt_cy, f.last_hex_bottom = true;
-    break;
-  case kOptIcon:
-    if (f.last_hex_bottom && f.last_hex_cx > f.icon_hex_cx) {
-      f.icon_tpl = plan;
-      f.icon_hex_cx = f.last_hex_cx, f.icon_hex_cy = f.last_hex_cy;
-      f.have_icon = true;
-    }
-    if (f.after_top_first && f.top_icon < OptFrame::kRestIcons) {
-      const int k = f.top_icon++;
-      DrawPlan& rest = f.rest_icon[k];
-      if (!g_opt_pc_selected) {
-        if (!f.top_lit) {
-          rest.vertices = plan.vertices;
-          rest.indices = plan.indices;
-          rest.vertex_count = plan.vertex_count;
-          std::memcpy(rest.constants.transformmatrices, plan.constants.transformmatrices,
-                      sizeof plan.constants.transformmatrices);
-          std::memcpy(rest.constants.posnormalmatrix, plan.constants.posnormalmatrix,
-                      sizeof plan.constants.posnormalmatrix);
-          std::memcpy(rest.constants.projection, plan.constants.projection, sizeof plan.constants.projection);
-          std::memcpy(rest.constants.texmatrices, plan.constants.texmatrices, sizeof plan.constants.texmatrices);
-          f.rest_hex_cx = f.top_cx, f.rest_hex_cy = f.top_cy;
-          f.have_rest[k] = true;
-        }
-      } else if (f.have_rest[k]) {
-        plan.vertices = rest.vertices;
-        plan.indices = rest.indices;
-        plan.vertex_count = rest.vertex_count;
-        std::memcpy(plan.constants.transformmatrices, rest.constants.transformmatrices,
-                    sizeof plan.constants.transformmatrices);
-        std::memcpy(plan.constants.posnormalmatrix, rest.constants.posnormalmatrix,
-                    sizeof plan.constants.posnormalmatrix);
-        std::memcpy(plan.constants.projection, rest.constants.projection, sizeof plan.constants.projection);
-        std::memcpy(plan.constants.texmatrices, rest.constants.texmatrices, sizeof plan.constants.texmatrices);
-        opt_move(plan, f.top_cx - f.rest_hex_cx, f.top_cy - f.rest_hex_cy);
-      }
-    }
-    break;
-  case kOptHexTopFirst: {
-    f.last_hex_cx = plan.opt_cx, f.last_hex_cy = plan.opt_cy, f.last_hex_bottom = false;
-    // Plain hexagon art: the address most lower-row hexagons use (at most one is highlighted).
-    int plain = -1;
-    for (int i = 0; i < f.n_bottom && plain < 0; ++i) {
-      int same = 0;
-      for (int j = 0; j < f.n_bottom; ++j)
-        same += f.bottom_tex[j].address == f.bottom_tex[i].address;
-      if (same * 2 > f.n_bottom || f.n_bottom == 1)
-        plain = i;
-    }
-    float spacing = 0.4195f * plan.opt_xs;
-    if (f.n_bottom >= 2) {
-      float lo = 1e9f, hi = -1e9f;
-      for (int i = 0; i < f.n_bottom; ++i)
-        lo = std::min(lo, f.bottom_cx[i]), hi = std::max(hi, f.bottom_cx[i]);
-      spacing = (hi - lo) / float(f.n_bottom - 1);
-    }
-    const bool here_lit = plain >= 0 && plan.tex_address != f.bottom_tex[plain].address;
-    f.after_top_first = true;
-    f.top_icon = 0;
-    f.top_lit = here_lit;
-    f.top_cx = plan.opt_cx, f.top_cy = plan.opt_cy;
-    // PC hexagon: right of this one; lit while selected (the game then highlights this one,
-    // which it still has as its cursor).
-    DrawPlan pc = plan;
-    if (!g_opt_pc_selected && plain >= 0)
-      opt_set(pc, f.bottom_tex[plain]);
-    opt_move(pc, spacing, 0.f);
-    observer(pc, user);
-    if (f.have_icon) {
-      DrawPlan icon = f.icon_tpl;
-      if (opt_set_custom(icon, 0u)) {
-        // Selected: turns at a steady pace (one turn every 2.5 s); upright otherwise.
-        const auto now = std::chrono::steady_clock::now();
-        const float dt = f.spin_time.time_since_epoch().count() == 0
-                             ? 0.f
-                             : std::min(std::chrono::duration<float>(now - f.spin_time).count(), 0.1f);
-        f.spin_time = now;
-        f.spin = g_opt_pc_selected ? std::fmod(f.spin + dt * 6.2831853f / 2.5f, 6.2831853f) : 0.f;
-        const float p00 = icon.constants.projection[0][0], p11 = icon.constants.projection[1][1];
-        const float r = std::fabs(p11) > 1e-6f && icon.opt_xs > 1e-6f
-                            ? std::fabs(p00 / icon.opt_xs / p11) * (4.f / 3.f)
-                            : 1.f;
-        opt_spin(icon, f.spin, 1.3f, r);  // logo +30 % over the game icon quad (fits turning)
-        opt_move(icon, plan.opt_cx + spacing - f.icon_hex_cx, plan.opt_cy - f.icon_hex_cy);
-        observer(icon, user);
-      }
-    }
-    if (g_opt_pc_selected && here_lit && plain >= 0)
-      opt_set(plan, f.bottom_tex[plain]);
-    break;
-  }
-  case kOptHex:
-    f.after_top_first = false;
-    f.last_hex_cx = plan.opt_cx, f.last_hex_cy = plan.opt_cy, f.last_hex_bottom = false;
-    break;
   case kOptTitle:
-    if (!g_opt_pc_selected && plan.tex_height == 36u && plan.opt_h > 0.f) {
+    if (plan.tex_height == 36u && plan.opt_h > 0.f) {
       // The game places these titles by their top edge; the 36-texel-tall ones (room for
       // accents) keep a texel more below their words than the 34-tall ones: lift that texel.
       opt_move(plan, 0.f, plan.opt_h / 36.f);
-    }
-    if (const unsigned ts = g_opt_title_slot < kOptSlots && g_opt_tex[g_opt_title_slot].h != 0u ? g_opt_title_slot : 1u;
-        g_opt_pc_selected && plan.opt_w > 0.f && g_opt_tex[ts].h != 0u) {
-      const OptTex& t = g_opt_tex[ts];
-      // Same texel scale as the game's title (our title is built from the game's own title
-      // art): scale from the left edge and the top edge.
-      const float ow = plan.tex_width != 0u ? float(plan.tex_width) : float(t.w);
-      const float oh = plan.tex_height != 0u ? float(plan.tex_height) : float(t.h);
-      const float a = float(t.w) / t.scale / ow, L = plan.opt_left;
-      const float b = float(t.h) / t.scale / oh, T = plan.opt_cy + 0.5f * plan.opt_h;
-      if (opt_set_custom(plan, ts)) {
-        plan.constants.projection[0][0] *= a;
-        plan.constants.projection[0][2] = plan.constants.projection[0][2] * a - (1.f - a) * L;
-        plan.constants.projection[1][1] *= b;
-        plan.constants.projection[1][2] = plan.constants.projection[1][2] * b - (1.f - b) * T;
-      }
     }
     break;
   case kPauseHead: {
