@@ -2423,11 +2423,6 @@ void aurora_skiphold_set(float progress, bool held) {
 // reloaded in another language). Any thread.
 void aurora_pcmenu_retake_backdrop() { aurora::pcmenu::g_capRetake = true; }
 uint32_t aurora_pcmenu_take_sounds() { return aurora::pcmenu::g_sounds.exchange(0); }
-// Short status line shown at the bottom left ("" hides it). Any thread.
-void aurora_pcmenu_set_status(const char* text) {
-  std::lock_guard lk{aurora::pcmenu::g_mutex};
-  aurora::pcmenu::g_status = text != nullptr ? text : "";
-}
 // The runtime's art for the menu (runtime/src/menu_assets.cpp).
 void aurora_pcmenu_set_assets(const AuroraMenuAssets* assets) { aurora::pcmenu::g_assets = assets; }
 // Quit dialog (pc_menu_quit.inc): where the game is on a Back press (runtime skip_intro.cpp).

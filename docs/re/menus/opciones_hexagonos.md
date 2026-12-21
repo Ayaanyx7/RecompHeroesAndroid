@@ -273,8 +273,9 @@ disco del jugador, nada empaquetado) y que su EasySelect lo maneje con un id 5.
 `options_hex.cpp` `OptionsAfterExpand` + `maestro_card.cpp` `AddEntry` (genérico: objetos copiados que
 siguen el estado de otro por rangos de fotogramas, con desplazamiento convergente, y segmento nuevo
 copia de otro). Diferencias con el plan: sin foto completa en kf 285 (basta la corrección del primer
-fotograma: lo que deja cualquier segmento ⊕ el primer fotograma de `audio`); el icono hace el pulso de
-Audio (sin giro); texturas RGBA8 añadidas al diccionario (`AddTexture`, como SALIR), no al TXD del .one;
+fotograma: lo que deja cualquier segmento ⊕ el primer fotograma de `audio`); el icono gira una vuelta
+por loop (cada 2,5 s: loops=5 sobre el segmento de 30 fotogramas); texturas RGBA8 añadidas al diccionario
+(`AddTexture`, como SALIR), no al TXD del .one;
 claves en `g_guest_scratch` 0x400-0x5A0. Rangos que sigue: 0-18 Vib (T6), 175-191 T6, 192-207 T4 (hueco
 de Audio) +2 pasos, 208-248 T2, 249-260 T6, 261-272 T4, 273-284 T6; 19-174 quieto. Verificado: ANM
 releído con `maestro.py` (48 hijos, 42 etiquetas, 315 fotogramas, fin exacto), MAIN.ANM idéntico,

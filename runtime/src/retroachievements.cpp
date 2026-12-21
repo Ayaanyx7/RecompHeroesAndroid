@@ -6,7 +6,6 @@
 #include <atomic>
 #include <cctype>
 #include <cerrno>
-#include <chrono>
 #include <cmath>
 #include <condition_variable>
 #include <cstdint>
@@ -48,7 +47,6 @@ extern char** environ;
 #include "rc_client.h"
 
 #include "platform.h"
-#include "runtime.h"
 
 #ifndef SH_VERSION
 #define SH_VERSION "0.0.0"
@@ -60,7 +58,6 @@ void aurora_ach_set_api(const AuroraAchApi* api);
 void aurora_ach_request_open();
 void aurora_ach_request_shot(uint32_t id);
 void aurora_ach_unlock_popup(uint32_t id, const char* title, const char* desc);
-void aurora_pcmenu_set_status(const char* text);
 uint32_t aurora_ach_popup_shown();
 uint32_t aurora_ach_popup_sounds();  // once each: the popup's sounds due (1 badge stamp, 2 banner, 4 box)
 void aurora_ach_test_layer(int k);   // tests: only the popup's layer k, still

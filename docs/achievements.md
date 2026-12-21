@@ -57,7 +57,9 @@ Estado: en desarrollo (dev). Solo modo casual/softcore: NUNCA hardcore (decisió
 - Insignias: media.retroachievements.org → UserDataDir/ra_badges (3 descargas a la vez), LoadFileRgba.
 - Pantalla: modo `g_achMode` del menú PC (pc_menu_ach.inc), como Co-op: formulario (teclado, texto vía
   io.InputQueueCharacters + SDL_StartTextInput, dibujado en foreground), lista con insignia/título/desc/
-  puntos/progreso, desc completa abajo, Y/Supr x2 = cerrar sesión. Toast al desbloquear (aurora_pcmenu_set_status).
+  puntos/progreso, desc completa abajo, START/Supr x2 = cerrar sesión (LOGOUT), Y/I (NORTH) = descripción.
+  Aviso al desbloquear con popup propio (pc_menu_ach.inc, aurora_ach_unlock_popup), con 4 estilos: Completo,
+  Reducido, Minimalista y Desactivado (ya no existe Silencioso).
 - Pantalla (2026-12-16, petición usuario): cabecera sin nombre del juego, "n / total" izquierda y
   "puntos / total PUNTOS" derecha en Kimberley, barra inclinada amarilla sobre gris; filas sin borde ni esquinas
   redondeadas: título (blanco conseguido, gris no), debajo "Conseguido: fecha" amarilla (es/fr/it dd/mm/aa,
@@ -71,8 +73,9 @@ Estado: en desarrollo (dev). Solo modo casual/softcore: NUNCA hardcore (decisió
   último pulsado manda y el otro desempata (g_achSortMain); cada caja lleva dentro su botón de hombro (arte del mando,
   btn_img como las pestañas, 36 px), el nombre y el icono de 3 barras = sentido. Ninguna encendida = orden
   del juego. Páginas: RePág / AvPág.
-  Botones de menú comunes (pc_menu_rich.inc, kMenuButtons): [FACE2] (frontal libre / F), [NORTH] (Supr),
-  [SHL] / [SHR] (hombros / Q E). Un mismo token dibuja el arte del dispositivo en uso (tecla con su
+  Botones de menú comunes (pc_menu_rich.inc, kMenuButtons): [FACE2] (frontal libre / F), [NORTH] (Y / I,
+  descripción), [LOGOUT] (START / Supr, cerrar sesión), [SHL] / [SHR] (hombros / Q E). Un mismo token
+  dibuja el arte del dispositivo en uso (tecla con su
   icono en teclado) y menu_pressed() lee ese mismo botón: lo que se ve es lo que funciona.
   g_achOrder = índices mostrados, se rehace al cambiar lista (serial), filtro u orden.
 - Detalle: A / Intro / clic en la fila elegida. La lista se funde; la card de la fila (insignia, título,

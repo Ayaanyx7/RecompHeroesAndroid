@@ -1594,12 +1594,11 @@ void ach_body(ImDrawList* dl, const AuroraRecompMenu& m, const Layout& L, double
     ach_detail(dl, L, now, a, dv, click && dv >= 1.f);
 }
 
-// ---- Unlock popup (aurora_ach_unlock_popup): the game's own main menu button (adv_mainmenu main_007,
-// "OPTIONS" unselected, from the player's disc: menu_assets.cpp "mm_button") cut in nine around its word
-// and stretched: its tab holds "Achievement Unlocked!" in Kimberley, silver in diagonal bands that move;
-// the bar holds the badge, the title (Kimberley, blue with a white stroke; scrolls after 1.5 s when it
-// does not fit) and the description (Nunito). One size for every unlock; the set's longest description
-// fits it. At the bottom centre, ~6 s, one at a time. ----
+// ---- Unlock popup (aurora_ach_unlock_popup): the stage results' art from the player's disc
+// (menu_assets.cpp: res_005 box line, res_007 fill, res_003 MISSION CLEAR yellow, res_023 rank box),
+// "Achievement Unlocked!" in the game's lettering (or HD) in that yellow, and the badge stamped as
+// the rank; the title in white with a blue stroke, and the hint to hold D-pad up for the screen. One
+// size for every unlock. At the bottom centre, ~6 s, one at a time. ----
 struct AchPopup {
   uint32_t id = 0;
   std::string title, desc;
@@ -1651,85 +1650,8 @@ constexpr float kAchScrollSpeed = 36.f, kAchScrollWait = 1.0f, kAchScrollRest = 
 std::mutex g_achPopupMutex;
 std::vector<AchPopup> g_achPopups;
 
-// Words of s that fit maxw at k (Nunito, text_w), one string per line.
-std::vector<std::string> ach_wrap(const std::string& s, float k, float maxw) {
-  std::vector<std::string> lines;
-  std::string cur;
-  size_t i = 0;
-  while (i < s.size()) {
-    const size_t j = std::min(s.find(' ', i), s.size());
-    const std::string w = s.substr(i, j - i);
-    const std::string next = cur.empty() ? w : cur + " " + w;
-    if (!cur.empty() && text_w(next.c_str(), k) > maxw) {
-      lines.push_back(cur);
-      cur = w;
-    } else {
-      cur = next;
-    }
-    i = j + 1;
-  }
-  if (!cur.empty())
-    lines.push_back(cur);
-  return lines;
-}
-
-// The button (266 x 116 texels): tab rows 19-38 (its slanted end x 94 -> 118), bar rows 37-75 (outer
-// edge, bright rim at 42-43 / 70-71, the gradient between), its word only at x ~80-185.
-constexpr float kBtnW = 266.f, kBtnH = 116.f;
-void btn_piece(ImDrawList* dl, const Tex& t, ImVec2 p0, ImVec2 p1, float x0, float y0, float x1, float y1, ImU32 c) {
-  if (p1.x > p0.x && p1.y > p0.y)
-    dl->AddImage(t.id, p0, p1, ImVec2(x0 / kBtnW, y0 / kBtnH), ImVec2(x1 / kBtnW, y1 / kBtnH), c);
-}
-
-// The popup's design (the mock-up's, in its px; no description, a little narrower): the bar 1300 x
-// 290, the tab 754 wide and 71 tall over its left end. The bar's rows follow
-// the mock-up's stretch of the button: (bar y, button row) pairs; dark at a quarter down, then navy
-// lightening down to the bright rim. A taller bar stretches its dark middle (bar rows 99-167).
-constexpr float kPopW = 1300.f, kPopH = 290.f, kPopTabW = 754.f, kPopTabH = 71.f;
-constexpr float kPopRows[][2] = {{0, 37},     {6, 39.5f},   {12, 41},     {15, 42},     {18, 43.5f},  {24, 44.5f},
-                                 {30, 46.5f}, {39, 48.5f},  {45, 50.5f},  {51, 52},     {59, 53.5f},  {67, 57},
-                                 {79, 58},    {99, 59},     {167, 60},    {195, 61.5f}, {209, 62},    {232, 62.7f},
-                                 {243, 63.2f}, {249, 64.7f}, {252, 65.9f}, {258, 66.9f}, {264, 68.5f}, {267, 69.8f},
-                                 {270, 70.5f}, {273, 71.5f}, {276, 72.3f}, {282, 73.5f}, {287, 75},    {290, 76}};
-
-// The bar (barH design px tall) at a (top left), m = screen px per design px; then the tab (tabW design
-// px) over its left end.
-void ach_popup_frame(ImDrawList* dl, const Tex& t, ImVec2 a, float m, float tabW, float barH, ImU32 c) {
-  // The bar's left end (columns 0-12) at the tab's scale (g a texel): its light rim runs on straight from
-  // the tab's, no step where they meet.
-  const float g = kPopTabH * m / 18.f;
-  const float W = kPopW * m, xl = a.x + 12.f * g, xr = a.x + W - 45.f * m, grow = barH - kPopH;
-  auto Y = [&](float y) { return a.y + (y > 99.f ? y + grow : y) * m; };
-  for (size_t i = 0; i + 1 < std::size(kPopRows); ++i) {
-    const float y0 = Y(kPopRows[i][0]), y1 = Y(kPopRows[i + 1][0]);
-    const float v0 = kPopRows[i][1], v1 = kPopRows[i + 1][1];
-    const float mx0 = v0 < 39.f ? 200.f : 20.f, mx1 = mx0 + 40.f;  // the top edge's middle: right of the word
-    btn_piece(dl, t, ImVec2(a.x, y0), ImVec2(xl, y1), 0.f, v0, 12.f, v1, c);
-    btn_piece(dl, t, ImVec2(xl, y0), ImVec2(xr, y1), mx0, v0, mx1, v1, c);
-    btn_piece(dl, t, ImVec2(xr, y0), ImVec2(a.x + W, y1), 252.f, v0, 266.f, v1, c);
-  }
-  // Tab: rows 19-37 above the bar, 37-39.5 down into its top edge (as the bar's first rows);
-  // columns 0-40 / 40-60 (stretched) / 60-124 (the slanted end).
-  const float x1 = a.x + 40.f * g, x2 = a.x + tabW * m - 64.f * g, xe = a.x + tabW * m;
-  for (int r = 0; r < 2; ++r) {
-    const float ty0 = r == 0 ? a.y - kPopTabH * m : a.y, ty1 = r == 0 ? a.y : a.y + 6.f * m;
-    const float v0 = r == 0 ? 19.f : 37.f, v1 = r == 0 ? 37.f : 39.5f;
-    btn_piece(dl, t, ImVec2(a.x, ty0), ImVec2(x1, ty1), 0.f, v0, 40.f, v1, c);
-    btn_piece(dl, t, ImVec2(x1, ty0), ImVec2(x2, ty1), 40.f, v0, 60.f, v1, c);
-    btn_piece(dl, t, ImVec2(x2, ty0), ImVec2(xe, ty1), 60.f, v0, 124.f, v1, c);
-  }
-}
-
-// The header's silver (from the design mock-up): grey by the phase along the
-// diagonal light, 0-2 in steps of 0.1 (bright, dark trough, bright again); past 2 it mirrors back to the
-// trough (reached at 3 and kept), before 0 it keeps the first.
-float ach_silver(float d) {
-  static constexpr float k[] = {185.f, 181.f, 165.f, 133.f, 98.f, 70.f, 52.f, 42.f, 36.f, 33.f, 32.f,
-                                33.f,  37.f,  45.f,  56.f,  76.f, 108.f, 143.f, 175.f, 191.f, 194.f};
-  const float p = 10.f * std::clamp(d > 2.f ? 4.f - std::min(d, 3.f) : d, 0.f, 2.f);
-  const int i = std::min(19, static_cast<int>(p));
-  return k[i] + (k[i + 1] - k[i]) * (p - static_cast<float>(i));
-}
+// The popup's design width (px).
+constexpr float kPopW = 1300.f;
 
 // Kimberley lines as two white masks for the popup, made once per text, size and finish: the letters,
 // and their outline (kim_stroke). With the HD font at the
@@ -1878,32 +1800,6 @@ void kim_layers_draw(ImDrawList* dl, const KimLayers& L, ImVec2 o, float al, boo
                ImVec2(W / static_cast<float>(L.tw[1]), Hh / static_cast<float>(L.th[1])), (IM_COL32_WHITE & ~IM_COL32_A_MASK) | al8);
 }
 
-// The bar's face (from the design mock-up): navy (0, 75, 175) at its top and bottom edges,
-// black across the middle; 400 rows, each half eased through 13 stops over its first 154. Over the
-// button's own face (design 27,20 - 1273,270, corners 5), one strip per screen row.
-void ach_popup_face(ImDrawList* dl, ImVec2 a, float m, float al) {
-  static constexpr float kStops[][2] = {{75, 175}, {72, 164}, {68, 152}, {63, 144}, {56, 136}, {50, 128}, {44, 119},
-                                        {38, 102}, {32, 85},  {26, 68},  {19, 51},  {13, 35},  {0, 0}};
-  const float x0 = a.x + 27.f * m, x1 = a.x + (kPopW - 27.f) * m, y0 = a.y + 20.f * m, y1 = a.y + 270.f * m;
-  const float rad = 5.f * m;
-  for (float Y = std::floor(y0); Y < y1; Y += 1.f) {
-    const float top = std::max(Y, y0), bot = std::min(Y + 1.f, y1);
-    if (bot <= top)
-      continue;
-    const float yc = 0.5f * (top + bot);
-    const int row = std::clamp(static_cast<int>((yc - y0) / (y1 - y0) * 400.f), 0, 399);
-    const int k = row < 200 ? row : 399 - row;
-    const float p = 12.f * (1.f - std::pow(std::max(0.f, 1.f - static_cast<float>(k) / 154.f), 1.85f));
-    const int i = std::min(11, static_cast<int>(p));
-    const float f = p - static_cast<float>(i);
-    const int g = static_cast<int>(std::lround(kStops[i][0] + f * (kStops[i + 1][0] - kStops[i][0])));
-    const int b = static_cast<int>(std::lround(kStops[i][1] + f * (kStops[i + 1][1] - kStops[i][1])));
-    const float dy = std::min(yc - y0, y1 - yc);
-    const float in = dy < rad ? rad - std::sqrt(std::max(0.f, rad * rad - (rad - dy) * (rad - dy))) : 0.f;
-    dl->AddRectFilled(ImVec2(x0 + in, top), ImVec2(x1 - in, bot), rgba(0, g, b, al));
-  }
-}
-
 // Words of s that fit maxw (wf: a string's width), one string per line.
 template <class Wf>
 std::vector<std::string> words_wrap(const std::string& s, float maxw, Wf&& wf) {
@@ -1949,11 +1845,10 @@ void ach_fit(std::vector<std::string>& lines, size_t n, float maxw, Wf&& w) {
   lines[n - 1] = l + kDots;
 }
 
-// An unlock's popup: the game's main menu button (main_007, read from the disc) cut around its word,
-// its face a navy-black gradient, "Achievement Unlocked!" in silver Kimberley on its tab (at the
-// game's words' resolution without the HD font), the badge (the bar's height holds it) and the title beside it
-// (two lines at most). Its description: hold D-pad up for the achievements screen (runtime
-// retroachievements.cpp; the hint shows where it can open). Bottom left, 689 px wide at 1080p.
+// An unlock's popup (ach_unlock_frame): the stage results' box and colors from the disc, "Achievement
+// Unlocked!" in the game's lettering (or HD), the badge stamped as the rank, the title beside it (three
+// lines at most) and the hint to hold D-pad up for the achievements screen (runtime retroachievements.cpp).
+// Bottom left, 827 px wide at 1080p.
 // px0, pw: the game picture across the window (4:3: between the side bars).
 // Pixel art of the popup with the Original HUD filter (nearest, as the HUD): a picture made k times
 // bigger texel by texel on the CPU (once), drawn 1:1 at whole px: every texel k x k screen px, none

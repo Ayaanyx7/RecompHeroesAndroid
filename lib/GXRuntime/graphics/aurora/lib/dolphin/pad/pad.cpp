@@ -2011,8 +2011,6 @@ void PADSetMenuButtonStyle(const int style) {
     g_menuSchemeChanged = true;
 }
 
-u32 PADGetMenuScheme() { return g_menuScheme.load(std::memory_order_relaxed); }
-
 const PADButtonMapping* PADGetMenuButtonMappings(const u32 port, u32* buttonCount) {
   const auto* controller = aurora::input::get_controller_for_player(port);
   if (controller == nullptr)

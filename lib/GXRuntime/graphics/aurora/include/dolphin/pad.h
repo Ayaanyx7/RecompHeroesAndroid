@@ -218,7 +218,6 @@ void PADSetKeyboardActive(u32 port, BOOL active);
 #define PAD_MENU_ENTER_START 0x100u
 void PADSetMenuScheme(u32 mask);
 BOOL PADFixedUpHeld(u32 port);  // the menus' D-pad up (Up arrow) held, whatever the remap
-u32 PADGetMenuScheme(void);
 /* That layout for the controller on `port` ([PAD_BUTTON_COUNT]), NULL without one. The caller holds the
    controllers' mutex, as for PADGetButtonMappings. */
 const PADButtonMapping* PADGetMenuButtonMappings(u32 port, u32* buttonCount);

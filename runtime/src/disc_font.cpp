@@ -9,7 +9,6 @@
 #include <cstdlib>
 #include <cstring>
 #include <initializer_list>
-#include <string>
 
 namespace sh {
 #ifdef SH_DEBUG_TOOLS

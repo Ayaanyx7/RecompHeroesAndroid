@@ -3,7 +3,7 @@
 // keyboard in use (g_promptStyle), never as letters: [A] confirm (Enter on the keyboard), [L] / [R]
 // rotate the camera (as bound now in Controles), [START] (Enter on the keyboard), [NORTH] (north face
 // button, Supr on the keyboard), [BACK] (Back in the menus: B / Circle or the GameCube's B, Esc; pad.cpp
-// menu_buttons / menu_keyboard), [EAST] / [WEST] (Xbox / PS face buttons), and
+// menu_buttons / menu_keyboard) and
 // [DUP] (D-pad up / Up arrow, fixed), keyboard-only keys [ESC] [DEL] [TAB] [ENTER] [F11] [ALT]; the menu buttons below ([FACE2] [NORTH] [LOGOUT]
 // [SHL] [SHR]). Option names take them too.
 
@@ -93,9 +93,6 @@ float help_icon(ImDrawList* dl, const std::string& t, ImVec2 c, float h, float a
       return kb_art("btn_kb_hud_esc", SDL_SCANCODE_ESCAPE);
     return ctl::pad_icon(dl, st, menu_sdl_button(pad_back_key()), c, h, a, measure);
   }
-  if (t == "EAST" || t == "WEST")  // Xbox / PlayStation face buttons (GameCube and keyboard: Xbox art)
-    return ctl::pad_icon(dl, st >= 2 ? st : 2, t == "EAST" ? SDL_GAMEPAD_BUTTON_EAST : SDL_GAMEPAD_BUTTON_WEST, c, h,
-                         a, measure);
   if (t == "ESC")
     return kb_art("btn_kb_hud_esc", SDL_SCANCODE_ESCAPE);
   if (t == "ENTER")

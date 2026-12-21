@@ -823,7 +823,7 @@ bool OptionsPcReplace(uint32_t w, uint32_t h, const uint8_t* rgba, std::vector<u
 // the PC hexagon right of Vibration, cloned from it, icon on the TV's quad (+30 %), title on the
 // selected title's place. In the old frames it takes the state of the hexagon on Vibration's place
 // (Audio's in Vibration's own submenu frames), leaving and coming back with the others; its selected
-// loop 'pc'..'pced' is a copy of Audio's, the speaker's pulse on its icon.
+// loop 'pc'..'pced' is a copy of Audio's, its icon turning one full turn per loop (spin).
 // Notas: docs/notas_codigo.md#options_hex
 uint32_t OptionsAfterExpand(PPCContext& ctx, uint8_t* base, uint32_t dst, uint32_t size) {
     using namespace sh::menu;

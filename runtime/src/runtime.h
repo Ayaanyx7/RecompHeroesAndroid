@@ -325,9 +325,10 @@ bool AchievementsCard(MainCardArt& out);
 bool AchievementsReplace(uint32_t w, uint32_t h, const uint8_t* rgba, std::vector<uint8_t>& out, uint32_t& out_w,
                          uint32_t& out_h);
 void AchievementsMenuMode(uint32_t obj, uint32_t mode);  // ADV_MAINMENU OnExec, every tick
-// Texture hook: the EXIT card's 4x art with HD menu words.
+// Texture hook: the Options movie's 4x title with HD menu words.
 bool OptionsPcReplace(uint32_t w, uint32_t h, const uint8_t* rgba, std::vector<uint8_t>& out, uint32_t& out_w,
                       uint32_t& out_h);  // options_hex.cpp: PC hexagon title, HD
+// Texture hook: the EXIT card's 4x art with HD menu words.
 bool MainExitReplace(uint32_t w, uint32_t h, const uint8_t* rgba, std::vector<uint8_t>& out, uint32_t& out_w,
                      uint32_t& out_h);
 

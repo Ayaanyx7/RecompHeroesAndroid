@@ -51,7 +51,8 @@ bool quit_frame(const AuroraRecompMenu& m, ImDrawList* dl, ImVec2 ds, double now
     if (g_quitUnblock || g_unblock || g_coopMenu.load() || g_achMode)
       return false;
     if (!request) {
-      // Back: West (GameCube B / Xbox X / PS square), or East (B / Circle) with "Atrás con B / Círculo".
+      // Back: the menus' fixed layout (PADSetMenuScheme): Esc / Backspace, or pad_back_key() (West on
+      // GameCube; East, B / Circle, on Xbox / PS).
       if (!pressed({ImGuiKey_Escape, pad_back_key(), ImGuiKey_Backspace}, false))
         return false;
       int (*const query)() = g_quitQuery.load();

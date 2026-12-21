@@ -54,7 +54,6 @@ bool efb_has_alpha(bool zcontrol_valid, std::uint32_t zcontrol) {
 struct OptTex {
   std::vector<std::uint8_t> gx;
   std::uint32_t w = 0, h = 0;
-  float scale = 1.f;  // texels per texel of the low-resolution art (HD art: 4)
 };
 // Slots 2/3: pause menu "Options" word and box art; the others unused.
 constexpr unsigned kOptSlots = 10;
@@ -87,8 +86,7 @@ void append_gx_rgba8(std::vector<std::uint8_t>& gx, const std::uint8_t* rgba, st
 }
 }  // namespace
 
-void set_opt_texture_scaled(unsigned slot, std::uint32_t w, std::uint32_t h, const std::uint8_t* rgba,
-                            float scale) {
+void set_opt_texture(unsigned slot, std::uint32_t w, std::uint32_t h, const std::uint8_t* rgba) {
   if (slot >= kOptSlots || rgba == nullptr || w == 0u || h == 0u)
     return;
   OptTex t;
@@ -96,11 +94,7 @@ void set_opt_texture_scaled(unsigned slot, std::uint32_t w, std::uint32_t h, con
   t.h = (h + 3u) & ~3u;
   t.gx.reserve(std::size_t(t.w) * t.h * 4u);
   append_gx_rgba8(t.gx, rgba, w, h);
-  t.scale = scale > 0.f ? scale : 1.f;
   g_opt_tex[slot] = std::move(t);
-}
-void set_opt_texture(unsigned slot, std::uint32_t w, std::uint32_t h, const std::uint8_t* rgba) {
-  set_opt_texture_scaled(slot, w, h, rgba, 1.f);
 }
 void set_opt_texture_exact(unsigned slot, std::uint32_t w, std::uint32_t h, const std::uint8_t* rgba) {
   if (slot >= kOptSlots || rgba == nullptr || w == 0u || h == 0u)
@@ -1808,28 +1802,6 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
         t_ndc[v] = nx;
         ndc_min = std::min(ndc_min, nx);
         ndc_max = std::max(ndc_max, nx);
-      }
-      if (s_ol != nullptr) {  // debug: where each ortho draw lands (4:3 NDC)
-        static const auto t1 = std::chrono::steady_clock::now();
-        const double t = std::chrono::duration<double>(std::chrono::steady_clock::now() - t1).count();
-        if (t >= std::atof(s_ol) && t <= std::atof(s_ol) + 1.0) {
-          float y0 = 1e9f, y1 = -1e9f;
-          for (std::uint32_t v = 0; v < plan.vertex_count; ++v) {
-            const float* vx = plan.vertices.data() + static_cast<std::size_t>(v) * kVertexFloats;
-            std::uint32_t row = 0;
-            std::memcpy(&row, vx + 3, sizeof row);
-            if (row > 60u)
-              continue;
-            const float* m1 = c.transformmatrices[row + 1u];
-            const float ny = pr[2] * (m1[0] * vx[0] + m1[1] * vx[1] + m1[2] * vx[2] + m1[3]) + pr[3];
-            y0 = std::min(y0, ny), y1 = std::max(y1, ny);
-          }
-          static FILE* of2 = std::fopen("ortho_ndc_log.txt", "w");
-          if (of2)
-            std::fprintf(of2, "f=%u t=%.3f tex=%08X %ux%u f%u x[%.3f,%.3f] y[%.3f,%.3f] hw=%d cm0=%04X\n", g_hud_frame, t,
-                         draw.texture.address, draw.texture.width, draw.texture.height, draw.texture.format, ndc_min,
-                         ndc_max, y0, y1, g_hud_widescreen ? 1 : 0, bp_valid_[0x41] ? bp_regs_[0x41] & 0xFFFFu : 0u);
-        }
       }
       if (ndc_min <= ndc_max)
         wide_2d_map(g_perspective_x_scale, ndc_min, ndc_max, &oa, &ob);

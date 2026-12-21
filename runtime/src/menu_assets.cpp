@@ -328,23 +328,6 @@ bool LoadCoop(const std::string& name, Img& im) {
     return true;
 }
 
-// The achievement unlock popup's frame: the main menu's "OPTIONS" button, unselected (main_007 of
-// advertise/<L>/adv_mainmenu.one; pc_menu_ach.inc cuts it around its word), 4x larger.
-bool LoadMainButton(Img& im) {
-    for (const char* lang : {"E", "S", "F", "G", "I"}) {
-        const auto one = disc::ReadAll(g_game_dir / "files" / "advertise" / lang / "adv_mainmenu.one");
-        std::vector<uint8_t> txd;
-        disc::Tex tex;
-        if (one.empty() || !disc::OneFile(one, "ADV_MAINMENU.TXD", txd) || !disc::TxdTexture(txd, "main_007", tex) ||
-            tex.w == 0 || tex.h == 0)
-            continue;
-        im.rgba = Upscale4(tex.rgba, tex.w, tex.h);
-        im.w = tex.w * 4, im.h = tex.h * 4;
-        return true;
-    }
-    return false;
-}
-
 // The achievement unlock popup, after the stage results: "res_<nnn>" = result_<nnn> of resultA_disp.one (the
 // results screen's art: 003 the yellow banner, 005 its blue line, 007 its fill), native size (CMPR decoded too).
 bool LoadResult(const std::string& name, Img& im) {
@@ -385,15 +368,11 @@ Img& GetImage(const std::string& name) {
     // Button prompt icons (btn_ps_l1, btn_xb_x, ...): our own drawings in menu/buttons/.
     std::string file = FileOf(name) != nullptr ? FileOf(name) : "";
     // Achievements sign-in screen: the RetroAchievements logo (ra_*) and the Kimberley text glyphs.
-    if (file.empty() && (name.rfind("ra_", 0) == 0 || name.rfind("ach_head_", 0) == 0 || name == "kim_text"))
+    if (file.empty() && (name.rfind("ra_", 0) == 0 || name == "kim_text"))
         file = name + ".png";
     if (file.empty() && name.rfind("btn_", 0) == 0)
         file = "buttons/" + name + ".png";
-    if (name == "mm_button") {
-        im.ok = LoadMainButton(im);
-        if (im.ok)
-            BleedFar(im.rgba, im.w, im.h, 4);
-    } else if (name.rfind("res_", 0) == 0) {
+    if (name.rfind("res_", 0) == 0) {
         im.ok = LoadResult(name, im);
         if (im.ok)
             BleedFar(im.rgba, im.w, im.h, 4);

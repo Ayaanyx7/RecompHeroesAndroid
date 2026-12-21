@@ -504,9 +504,6 @@ void AchievementsMenuMode(uint32_t obj, uint32_t mode) {
 }
 }  // namespace sh
 
-namespace {
-}  // namespace
-
 // fn_1_4360: EXTRA menu selection (mode 8), with the Achievements card upper right.
 PPC_EXTERN_FUNC(sub_9000444C_orig);
 void wrap_fn_1_4360(PPCContext& ctx, uint8_t* base) {
