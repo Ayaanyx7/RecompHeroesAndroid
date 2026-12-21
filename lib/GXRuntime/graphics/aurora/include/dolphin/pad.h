@@ -212,6 +212,20 @@ BOOL PADSetKeyAxisBindings(u32 port, PADKeyAxisBinding bindings[PAD_BUTTON_COUNT
 PADKeyAxisBinding* PADGetKeyAxisBindings(u32 port, u32* axisCount);
 void PADClearKeyBindings(u32 port);
 void PADSetKeyboardActive(u32 port, BOOL active);
+/* Menus: the ports in `mask` (bit per port) read one fixed layout whatever the remap (pad.cpp
+   menu_buttons / menu_keyboard); with PAD_MENU_ENTER_START, Enter is START as well as A. A change of mask
+   holds back what is pressed until it is released. */
+#define PAD_MENU_ENTER_START 0x100u
+void PADSetMenuScheme(u32 mask);
+BOOL PADFixedUpHeld(u32 port);  // the menus' D-pad up (Up arrow) held, whatever the remap
+u32 PADGetMenuScheme(void);
+/* That layout for the controller on `port` ([PAD_BUTTON_COUNT]), NULL without one. The caller holds the
+   controllers' mutex, as for PADGetButtonMappings. */
+const PADButtonMapping* PADGetMenuButtonMappings(u32 port, u32* buttonCount);
+// The Botones setting (0 auto, 1 GameCube, 2 Xbox, 3 PlayStation): Back on West with the GameCube layout.
+void PADSetMenuButtonStyle(int style);
+// The menus' layout of the controller with this SDL joystick id (any port or none).
+const PADButtonMapping* PADGetMenuButtonMappingsForId(u32 sdlJoystickId, u32* buttonCount);
 
 PADDeadZones* PADGetDeadZones(u32 port);
 /* Recomp: radial dead zone of every controller's left / right stick, percent 0..50 of the travel (the

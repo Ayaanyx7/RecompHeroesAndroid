@@ -98,7 +98,9 @@ void BindContextToCurrentFiber(uint32_t guest_context);
 // ---- devices.cpp ----
 void SetMemoryCardPath(const std::filesystem::path& path);  // before DevicesInit
 void MemoryCardFlush();  // write pending card changes now (exit)
-bool MenuEastIsBackForPort(uint32_t port);  // button_icons.cpp: menu_east_back on and an Xbox/PS pad: B/Circle = Back in menus
+bool MenuEastIsBack();  // button_icons.cpp: the menus' pad (player 1's, else player 2's) has Back on East
+bool MenuEastIsBackForPort(uint32_t port);  // button_icons.cpp: the pad on port has Back on East in the menus (Xbox / PS)
+bool PauseMenuControls();  // pause_options.cpp: the pause menu with pause_modern is up (menu buttons, one call per latch)
 uint16_t HostPadButtons(uint32_t port = 0);  // devices.cpp: the pad's own buttons (before runtime injection)
 void CutsceneSkipFrame(PPCContext& ctx, uint8_t* base);  // cutscene_skip.cpp: every frame
 void ApplyTeamBlastHoming();    // team_blast_homing.cpp: nitpick_team_blast_homing on the live capsules
@@ -217,7 +219,6 @@ struct Settings {
     bool nitpick_ring_lod = false;     // rings keep the full model far away
     bool skip_intro = false;           // boot to the main menu
     bool main_menu_exit = true;        // EXIT card in the main menu
-    bool menu_east_back = false;       // Xbox B / PS Circle = Back in menus (button_icons.cpp)
     bool hold_b_skip_cutscene = false;  // holding Back skips in-stage cutscenes (cutscene_skip.cpp)
     bool pause_modern = false;          // pause menu: A chooses, START / Back close it
     bool skip_ending_credits = false;   // START skips the ending videos and credits
@@ -272,7 +273,7 @@ void SkipIntroFrame(PPCContext& ctx, uint8_t* base);           // skip_intro.cpp
 uint16_t SkipIntroButtons();     // pad-1 buttons it presses
 void ButtonIconsInit();
 void RequestButtonIcons();
-void ButtonIconsDevice(bool keyboard, bool swap_back);
+void ButtonIconsDevice(bool keyboard, bool menu);  // menu: the menus' fixed buttons (PADSetMenuScheme)
 void ButtonIconsUpdate();        // button_icons.cpp: apply style (and auto-detect)
 
 // ---- menus ----

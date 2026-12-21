@@ -425,10 +425,8 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
         T("En la versión de GameCube, la música se corta al entrar en Opciones y en Archivos de guardado. Activado: suena la música de esos menús (SNG_SYS4), como en la versión de PC del juego. Desactivado: como el juego original de GameCube."));
     add(comfort, m.skip_intro, T("Saltar logos de la intro"),
         T("Al arrancar el juego, se saltan los logos del principio (SEGA, Sonic Team y demás) y entra directo a la pantalla de título (PULSA START) y ajusta también la entrada de la música. Desactivado: como el juego original, con todos los logos."));
-    add(comfort, m.menu_east_back, T("Atrás con [EAST]"),
-        T("Solo mandos. En el juego original, atrás en los menús es [WEST], porque ahí cae el botón B del mando de GameCube. Activado: atrás es [EAST], como en casi todos los juegos actuales. Desactivado: como el juego original."));
-    add(comfort, m.pause_modern, T("Controlar la pausa con [GA] en vez de [START]"),
-        T("En la pausa del juego original se elige con [START]. Activado: [GA] elige la opción marcada, y [START] o [BACK] cierran el menú. Desactivado: como el juego original."));
+    add(comfort, m.pause_modern, T("Pausa: elegir con [A] y cerrar con [BACK]"),
+        T("En la pausa del juego original se elige con [START]. Activado: [A] elige la opción marcada y [BACK] cierra el menú. Desactivado: como el juego original."));
     add(comfort, m.hold_b_skip_cutscene, T("[BACK] para saltar cinemáticas"),
         T("En las cinemáticas hechas con el motor del juego, mantener [BACK] salta la escena. Desactivado: como el juego original."));
     add(comfort, m.skip_ending_credits, T("[START] para saltar créditos"),
@@ -1226,10 +1224,10 @@ const char* btn_name(int style, int which) {
 
 // Draws a button icon of height h centred at c; returns its width, 0 while the art is not loaded
 // (the caller then falls back to the drawn outline icons).
-extern bool g_eastBack;
+ImGuiKey pad_back_key();
 float btn_img(ImDrawList* dl, int style, int which, ImVec2 c, float h, float alpha, bool measure = false) {
-  // Back with "Back with East" on an Xbox / PS pad: B / Circle art instead of X / Square.
-  const bool east = which == 3 && style >= 2 && g_eastBack;
+  // Back on an Xbox / PS pad is East in the menus (pad.cpp menu_buttons): B / Circle art.
+  const bool east = which == 3 && style >= 2 && pad_back_key() == ImGuiKey_GamepadFaceRight;
   const Tex& t = image(east ? (style == 3 ? "btn_ps_circle" : "btn_xb_b") : btn_name(style, which));
   if (t.state != 2 || t.h <= 0.f)
     return 0.f;
@@ -1297,11 +1295,10 @@ void test_keys(double now) {
 }
 
 int g_promptStyle = 0;  // prompt_style() of this frame (help text icons)
-bool g_eastBack = false;  // menu_east_back on ([BACK] = B / Circle on Xbox / PS)
-std::atomic<int (*)()> g_quitEastQuery{nullptr};  // runtime: 1 = East (B / Circle) is Back now (menu_east_back)
+std::atomic<int (*)()> g_quitEastQuery{nullptr};  // runtime: 1 = the pad's Back is East (B / Circle)
 
-// Pad Back in our menus: West (GameCube B / Xbox X / PS square) as in the game's menus; with
-// "Back with East" on an Xbox / PS pad, East (B / Circle) only, and West does nothing.
+// Pad Back in the menus, ours as the game's (pad.cpp menu_buttons): East (B / Circle) with the Xbox / PS
+// layout, West (the GameCube's B) with the GameCube one; the menus' pad (player 1's, else player 2's).
 ImGuiKey pad_back_key() {
   int (*const east)() = g_quitEastQuery.load();
   return east != nullptr && east() != 0 ? ImGuiKey_GamepadFaceRight : ImGuiKey_GamepadFaceLeft;
@@ -1329,7 +1326,6 @@ void skip_hold_frame(const AuroraRecompMenu& m, ImDrawList* dl, ImVec2 ds) {
   const float s = L.s, a = ease_out(alpha);
   const float R = 36.f * s, th = 5.f * s, ih = 40.f * s;
   const ImVec2 c(L.pic1.x - 72.f * s, L.pic1.y - 72.f * s);
-  g_eastBack = m.menu_east_back != nullptr && *m.menu_east_back;
   const int style = prompt_style(m);
   dl->AddCircleFilled(c, R + th * 0.5f, rgba(0, 0, 10, 0.45f * a), 48);
   dl->AddCircle(c, R, rgba(255, 255, 255, 0.25f * a), 48, th);
@@ -1565,8 +1561,7 @@ void draw(const AuroraRecompMenu* mp) {
     if (quit_frame(m, dl, ds, now))  // Back on the title: "Quit the game?" (pc_menu_quit.inc)
       return;
     toast(1.f);
-    // 2P mode list: who is who, and the Co-op settings on the east button.
-    g_eastBack = m.menu_east_back != nullptr && *m.menu_east_back;  // the panel's button (coop_west)
+    // 2P mode list: who is who, and the Co-op settings on the menus' X (West on Xbox / PS pads).
     coop_panel(dl, m, ds, now);
     {
       const AuroraCoopState st = coop_state();
@@ -1712,9 +1707,10 @@ void draw(const AuroraRecompMenu* mp) {
         snd(4);
       } else
         start_close();
-    } else if (pressed({ImGuiKey_GamepadL1, ImGuiKey_Q, ImGuiKey_PageUp}, false)) {
-      switch_cat(-1);
-    } else if (pressed({ImGuiKey_GamepadR1, ImGuiKey_E, ImGuiKey_PageDown, ImGuiKey_Tab}, false)) {
+    } else if (pressed({ImGuiKey_GamepadL1, ImGuiKey_GamepadL2, ImGuiKey_Q, ImGuiKey_PageUp}, false)) {
+      switch_cat(-1);  // L2 / R2 too: the GameCube controller's L / R (no L1; its Z is R1)
+    } else if (pressed({ImGuiKey_GamepadR1, ImGuiKey_GamepadR2, ImGuiKey_E, ImGuiKey_PageDown, ImGuiKey_Tab},
+                       false)) {
       switch_cat(+1);
     } else {
       Category& c = cats[g_cat];
@@ -1888,7 +1884,6 @@ void draw(const AuroraRecompMenu* mp) {
   // ---- 5. Section carousel ----
   const int style = prompt_style(m);
   g_promptStyle = style;
-  g_eastBack = m.menu_east_back != nullptr && *m.menu_east_back;
   if (!g_coop) {
     struct Slot {
       float cx, w, h, y0, r, g, b, wordH, tint, a;

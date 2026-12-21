@@ -363,6 +363,13 @@ bool capture_step(double now, bool* changed) {
       end();
       return true;
     }
+    // Enter is always Pausa (pad.cpp: START in the stages, A in the menus, whatever the bindings): it goes
+    // to no other action, and Pausa keeps it.
+    const bool enter = key == SDL_SCANCODE_RETURN || key == SDL_SCANCODE_KP_ENTER;
+    if (keyDown && enter != (kActions[g_capRow].btn == PAD_BUTTON_START)) {
+      end();
+      return true;
+    }
     if (keyDown) {
       assign(g_capRow, 1, key);
       *changed = true;

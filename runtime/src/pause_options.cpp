@@ -3,6 +3,7 @@
 // Notas: docs/notas_codigo.md#pause_options
 
 #include <algorithm>
+#include <atomic>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -40,6 +41,8 @@ constexpr uint32_t kPadState = 0x8029BBD0u;  // pad state per port (0x4C bytes):
 constexpr uint32_t kTxdDict = 0x8042C3F0u;   // the stage HUD texture dictionary (game_disp)
 constexpr uint32_t kStart = 0x1000u, kA = 0x100u, kB = 0x200u, kX = 0x400u;
 constexpr int kExtraRows = 29;  // rows the box art gains: the game's spacing between its lines
+std::atomic<int> g_menu_latches{0};  // pad latches left with the menus' buttons (PauseMenuControls)
+void EndMenuControls();
 
 // ---- The art ----
 
@@ -459,7 +462,14 @@ struct Cursor {
     int wait_open = 0;        // frames left for the PC menu to open after our request
     bool menu_was_open = false;
     int swallow = 0;          // frames START is ignored after the PC menu closed
+    bool closing = false;     // we sent the START that leaves it: the menus' buttons end at once
 } g_cur;
+
+// The pause is leaving (Continue, Back, Restart, Quit): the game's own buttons from the next latch.
+void EndMenuControls() {
+    g_cur.closing = true;
+    g_menu_latches.store(0);
+}
 }  // namespace
 
 namespace sh {
@@ -522,6 +532,15 @@ void PauseOptionsInit() {
     Log("pause: Options line art %s (words %d%d%d%d%d)", g_have_head ? "ok" : "no disponible", g_word_ok[0],
         g_word_ok[1], g_word_ok[2], g_word_ok[3], g_word_ok[4]);
 }
+
+// The pause menu with pause_modern up: its cursor ran since the last pad latch, or one latch before
+// (two pad ticks in one frame); none once we sent the START that leaves it.
+bool PauseMenuControls() {
+    int left = g_menu_latches.load();
+    while (left > 0 && !g_menu_latches.compare_exchange_weak(left, left - 1)) {
+    }
+    return left > 0;
+}
 }  // namespace sh
 
 // fn_80019BFC: pause menu cursor, four lines (Continue / Restart / Options / Quit).
@@ -578,6 +597,8 @@ void wrap_fn_80019BFC(PPCContext& ctx, uint8_t* base) {
     if (game != g_cur.written)
         g_cur.sel = game >= 2u ? 3 : int(game);
     g_cur.last_frame = gxc::g_hud_frame;
+    if (sh::g_settings.pause_modern && !g_cur.closing)
+        g_menu_latches.store(2);  // this pause reads the menus' buttons: Enter / A choose, Esc / B close
 
     const uint32_t port = sh::Read32(kPadPorts + 4u * (player - 1u));
     const uint32_t pad = kPadState + port * 0x4Cu;
@@ -616,7 +637,7 @@ void wrap_fn_80019BFC(PPCContext& ctx, uint8_t* base) {
             PlaySe(ctx, base, kSeCursor);
         const uint32_t pressed = sh::Read32(pad + 0x50u);
         const bool modern = sh::g_settings.pause_modern;  // pause_modern: A chooses, START / Back close
-        const uint32_t kBack = sh::MenuEastIsBackForPort(port) ? kX : kB;
+        constexpr uint32_t kBack = kB;  // the menus' Back (B / Circle, Esc / Backspace: PADSetMenuScheme)
         if (!modern) {
             if (g_cur.sel == 2 && (pressed & kStart) != 0u) {
                 // Options: the game must not see this START (its cursor is on Quit).
@@ -631,10 +652,12 @@ void wrap_fn_80019BFC(PPCContext& ctx, uint8_t* base) {
             } else {
                 g_cur.sel = 0;
                 sh::Write32(pad + 0x50u, (pressed & ~(kA | kBack)) | kStart);
+                EndMenuControls();
             }
         } else if ((pressed & kBack) != 0u) {
             g_cur.sel = 0;
             sh::Write32(pad + 0x50u, (pressed & ~(kA | kBack)) | kStart);
+            EndMenuControls();
         } else if ((pressed & kA) != 0u) {
             if (g_cur.sel == 2) {
                 // Options: the game must not see this confirm (its cursor is on Quit).
@@ -644,6 +667,7 @@ void wrap_fn_80019BFC(PPCContext& ctx, uint8_t* base) {
                 g_cur.wait_open = 30;
             } else {
                 sh::Write32(pad + 0x50u, (pressed & ~kA) | kStart);
+                EndMenuControls();
             }
         }
     }

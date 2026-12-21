@@ -6,6 +6,7 @@
 #include <string>
 #include <chrono>
 #include "runtime.h"
+#include <dolphin/pad.h>
 
 extern "C" {
 #include "gxruntime/di.h"
@@ -240,9 +241,17 @@ void SiLatchPads() {
     PadTrace();
     DolPadState pads[4] = {};
     uint32_t connected = 1u;
+    // The menus (outside the stages, and the pause menu with pause_modern) read one fixed set of buttons
+    // and keys, whatever the remap in Controles (aurora pad.cpp menu_buttons / menu_keyboard). Outside the
+    // stages Enter is START too (title, videos, credits take only START); in the pause it only chooses.
+    const bool front = !StageLoaded();
+    const bool pause = PauseMenuControls();  // spent in the front end too: none left for the next stage
+    const bool menu = front || pause;
     if (dol_platform_available()) {
         ApplyPlayerDevices();
         StickOptionsBefore();  // Controles: stick dead zones (aurora applies them)
+        PADSetMenuButtonStyle(g_settings.button_style);  // Back on West with the GameCube layout
+        PADSetMenuScheme(menu ? 0xFu | (front ? PAD_MENU_ENTER_START : 0u) : 0u);
         dol_platform_pad_read(pads);
         connected = ConnectedMask(pads);
         for (uint32_t ch = 0; ch < 4; ch++)
@@ -295,15 +304,9 @@ void SiLatchPads() {
             continue;
         }
         const DolPadState& p = pads[ch];
-        uint32_t buttons = (p.button & 0x1F7Fu);
-        const bool swap_back = !StageLoaded() && MenuEastIsBackForPort(ch);
-        if (ch == 0)
-            ButtonIconsDevice(Player1Keyboard(), swap_back);
-        if (swap_back) {
-            const uint32_t b = buttons & 0x0200u;
-            const uint32_t x = buttons & 0x0400u;
-            buttons = (buttons & ~0x0600u) | (x >> 1) | (b << 1);
-        }
+        const uint32_t buttons = (p.button & 0x1F7Fu);
+        if (ch == 0)  // prompts: the menus' buttons outside the stages (the HUD keeps the game's in the pause)
+            ButtonIconsDevice(Player1Keyboard(), front);
         g_si_in_h[ch] = (buttons << 16) | 0x00800000u | ((uint32_t)(uint8_t)(p.stick_x + 128) << 8) |
                         (uint8_t)(p.stick_y + 128);
         g_si_in_l[ch] = ((uint32_t)(uint8_t)(p.substick_x + 128) << 24) |

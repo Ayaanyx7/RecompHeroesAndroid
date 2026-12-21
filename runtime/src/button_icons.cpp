@@ -80,7 +80,7 @@ constexpr uint64_t kShoulderHash = 0x21a880eda0fe8354ull;
 int g_style = 0;  // resolved: 1 GameCube, 2 Xbox, 3 PlayStation, 4 keyboard (player 1 on the keyboard)
 // Only the render thread reads/writes resolved prompts. The game publishes
 // the actual input routing used at the SI latch, never a borrowed PAD pointer.
-bool g_swap_back = false;
+bool g_menu = false;  // the menus' fixed buttons and keys (PADSetMenuScheme): their prompts
 std::atomic_uint g_route{0};
 std::atomic_int g_requested_style{0};
 std::atomic_bool g_refresh{true};
@@ -556,10 +556,10 @@ std::vector<uint8_t> Upscale(const uint8_t* src, uint32_t w, uint32_t h, uint32_
 // GameCube button of each prompt art (keyboard prompts show the key bound to it).
 uint32_t GcButtonOf(uint64_t hash) {
     switch (hash) {
-    case 0xcb8650ce2252de5bull: return g_swap_back ? PAD_BUTTON_X : PAD_BUTTON_B;
+    case 0xcb8650ce2252de5bull: return PAD_BUTTON_B;
     case 0x6dcc6e71ce1bbb46ull:
     case 0x1dbc624c4f4a5ddcull: return PAD_BUTTON_Y;
-    case 0x3cb280f903c2d007ull: return g_swap_back ? PAD_BUTTON_B : PAD_BUTTON_X;
+    case 0x3cb280f903c2d007ull: return PAD_BUTTON_X;
     default: return PAD_TRIGGER_Z;
     }
 }
@@ -707,7 +707,7 @@ void UpdatePromptState() {
         h ^= h >> 29;
     };
     mix(uint64_t(g_style));
-    mix(g_swap_back ? 1u : 0u);
+    mix(g_menu ? 1u : 0u);
     for (const int v : g_native)
         mix(uint64_t(uint32_t(v)));
     for (const std::string& label : g_key_labels) {
@@ -1092,9 +1092,9 @@ bool ReplaceEditable(uint64_t hash, uint32_t w, uint32_t h, const uint8_t* rgba,
                 return Draw(hash, w, h, rgba, out, out_w, out_h, s.face);
         return false;
     }
-    // menu_east_back outside stages: the round B prompt is Back on East. The player's own art for it
-    // (custom\menu_assets\buttons) still wins while East is on its default action.
-    if (hash == 0xcb8650ce2252de5bull && g_swap_back && NativeFor(PAD_BUTTON_X) == SDL_GAMEPAD_BUTTON_EAST) {
+    // Back on East (the menus' buttons on an Xbox / PS pad): the round B prompt is B / Circle, the
+    // menus' own art (the player's file in custom\menu_assets\buttons first).
+    if (hash == 0xcb8650ce2252de5bull && NativeFor(PAD_BUTTON_B) == SDL_GAMEPAD_BUTTON_EAST) {
         const char* btn = g_style == 2 ? "buttons/btn_xb_b.png" : "buttons/btn_ps_circle.png";
         if (sh::CustomLoad(std::string("menu_assets/") + btn, out, out_w, out_h))
             return true;
@@ -1138,32 +1138,37 @@ bool ReplaceEditable(uint64_t hash, uint32_t w, uint32_t h, const uint8_t* rgba,
 void RefreshPrompts() {
     const unsigned route = g_route.load();
     const bool keyboard = (route & 1u) != 0;
-    const bool swap = (route & 2u) != 0;
+    const bool menu = (route & 2u) != 0;
     KeyLabels labels;
     std::array<int, 4> inputs{-2, -2, -2, -2};
     int style = 4;
     {
         std::lock_guard lock{aurora::input::g_GameControllersMutex};
         if (keyboard) {
+            // The menus' keys (pad.cpp menu_keyboard): Esc is Back, U / I are X / Y; no Z there.
+            static constexpr SDL_Scancode kMenuKeys[] = {SDL_SCANCODE_ESCAPE, SDL_SCANCODE_U, SDL_SCANCODE_I,
+                                                         SDL_SCANCODE_UNKNOWN};
             for (size_t i = 0; i < labels.size(); ++i)
-                labels[i] = KeyNameFor(kPromptButtons[i]);
+                labels[i] = !menu ? KeyNameFor(kPromptButtons[i])
+                            : kMenuKeys[i] != SDL_SCANCODE_UNKNOWN ? key_prompt::label(kMenuKeys[i])
+                                                                   : std::string();
         } else {
             const int index = PADGetIndexForPort(0);
             style = ResolveStyleForIndex(g_requested_style.load(), index < 0 ? 0 : index);
             u32 count = 0;
-            const auto* map = PADGetButtonMappings(0, &count);
+            const auto* map = menu ? PADGetMenuButtonMappings(0, &count) : PADGetButtonMappings(0, &count);
             for (u32 j = 0; map && j < count; ++j)
                 for (size_t i = 0; i < inputs.size(); ++i)
                     if (uint32_t(map[j].padButton) == kPromptButtons[i])
                         inputs[i] = int(map[j].nativeButton);
         }
     }
-    if (style == g_style && swap == g_swap_back && inputs == g_native && labels == g_key_labels)
+    if (style == g_style && menu == g_menu && inputs == g_native && labels == g_key_labels)
         return;
     if (style != g_style)
         Log("button icons: %s", style == 4 ? "teclado" : style == 2 ? "xbox" : style == 3 ? "playstation" : "gamecube");
     g_style = style;
-    g_swap_back = swap;
+    g_menu = menu;
     g_native = inputs;
     g_key_labels.swap(labels);
     UpdatePromptState();
@@ -1192,13 +1197,19 @@ uint64_t PromptKey(uint64_t hash, uint64_t frame) {
 }  // namespace
 
 bool MenuEastIsBackForPort(uint32_t port) {
-    if (!g_settings.menu_east_back)
-        return false;
     std::lock_guard lock{aurora::input::g_GameControllersMutex};
-    const int32_t idx = PADGetIndexForPort(port);
-    if (idx < 0)
-        return false;
-    return ResolveStyleForIndex(g_settings.button_style, idx) >= 2;
+    u32 count = 0;
+    const PADButtonMapping* map = PADGetMenuButtonMappings(port, &count);
+    for (u32 i = 0; map != nullptr && i < count; ++i)
+        if (map[i].padButton == PAD_BUTTON_B)
+            return map[i].nativeButton == SDL_GAMEPAD_BUTTON_EAST;
+    return false;
+}
+
+bool MenuEastIsBack() {
+    // Player 1's pad; port 0 may be the keyboard alone (coop.cpp): then player 2's.
+    std::lock_guard lock{aurora::input::g_GameControllersMutex};
+    return MenuEastIsBackForPort(PADGetMenuButtonMappings(0, nullptr) != nullptr ? 0u : 1u);
 }
 
 void ButtonIconsInit() {
@@ -1227,7 +1238,7 @@ void ButtonIconsUpdate() {
     RequestButtonIcons();
 }
 
-void ButtonIconsDevice(bool keyboard, bool swap_back) {
+void ButtonIconsDevice(bool keyboard, bool menu) {
     // Player 1's controller too (index and type): switching pads or reconnecting one redraws the
     // prompts at once instead of on the next once-a-second refresh.
     unsigned pad = 0;
@@ -1236,7 +1247,7 @@ void ButtonIconsDevice(bool keyboard, bool swap_back) {
         if (const int32_t index = PADGetIndexForPort(0); index >= 0)
             pad = (unsigned(index + 1) & 0xFFu) | (unsigned(PADGetControllerTypeForIndex(u32(index))) & 0xFFu) << 8;
     }
-    const unsigned route = unsigned(keyboard) | (unsigned(swap_back) << 1) | (pad << 2);
+    const unsigned route = unsigned(keyboard) | (unsigned(menu) << 1) | (pad << 2);
     if (g_route.load() != route) {
         g_route.store(route);
         RequestButtonIcons();

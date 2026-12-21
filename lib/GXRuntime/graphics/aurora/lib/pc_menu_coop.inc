@@ -154,14 +154,11 @@ float art(ImDrawList* dl, const char* name, ImVec2 c, float h, float a, bool mea
   return w;
 }
 
-// With "Back with East" (menu_east_back) an Xbox / PS pad's East is Back: the Co-op menu opens with
-// West there (the game's X too, as East was: nothing on this screen).
-bool coop_west(int style) { return g_eastBack && style >= 2; }
-
-// The button that opens the Co-op menu: east face button (west, coop_west) or the key of GameCube X.
-float east_icon(ImDrawList* dl, int style, int xkey, ImVec2 c, float h, float a, bool measure = false) {
+// The button that opens the Co-op menu: the menus' X (pad.cpp menu_buttons: X / Square on West with the
+// Xbox / PS layout, the GameCube's X on East with the GameCube one), U on the keyboard (menu_keyboard).
+float east_icon(ImDrawList* dl, int style, ImVec2 c, float h, float a, bool measure = false) {
   if (style == 0) {
-    const auto lab = key_prompt::label(xkey > 0 ? xkey : SDL_SCANCODE_U);
+    const auto lab = key_prompt::label(SDL_SCANCODE_U);
     const auto name = key_prompt::art(lab);
     if (!name.empty()) {
       if (const float w = art(dl, name.c_str(), c, h, a, measure); w > 0.f)
@@ -169,11 +166,25 @@ float east_icon(ImDrawList* dl, int style, int xkey, ImVec2 c, float h, float a,
     }
     return key_cap(dl, c, h * 0.8f, lab.c_str(), a, measure);
   }
-  const bool west = coop_west(style);
-  const char* n = style == 3 ? (west ? "btn_ps_square" : "btn_ps_circle")
-                  : style == 2 ? (west ? "btn_xb_x" : "btn_xb_b")
-                               : "btn_gc_x";
+  const char* n = style == 3 ? "btn_ps_square" : style == 2 ? "btn_xb_x" : "btn_gc_x";
   if (const float w = art(dl, n, c, h, a, measure); w > 0.f)
+    return w;
+  return face_icon(dl, c, h * 0.45f, style, false, rgba(255, 255, 255, a), std::max(1.f, h * 0.06f), measure);
+}
+
+// Back in the menus (pad.cpp menu_buttons / menu_keyboard): B / Circle on an Xbox / PS pad, the GameCube
+// controller's B, Esc on the keyboard (btn_img draws the pad's).
+float back_icon(ImDrawList* dl, int style, ImVec2 c, float h, float a, bool measure = false) {
+  if (style == 0) {
+    const auto lab = key_prompt::label(SDL_SCANCODE_ESCAPE);
+    const auto name = key_prompt::art(lab);
+    if (!name.empty()) {
+      if (const float w = art(dl, name.c_str(), c, h, a, measure); w > 0.f)
+        return w;
+    }
+    return key_cap(dl, c, h * 0.8f, lab.c_str(), a, measure);
+  }
+  if (const float w = btn_img(dl, style, 3, c, h, a, measure); w > 0.f)
     return w;
   return face_icon(dl, c, h * 0.45f, style, false, rgba(255, 255, 255, a), std::max(1.f, h * 0.06f), measure);
 }
@@ -379,32 +390,56 @@ void coop_panel(ImDrawList* dl, const AuroraRecompMenu& m, ImVec2 ds, double now
       const char* lab = T("Opciones Co-op");
       const float k = 1.25f * s;
       const float ih = 52.f * s;
-      const float iw = east_icon(dl, style, st.x_key, ImVec2(), ih, 1.f, true);
+      const float iw = east_icon(dl, style, ImVec2(), ih, 1.f, true);
       const float w = pad + text_w(lab, k) + 14.f * s + iw + pad * 0.7f;
       const float xr = x1 - 48.f * s;
       const ImVec2 a(xr - w, cy - ph * 0.5f), b(xr, cy + ph * 0.5f);
       pill_bg(a, b, 1.f);
       text(dl, ImVec2(a.x + pad, cy - mid_off(k)), k, rgba(255, 255, 255, 1.f), lab);
-      east_icon(dl, style, st.x_key, ImVec2(b.x - pad * 0.7f - iw * 0.5f, cy), ih, 1.f);
+      east_icon(dl, style, ImVec2(b.x - pad * 0.7f - iw * 0.5f, cy), ih, 1.f);
+    }
+  }
+  // Above it: [back arrow][button], the usual Back prompt (the game's B leaves this list).
+  {
+    const float e = prog(0.21f);
+    if (e > 0.f) {
+      const float cy = cy0 - ph - 16.f * s + rise * (1.f - e);
+      const int style = g_pad ? pad_style(m, st) : 0;
+      const float ih = 52.f * s, aw = 46.f * s, ah = 29.f * s, ath = 6.f * s, so = 2.f * s;
+      const float iw = back_icon(dl, style, ImVec2(), ih, 1.f, true);
+      const float w = pad + aw + 14.f * s + iw + pad * 0.7f;
+      const float xr = x1 - 48.f * s;
+      const ImVec2 a(xr - w, cy - ph * 0.5f), b(xr, cy + ph * 0.5f);
+      pill_bg(a, b, 1.f);
+      const ImVec2 aa(a.x + pad, cy - ah * 0.5f);
+      back_arrow(dl, ImVec2(aa.x + so, aa.y + so), aw, ah, rgba(0, 0, 10, 0.6f), ath);
+      back_arrow(dl, aa, aw, ah, rgba(255, 255, 255, 1.f), ath);
+      back_icon(dl, style, ImVec2(b.x - pad * 0.7f - iw * 0.5f, cy), ih, 1.f);
     }
   }
 }
 
-// Opening from the panel: the east face button on any controller (west, coop_west), or the
-// keyboard's GameCube X key.
+// Opening from the panel: the menus' X of each controller (its own layout, never its Back), or U on the
+// keyboard.
 bool coop_open_pressed(const AuroraRecompMenu& m, const AuroraCoopState& st) {
   bool any = false;
   for (int k = 0; k < 4; ++k) {
     bool held = false;
     if (k < st.pads)
       if (SDL_Gamepad* g = SDL_GetGamepadFromID(static_cast<SDL_JoystickID>(st.pad_id[k])); g != nullptr)
-        held = SDL_GetGamepadButton(g, coop_west(pad_style(m, st, k)) ? SDL_GAMEPAD_BUTTON_WEST
-                                                                       : SDL_GAMEPAD_BUTTON_EAST);
+      {
+        u32 n = 0;
+        const PADButtonMapping* map = PADGetMenuButtonMappingsForId(u32(st.pad_id[k]), &n);
+        for (u32 j = 0; map != nullptr && j < n; ++j)
+          if (map[j].padButton == PAD_BUTTON_X && map[j].nativeButton >= 0 &&
+              map[j].nativeButton < SDL_GAMEPAD_BUTTON_COUNT)
+            held = held || SDL_GetGamepadButton(g, SDL_GamepadButton(map[j].nativeButton));
+      }
     any |= held && !g_coopPrevX[k];
     g_coopPrevX[k] = held;
   }
   const bool* keys = SDL_GetKeyboardState(nullptr);
-  const int sc = st.x_key > 0 ? st.x_key : SDL_SCANCODE_U;
+  constexpr int sc = SDL_SCANCODE_U;
   const bool held = st.kb_port >= 0 && keys != nullptr && keys[sc];
   any |= held && !g_coopPrevX[4];
   g_coopPrevX[4] = held;

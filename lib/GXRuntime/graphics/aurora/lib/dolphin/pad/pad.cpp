@@ -7,11 +7,15 @@
 #include <SDL3/SDL_mouse.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstdlib>
+#include <cstring>
 #include <array>
 #include <cmath>
 #include <sys/stat.h>
 #include <ranges>
+#include <string>
+#include <vector>
 
 namespace {
 constexpr int32_t k_mappingsFileVersion = 4;
@@ -297,6 +301,25 @@ bool g_blockPAD = false;
 bool g_userMappingSet = false;
 std::array<PADButtonMapping, PAD_BUTTON_COUNT> g_userMapping{};
 bool g_suppressHeldOnRead = false;
+// PADSetMenuScheme: ports (bit per port) reading the menus' fixed layout (menu_buttons, menu_keyboard),
+// and whether Enter is START there too (PAD_MENU_ENTER_START).
+std::atomic<u32> g_menuScheme{0};
+// Ports holding the menus' D-pad up whatever the remap (Up arrow on the keyboard): PADFixedUpHeld.
+std::atomic<u32> g_fixedUpMask{0};
+void fixed_up_store(u32 port, bool held) {
+  if (held)
+    g_fixedUpMask.fetch_or(1u << port, std::memory_order_relaxed);
+  else
+    g_fixedUpMask.fetch_and(~(1u << port), std::memory_order_relaxed);
+}
+// PADSetMenuButtonStyle: the Botones setting (0 auto, 1 GameCube, 2 Xbox, 3 PlayStation); the menus'
+// Back is West with the GameCube layout, East with the others (menu_buttons).
+std::atomic<int> g_menuStyle{0};
+// The scheme or the style changed: what is held now and was not held on the last read acts again
+// once released (Enter: START -> A); what keeps its meaning (A held through the switch) carries on.
+std::atomic<bool> g_menuSchemeChanged{false};
+std::array<u16, PAD_CHANMAX> g_lastReadButtons{};          // each port's buttons on the last read
+std::array<u8, PAD_CHANMAX> g_lastReadTriggers{};          // bit 0 L held, bit 1 R held
 // PADSetStickDeadZones: radial dead zone per stick (left, right) in percent, < 0 = m_deadZones as before;
 // the game's own per-axis minimum, added back to every moved axis.
 int g_stickDeadZone[2] = {-1, -1};
@@ -631,6 +654,158 @@ void __PADLoadMapping(aurora::input::GameController* controller) /*  NOLINT(*-re
   }
 }
 
+// The menus' layout (PADSetMenuScheme): the same buttons whatever the remap in Controles, so every menu
+// answers to the same ones. Xbox / PlayStation layout: A on South, B (Back) on East (B / Circle), X on
+// West (X / Square), Y on North (Y / Triangle), L / R on the shoulders (LB / RB, L1 / R1), START, D-pad;
+// the triggers stay the analog L / R. GameCube layout (menu_gamecube_layout): the GameCube's places,
+// B (Back) on West and X on East; GameCube and Nintendo controllers keep their own default layout.
+constexpr std::array<PADButtonMapping, PAD_BUTTON_COUNT> kMenuButtons{{
+    {SDL_GAMEPAD_BUTTON_SOUTH, PAD_BUTTON_A},
+    {SDL_GAMEPAD_BUTTON_EAST, PAD_BUTTON_B},
+    {SDL_GAMEPAD_BUTTON_WEST, PAD_BUTTON_X},
+    {SDL_GAMEPAD_BUTTON_NORTH, PAD_BUTTON_Y},
+    {SDL_GAMEPAD_BUTTON_START, PAD_BUTTON_START},
+    {PAD_NATIVE_BUTTON_INVALID, PAD_TRIGGER_Z},
+    {SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, PAD_TRIGGER_L},
+    {SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, PAD_TRIGGER_R},
+    {SDL_GAMEPAD_BUTTON_DPAD_UP, PAD_BUTTON_UP},
+    {SDL_GAMEPAD_BUTTON_DPAD_DOWN, PAD_BUTTON_DOWN},
+    {SDL_GAMEPAD_BUTTON_DPAD_LEFT, PAD_BUTTON_LEFT},
+    {SDL_GAMEPAD_BUTTON_DPAD_RIGHT, PAD_BUTTON_RIGHT},
+}};
+
+constexpr std::array<PADButtonMapping, PAD_BUTTON_COUNT> kMenuButtonsGamecube{{
+    {SDL_GAMEPAD_BUTTON_SOUTH, PAD_BUTTON_A},
+    {SDL_GAMEPAD_BUTTON_WEST, PAD_BUTTON_B},
+    {SDL_GAMEPAD_BUTTON_EAST, PAD_BUTTON_X},
+    {SDL_GAMEPAD_BUTTON_NORTH, PAD_BUTTON_Y},
+    {SDL_GAMEPAD_BUTTON_START, PAD_BUTTON_START},
+    {PAD_NATIVE_BUTTON_INVALID, PAD_TRIGGER_Z},
+    {SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, PAD_TRIGGER_L},
+    {SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, PAD_TRIGGER_R},
+    {SDL_GAMEPAD_BUTTON_DPAD_UP, PAD_BUTTON_UP},
+    {SDL_GAMEPAD_BUTTON_DPAD_DOWN, PAD_BUTTON_DOWN},
+    {SDL_GAMEPAD_BUTTON_DPAD_LEFT, PAD_BUTTON_LEFT},
+    {SDL_GAMEPAD_BUTTON_DPAD_RIGHT, PAD_BUTTON_RIGHT},
+}};
+
+// The GameCube layout: the Botones setting, or with Auto the controller's kind, as the prompts pick
+// their look (button_icons.cpp ResolveStyleForIndex): Xbox and PlayStation pads, and an unknown one the
+// launcher saw as such, take the Xbox / PS layout; GameCube, Nintendo and the rest the GameCube one.
+static bool menu_gamecube_layout(const SDL_GamepadType type) {
+  if (const int style = g_menuStyle.load(std::memory_order_relaxed); style != 0)
+    return style == 1;
+  switch (type) {
+  case SDL_GAMEPAD_TYPE_XBOX360:
+  case SDL_GAMEPAD_TYPE_XBOXONE:
+  case SDL_GAMEPAD_TYPE_STANDARD:
+  case SDL_GAMEPAD_TYPE_PS3:
+  case SDL_GAMEPAD_TYPE_PS4:
+  case SDL_GAMEPAD_TYPE_PS5:
+    return false;
+  case SDL_GAMEPAD_TYPE_UNKNOWN: {
+    static const bool launcher_pad = [] {
+      const char* p = std::getenv("RECOMPLAUNCHER_PAD");
+      return p != nullptr && (std::strcmp(p, "xbox") == 0 || std::strcmp(p, "playstation") == 0);
+    }();
+    return !launcher_pad;
+  }
+  default:
+    return true;
+  }
+}
+
+static const std::array<PADButtonMapping, PAD_BUTTON_COUNT>& menu_buttons(SDL_Gamepad* pad, const u16 pid) {
+  const SDL_GamepadType type = SDL_GetGamepadType(pad);
+  if (!menu_gamecube_layout(type))
+    return kMenuButtons;
+  switch (type) {
+  case SDL_GAMEPAD_TYPE_GAMECUBE:
+    return g_defaultButtonsGamecube;
+  case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO:
+    return pid == 0x2073 ? g_defaultButtonsNSOGamecube : g_defaultButtonsProCon;
+  case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT:
+    return g_defaultButtonsJoyConRight;
+  case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT:
+    return g_defaultButtonsJoyConLeft;
+  case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR:
+    return g_defaultButtonsJoyPair;
+  default:
+    return kMenuButtonsGamecube;
+  }
+}
+
+static bool is_enter(const s32 scancode) {
+  return scancode == SDL_SCANCODE_RETURN || scancode == SDL_SCANCODE_KP_ENTER;
+}
+
+// The menus on the keyboard, whatever the keys in Controles: Enter confirms (A; START too outside the
+// pause menu, for the screens that only take START), Esc or Backspace go back (B), U / I are X / Y,
+// Q / E are L / R, WASD and the arrows move (stick / D-pad).
+static void menu_keyboard(PADStatus& status, const bool* kb, const int numKeys, const bool enterStart) {
+  const auto down = [&](const SDL_Scancode sc) { return sc < numKeys && kb[sc]; };
+  u16 b = 0;
+  if (down(SDL_SCANCODE_RETURN) || down(SDL_SCANCODE_KP_ENTER))
+    b |= enterStart ? PAD_BUTTON_A | PAD_BUTTON_START : PAD_BUTTON_A;
+  if (down(SDL_SCANCODE_ESCAPE) || down(SDL_SCANCODE_BACKSPACE))
+    b |= PAD_BUTTON_B;
+  if (down(SDL_SCANCODE_U))
+    b |= PAD_BUTTON_X;
+  if (down(SDL_SCANCODE_I))
+    b |= PAD_BUTTON_Y;
+  if (down(SDL_SCANCODE_Q))
+    b |= PAD_TRIGGER_L;
+  if (down(SDL_SCANCODE_E))
+    b |= PAD_TRIGGER_R;
+  if (down(SDL_SCANCODE_UP))
+    b |= PAD_BUTTON_UP;
+  if (down(SDL_SCANCODE_DOWN))
+    b |= PAD_BUTTON_DOWN;
+  if (down(SDL_SCANCODE_LEFT))
+    b |= PAD_BUTTON_LEFT;
+  if (down(SDL_SCANCODE_RIGHT))
+    b |= PAD_BUTTON_RIGHT;
+  status.button |= b;
+  status.stickX = static_cast<s8>((down(SDL_SCANCODE_D) ? 127 : 0) - (down(SDL_SCANCODE_A) ? 127 : 0));
+  status.stickY = static_cast<s8>((down(SDL_SCANCODE_W) ? 127 : 0) - (down(SDL_SCANCODE_S) ? 127 : 0));
+  status.triggerLeft = (b & PAD_TRIGGER_L) != 0 ? 255 : 0;
+  status.triggerRight = (b & PAD_TRIGGER_R) != 0 ? 255 : 0;
+}
+
+// Tests: SH_PADKEYS="t:Name,t:Name" (or ';') holds those keys (SDL scancode names: Escape, Return, W, Up...) for
+// 0.15 s at t seconds of the SH_BURST clock, as if pressed on the keyboard (a hidden test window has no
+// focus, so it gets no real keys).
+extern "C" double aurora_burst_elapsed();
+static const bool* test_keys(const bool* kb, const int numKeys) {
+  struct Key {
+    double t;
+    SDL_Scancode sc;
+  };
+  static const std::vector<Key> keys = [] {
+    std::vector<Key> v;
+    const char* env = std::getenv("SH_PADKEYS");
+    for (std::string s = env != nullptr ? env : ""; !s.empty();) {
+      const size_t end = std::min(s.find_first_of(",;"), s.size());
+      const std::string item = s.substr(0, end);
+      s.erase(0, std::min(end + 1, s.size()));
+      if (const size_t colon = item.find(':'); colon != std::string::npos)
+        if (const SDL_Scancode sc = SDL_GetScancodeFromName(item.substr(colon + 1).c_str()); sc != SDL_SCANCODE_UNKNOWN)
+          v.push_back({std::atof(item.substr(0, colon).c_str()), sc});
+    }
+    return v;
+  }();
+  if (keys.empty() || kb == nullptr)
+    return kb;
+  static std::array<bool, SDL_SCANCODE_COUNT> held{};
+  const int n = std::min<int>(numKeys, SDL_SCANCODE_COUNT);
+  std::copy_n(kb, n, held.begin());
+  const double now = aurora_burst_elapsed();
+  for (const Key& k : keys)
+    if (now >= k.t && now < k.t + 0.15 && k.sc < n)
+      held[k.sc] = true;
+  return held.data();
+}
+
 static void EnsureMappingLoaded(aurora::input::GameController* controller) {
   if (!controller->m_mappingLoaded) {
     __PADLoadMapping(controller);
@@ -766,6 +941,10 @@ static void merge_virtual_status(PADStatus& status, const PADStatus& virtualStat
   status.analogB = std::max(status.analogB, virtualStatus.analogB);
 }
 
+// The menus' D-pad up held on port (Up arrow for the keyboard), whatever the remap: the unlock popup's
+// hold (runtime retroachievements.cpp), fixed like the menus' buttons.
+BOOL PADFixedUpHeld(const u32 port) { return port < 32u && (g_fixedUpMask.load(std::memory_order_relaxed) >> port & 1u) != 0u; }
+
 u32 PADRead(PADStatus* status) {
   std::lock_guard lock{aurora::input::g_GameControllersMutex};
   if (!g_keyboardBindingsLoaded) {
@@ -774,9 +953,11 @@ u32 PADRead(PADStatus* status) {
   }
 
   int numKeys = 0;
-  const bool* kbState = SDL_GetKeyboardState(&numKeys);
+  const bool* sdlKeys = SDL_GetKeyboardState(&numKeys);  // fills numKeys first
+  const bool* kbState = test_keys(sdlKeys, numKeys);
   const bool captureHeldInput = g_suppressHeldOnRead && !g_blockPAD;
   g_suppressHeldOnRead = false;
+  const bool schemeChanged = g_menuSchemeChanged.exchange(false, std::memory_order_relaxed);
 
   uint32_t rumbleSupport = 0;
   for (uint32_t i = 0; i < PAD_CHANMAX; ++i) {
@@ -788,6 +969,9 @@ u32 PADRead(PADStatus* status) {
     auto controller = aurora::input::get_controller_for_player(i);
     if (controller == nullptr && !g_keyboardBindings[i].m_mappingsSet && !g_virtualPadActive[i]) {
       status[i].err = PAD_ERR_NO_CONTROLLER;
+      fixed_up_store(i, false);
+      g_lastReadButtons[i] = 0;
+      g_lastReadTriggers[i] = 0;
       g_suppressedButtons[i] = 0;
       g_suppressLeftTrigger[i] = false;
       g_suppressRightTrigger[i] = false;
@@ -795,9 +979,22 @@ u32 PADRead(PADStatus* status) {
     }
 
     status[i].err = PAD_ERR_NONE;
-    if (g_keyboardBindings[i].m_mappingsSet) {
+    const u32 scheme = g_menuScheme.load(std::memory_order_relaxed);
+    const bool menu = (scheme >> i & 1u) != 0u;
+    {
+      bool up = g_keyboardBindings[i].m_mappingsSet && SDL_SCANCODE_UP < numKeys && kbState[SDL_SCANCODE_UP];
+      if (controller != nullptr)
+        for (const auto& mp : menu_buttons(controller->m_controller, controller->m_pid))
+          up = up || (mp.padButton == PAD_BUTTON_UP && native_pressed(controller, mp.nativeButton));
+      fixed_up_store(i, up);
+    }
+    if (g_keyboardBindings[i].m_mappingsSet && menu) {
+      menu_keyboard(status[i], kbState, numKeys, (scheme & PAD_MENU_ENTER_START) != 0u);
+    } else if (g_keyboardBindings[i].m_mappingsSet) {
       std::ranges::for_each(
           g_keyboardBindings[i].m_buttonMapping, [&kbState, &i, &status](const PADKeyButtonBinding& mapping) {
+            if (is_enter(mapping.scancode))
+              return;  // Enter is START (below)
             if (mapping.scancode > PAD_KEY_INVALID && kbState[mapping.scancode]) {
               status[i].button |= mapping.padButton;
             } else if (is_mouse_scancode(mapping.scancode) && is_mouse_button_pressed(mapping.scancode)) {
@@ -808,6 +1005,8 @@ u32 PADRead(PADStatus* status) {
       int lx = 0, ly = 0, rx = 0, ry = 0, tl = 0, tr = 0;
       for (const auto& binding : g_keyboardBindings[i].m_axisMapping) {
         bool pressed = false;
+        if (is_enter(binding.scancode))
+          continue;
         if (binding.scancode > PAD_KEY_INVALID) {
           pressed = binding.scancode < numKeys && kbState[binding.scancode];
         } else if (is_mouse_scancode(binding.scancode)) {
@@ -857,22 +1056,28 @@ u32 PADRead(PADStatus* status) {
       status[i].substickY = static_cast<s8>(std::clamp(static_cast<int>(status[i].substickY) + ry, -127, 127));
       status[i].triggerLeft = static_cast<u8>(std::min(static_cast<int>(status[i].triggerLeft) + tl, 255));
       status[i].triggerRight = static_cast<u8>(std::min(static_cast<int>(status[i].triggerRight) + tr, 255));
+      // Enter is always START on the keyboard (pause in the stages, whatever Controles says).
+      if ((SDL_SCANCODE_RETURN < numKeys && kbState[SDL_SCANCODE_RETURN]) ||
+          (SDL_SCANCODE_KP_ENTER < numKeys && kbState[SDL_SCANCODE_KP_ENTER]))
+        status[i].button |= PAD_BUTTON_START;
     }
 
     if (controller) {
       EnsureMappingLoaded(controller);
       bool leftTriggerSet = false;
       bool rightTriggerSet = false;
-      std::ranges::for_each(controller->m_buttonMapping, [&controller, &i, &status, &leftTriggerSet,
-                                                          &rightTriggerSet](const auto& mapping) {
+      const bool user = g_userMappingSet && !menu;
+      std::ranges::for_each(menu ? menu_buttons(controller->m_controller, controller->m_pid)
+                                 : controller->m_buttonMapping,
+                            [&controller, &i, &status, &leftTriggerSet, &rightTriggerSet, user](const auto& mapping) {
         if (native_pressed(controller, mapping.nativeButton)) {
           status[i].button |= mapping.padButton;
         }
 
-        if (mapping.padButton == PAD_TRIGGER_L && (mapping.nativeButton != PAD_NATIVE_BUTTON_INVALID || g_userMappingSet)) {
+        if (mapping.padButton == PAD_TRIGGER_L && (mapping.nativeButton != PAD_NATIVE_BUTTON_INVALID || user)) {
           leftTriggerSet = true;
         }
-        if (mapping.padButton == PAD_TRIGGER_R && (mapping.nativeButton != PAD_NATIVE_BUTTON_INVALID || g_userMappingSet)) {
+        if (mapping.padButton == PAD_TRIGGER_R && (mapping.nativeButton != PAD_NATIVE_BUTTON_INVALID || user)) {
           rightTriggerSet = true;
         }
       });
@@ -971,7 +1176,7 @@ u32 PADRead(PADStatus* status) {
 
       Sint16 tl = std::max(static_cast<Sint16>(0), _get_axis_value(controller, PAD_AXIS_TRIGGER_L));
       Sint16 tr = std::max(static_cast<Sint16>(0), _get_axis_value(controller, PAD_AXIS_TRIGGER_R));
-      if (g_userMappingSet) {  // a trigger moved to another button no longer drives L / R
+      if (user) {  // a trigger moved to another button no longer drives L / R
         tl = user_trigger_analog(controller, PAD_TRIGGER_L);
         tr = user_trigger_analog(controller, PAD_TRIGGER_R);
       }
@@ -1010,6 +1215,17 @@ u32 PADRead(PADStatus* status) {
         controller->m_isColorDirty = false;
       }
     }
+
+    // Menus <-> game (PADSetMenuScheme): only what changed meaning waits for its release.
+    const u8 triggers = u8((status[i].triggerLeft > ClampRegion.minTrigger ? 1u : 0u) |
+                           (status[i].triggerRight > ClampRegion.minTrigger ? 2u : 0u));
+    if (schemeChanged && !g_blockPAD) {
+      g_suppressedButtons[i] |= PADButton(status[i].button & ~g_lastReadButtons[i]);
+      g_suppressLeftTrigger[i] = g_suppressLeftTrigger[i] || ((triggers & ~g_lastReadTriggers[i]) & 1u) != 0u;
+      g_suppressRightTrigger[i] = g_suppressRightTrigger[i] || ((triggers & ~g_lastReadTriggers[i]) & 2u) != 0u;
+    }
+    g_lastReadButtons[i] = status[i].button;
+    g_lastReadTriggers[i] = triggers;
 
     if (g_blockPAD) {
       neutralize_status(status[i]);
@@ -1783,6 +1999,36 @@ s32 PADScanNativeInput() {
       return static_cast<s32>(PAD_NATIVE_TRIGGER_RIGHT);
   }
   return -1;
+}
+
+void PADSetMenuScheme(const u32 mask) {
+  if (g_menuScheme.exchange(mask) != mask)
+    g_menuSchemeChanged = true;
+}
+
+void PADSetMenuButtonStyle(const int style) {
+  if (g_menuStyle.exchange(style) != style)
+    g_menuSchemeChanged = true;
+}
+
+u32 PADGetMenuScheme() { return g_menuScheme.load(std::memory_order_relaxed); }
+
+const PADButtonMapping* PADGetMenuButtonMappings(const u32 port, u32* buttonCount) {
+  const auto* controller = aurora::input::get_controller_for_player(port);
+  if (controller == nullptr)
+    return nullptr;
+  if (buttonCount != nullptr)
+    *buttonCount = PAD_BUTTON_COUNT;
+  return menu_buttons(controller->m_controller, controller->m_pid).data();
+}
+
+const PADButtonMapping* PADGetMenuButtonMappingsForId(const u32 sdlJoystickId, u32* buttonCount) {
+  SDL_Gamepad* pad = SDL_GetGamepadFromID(static_cast<SDL_JoystickID>(sdlJoystickId));
+  if (pad == nullptr)
+    return nullptr;
+  if (buttonCount != nullptr)
+    *buttonCount = PAD_BUTTON_COUNT;
+  return menu_buttons(pad, SDL_GetGamepadProduct(pad)).data();
 }
 
 void PADBlockInput(const bool block) {

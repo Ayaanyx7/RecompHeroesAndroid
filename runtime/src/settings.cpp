@@ -165,9 +165,7 @@ const char kDefaultIni[] =
     "two_player_60fps = true\n"
     "; skip_intro: al arrancar, sin logos: directo a PULSA START\n"
     "skip_intro = false\n"
-    "; menu_east_back: mandos Xbox/PS: B / Circulo = atras en los menus\n"
-    "menu_east_back = false\n"
-    "; pause_modern: en la pausa, A elige y START / Atras la cierran\n"
+    "; pause_modern: en la pausa, A / Intro eligen y Atras / Esc la cierran (y START en el mando)\n"
     "pause_modern = false\n"
     "; hold_b_skip: mantener Atras salta las cinematicas de las fases\n"
     "hold_b_skip = false\n"
@@ -403,8 +401,6 @@ void SettingsLoad(const std::filesystem::path& path) {
     if (auto it = kv.find("skip_intro"); it != kv.end())
         s.skip_intro = ParseBool(it->second);
     s.main_menu_exit = true;  // always on (user 2026-12-13): not an option any more
-    if (auto it = kv.find("menu_east_back"); it != kv.end())
-        s.menu_east_back = ParseBool(it->second);
     for (auto [key, b] : {std::pair{"cheat_f4", &s.cheat_f4}, std::pair{"cheat_f12", &s.cheat_f12},
                           std::pair{"cheat_f5", &s.cheat_f5}, std::pair{"cheat_f10", &s.cheat_f10},
                           std::pair{"cheat_rings999", &s.cheat_rings999}, std::pair{"cheat_moonjump", &s.cheat_moonjump}, std::pair{"cheat_flyinf", &s.cheat_flyinf}, std::pair{"cheat_spboost", &s.cheat_spboost}, std::pair{"cheat_sptime", &s.cheat_sptime}})
@@ -560,7 +556,6 @@ void SettingsSave() {
         {"invert_camera_x", s.invert_camera_x ? "true" : "false"},
         {"invert_camera_y", s.invert_camera_y ? "true" : "false"},
         {"skip_intro", s.skip_intro ? "true" : "false"},
-        {"menu_east_back", s.menu_east_back ? "true" : "false"},
         {"hold_b_skip", s.hold_b_skip_cutscene ? "true" : "false"},
         {"pause_modern", s.pause_modern ? "true" : "false"},
         {"skip_ending_credits", s.skip_ending_credits ? "true" : "false"},
@@ -731,7 +726,6 @@ void SettingsApplyRenderer() {
             .invert_camera_x = &g_settings.invert_camera_x,
             .invert_camera_y = &g_settings.invert_camera_y,
             .main_menu_exit = &g_settings.main_menu_exit,
-            .menu_east_back = &g_settings.menu_east_back,
             .hold_b_skip_cutscene = &g_settings.hold_b_skip_cutscene,
             .pause_modern = &g_settings.pause_modern,
             .skip_ending_credits = &g_settings.skip_ending_credits,

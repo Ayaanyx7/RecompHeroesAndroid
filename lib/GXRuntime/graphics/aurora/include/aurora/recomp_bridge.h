@@ -53,7 +53,6 @@ extern "C" struct AuroraRecompMenu {
   bool* invert_camera_x;      // Controles: camera (right / C stick and its keys) left-right inverted; null = hidden
   bool* invert_camera_y;      // Controles: camera up-down inverted
   bool* main_menu_exit;       // Otros: EXIT card in the game's main menu (runtime main_menu_exit.cpp)
-  bool* menu_east_back;       // Otros: Xbox B / PS Circle = Back in the game's menus
   bool* hold_b_skip_cutscene;  // Otros: holding Back skips in-stage cutscenes (cutscene_skip.cpp)
   bool* pause_modern;          // Otros: pause menu, A chooses, START / Back close it (pause_options.cpp)
   bool* skip_ending_credits;   // Otros: START skips the ending videos and credits
@@ -114,6 +113,5 @@ extern "C" struct AuroraCoopState {
   int32_t pad_port[4];   // port it drives, -1 none
   int32_t pad_type[4];   // PADControllerType
   int32_t kb_port;       // port the keyboard drives, -1 none
-  int32_t start_key;     // SDL scancodes of the keyboard's START and GameCube X (0: unknown)
-  int32_t x_key;
+  int32_t start_key;     // SDL scancode of the keyboard's START (0: unknown)
 };

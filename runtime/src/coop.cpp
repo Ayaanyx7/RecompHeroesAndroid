@@ -113,8 +113,7 @@ void CoopFrame() {
         u32 nb = 0;
         st.kb_port = PADGetKeyButtonBindings(u32(KeyboardPort()), &nb) != nullptr ? KeyboardPort() : -1;
         if (st.kb_port >= 0) {
-            st.start_key = KeyFor(u32(st.kb_port), PAD_BUTTON_START);
-            st.x_key = KeyFor(u32(st.kb_port), PAD_BUTTON_X);
+            st.start_key = SDL_SCANCODE_RETURN;  // the menus' START on the keyboard (pad.cpp menu_keyboard)
         }
     }
     aurora_coop_set_state(&st);
@@ -168,6 +167,15 @@ bool KeyboardActive() {
     u32 n = 0;
     if (keys == nullptr)
         return false;
+    // The keys the menus and the stages always read (pad.cpp menu_keyboard; Enter is START in the stages).
+    static constexpr SDL_Scancode kFixed[] = {
+        SDL_SCANCODE_RETURN, SDL_SCANCODE_KP_ENTER, SDL_SCANCODE_ESCAPE, SDL_SCANCODE_BACKSPACE,
+        SDL_SCANCODE_W,      SDL_SCANCODE_A,        SDL_SCANCODE_S,      SDL_SCANCODE_D,
+        SDL_SCANCODE_UP,     SDL_SCANCODE_DOWN,     SDL_SCANCODE_LEFT,   SDL_SCANCODE_RIGHT,
+        SDL_SCANCODE_Q,      SDL_SCANCODE_E,        SDL_SCANCODE_U,      SDL_SCANCODE_I};
+    for (const SDL_Scancode sc : kFixed)
+        if (sc < nk && keys[sc])
+            return true;
     if (const PADKeyButtonBinding* b = PADGetKeyButtonBindings(u32(g_kb_port), &n); b != nullptr)
         for (u32 i = 0; i < n; ++i)
             if (b[i].scancode > 0 && b[i].scancode < nk && keys[b[i].scancode])

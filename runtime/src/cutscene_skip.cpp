@@ -8,6 +8,7 @@
 
 #include "ppc_recomp_shared.h"
 #include "runtime.h"
+#include <SDL3/SDL_keyboard.h>
 
 extern "C" bool aurora_pcmenu_is_open();
 extern "C" void aurora_skiphold_set(float progress, bool held);
@@ -135,12 +136,16 @@ void CutsceneSkipFrame(PPCContext& ctx, uint8_t* base) {
     }
     if (cooldown > 0u)
         --cooldown;
-    // Back under either layout: GameCube B (keyboard Back too) or GameCube X (B / Circle on Xbox / PS
-    // pads, east face). Nothing is playable during an event, so both count, whatever menu_east_back or
-    // the detected pad type say. The pad as the game sees it (+0x48 held) as well as the host's.
+    // Back under either layout: GameCube B or GameCube X (West or East: B / Circle is Back in the menus
+    // of an Xbox / PS pad), and Esc / Backspace, the keyboard's Back everywhere. Nothing is playable
+    // during an event, so all count. The pad as the game sees it (+0x48 held) as well as the host's.
     const uint32_t port = Port();
     const uint32_t held_buttons = HostPadButtons(port) | Read32(kPadState + port * 0x4Cu + 0x48u);
-    const bool down = (held_buttons & 0x0600u) != 0u;
+    int num_keys = 0;
+    const bool* keys = SDL_GetKeyboardState(&num_keys);
+    const bool key_back = keys != nullptr && num_keys > SDL_SCANCODE_BACKSPACE &&
+                          (keys[SDL_SCANCODE_ESCAPE] || keys[SDL_SCANCODE_BACKSPACE]);
+    const bool down = (held_buttons & 0x0600u) != 0u || key_back;
     const bool held = !aurora_pcmenu_is_open() && cooldown == 0u && down;
     hold = held ? hold + 1 : std::max(0, hold - 3);
     aurora_skiphold_set(std::min(1.f, float(hold) / kHoldFrames), held);
