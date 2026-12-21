@@ -2136,7 +2136,8 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
         }
         // Loading-overlay art (team emblems) still drawn while the stage is revealed is not a
         // results panel: counting it centred the whole HUD in 4:3 for a few frames (flicker).
-        if (!loading_screen && !touches && ndc_max - ndc_min >= 0.6f && ndcy_max - ndcy_min >= 0.4f)
+        // (the Challenge results box is a thin band, 0.2 high, split in two halves at the centre)
+        if (!loading_screen && !touches && ndc_max - ndc_min >= 0.6f && ndcy_max - ndcy_min >= 0.15f)
           s_panel_cur |= center < -0.15f ? 1u : center > 0.15f ? 2u : 0u;
         const bool panel_screen = hud_ws && (s_panel_cur | s_panel_prev) == 3u;
         static const char* s_fl = std::getenv("SH_FLAG_LOG");
