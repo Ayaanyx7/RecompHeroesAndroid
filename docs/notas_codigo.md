@@ -597,6 +597,11 @@ register window the renderer snapshots per draw) = 1 / 0. Only into the live FIF
 display list being built.
 Depth bias for the following draws: XF 0x104E (reserved, inside the snapshotted window) = the
 bias's float bits, 0 = none; gxcore adds it to the projection's z row (constant NDC offset).
+Draws into a texture: XF 0x104A = 1 between the beginUpdate (fn_8019CAA4) and endUpdate (fn_8019CA40)
+of a RenderWare camera whose frame buffer (or the raster it is a sub-raster of) is a camera texture
+(RwRaster cType & 7 = 5): the characters' shadow maps. gxcore treats them as not full-viewport: no
+widescreen x scale, no 2D / HUD layout. In 16:9 the shadow's soft pass (a 1.1x Im2D copy of the
+silhouette) was anchored to the left edge and drew a second shadow far to the left (#49).
 ```
 
 ## perf drop profiler

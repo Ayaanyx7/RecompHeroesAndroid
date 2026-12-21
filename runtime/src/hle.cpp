@@ -859,6 +859,25 @@ void wrap_fn_8019CAA4(PPCContext& ctx, uint8_t* base) {
     const uint32_t camera = uint32_t(ctx.r[3]);
     sub_8019CAA4_orig(ctx, base);
     NoteCamera3D(camera);  // interp: this frame's camera, placed
+    // A camera rendering into a texture (its frame buffer, or the raster it is a sub-raster of, is a
+    // rwRASTERTYPECAMERATEXTURE: the characters' shadow maps) draws into the EFB only to copy it out:
+    // its draws are tagged, so no screen-space layout (widescreen, HUD) touches them.
+    // RwCamera +0x60 frameBuffer; RwRaster +0x00 parent, +0x20 cType (& 7, 5 = camera texture).
+    bool to_texture = false;
+    if (const uint32_t raster = sh::IsGuestRam(camera, 0x68u) ? sh::Read32(camera + 0x60u) : 0u;
+        sh::IsGuestRam(raster, 0x24u)) {
+        const uint32_t parent = sh::Read32(raster);
+        const uint32_t r = sh::IsGuestRam(parent, 0x24u) ? parent : raster;
+        to_texture = (ppc_ld8(base, r + 0x20u) & 7u) == 5u;
+    }
+    sh::GxTagRenderTexture(to_texture);
+}
+
+// Camera endUpdate (fn_8019CA40, config/recomp.ini [wrap]): the texture camera's tag ends with it.
+PPC_EXTERN_FUNC(sub_8019CA40_orig);
+void wrap_fn_8019CA40(PPCContext& ctx, uint8_t* base) {
+    sub_8019CA40_orig(ctx, base);
+    sh::GxTagRenderTexture(false);
 }
 
 namespace {

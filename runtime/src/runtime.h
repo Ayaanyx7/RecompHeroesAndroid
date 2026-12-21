@@ -127,6 +127,7 @@ void PollPeAsync();                                // game thread: raise due PE 
 void VideoRetraceTick();
 void GxDepthBias(float ndc);  // depth bias toward the camera for the following draws (0 = none)
 void GxTagPlayer(bool on);    // following draws are playable characters (model shine)
+void GxTagRenderTexture(bool on);  // following draws go to a texture, not the screen
 void GxTagObject(uint32_t atomic, uint32_t instance);  // following draws: this atomic / instance (interp pairing)
 
 // ---- dvd.cpp ----

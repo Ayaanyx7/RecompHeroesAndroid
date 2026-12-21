@@ -1077,6 +1077,17 @@ void GxTagPlayer(bool on) {
     GatherWrite(0x104Fu, 4);
     GatherWrite(on ? 1u : 0u, 4);
 }
+// XF 0x104A = draws into a texture (a camera whose raster is a camera texture). Live FIFO only.
+void GxTagRenderTexture(bool on) {
+    static bool s_on = false;
+    if (on == s_on || !FifoLinked())
+        return;
+    s_on = on;
+    GatherWrite(0x10, 1);
+    GatherWrite(0x104Au, 4);
+    GatherWrite(on ? 1u : 0u, 4);
+}
+
 
 }  // namespace sh
 

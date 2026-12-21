@@ -1678,8 +1678,13 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
   }
   // Projection (GC 6-param form; Dolphin VertexShaderManager layout).
   const float* pr = draw.projection;
-  const bool full_viewport = (draw.transform_flags & ar::kDrawTransformViewportValid) == 0u ||
-                             draw.viewport[0] * 2.f >= g_perspective_min_width;
+  // XF 0x104A (reserved): the runtime tags draws into a texture (a RenderWare camera whose raster is
+  // a camera texture: the characters' shadow maps, sh::GxTagRenderTexture). They reach the screen only
+  // through the game's own copies, so no screen-space layout applies to them (#49).
+  const std::uint32_t xf_rtt_reg = 0x104Au - 0x1018u;
+  const bool to_texture = (draw.xf_reg_mask & (1ull << xf_rtt_reg)) != 0u && draw.xf_regs[xf_rtt_reg] != 0u;
+  const bool full_viewport = !to_texture && ((draw.transform_flags & ar::kDrawTransformViewportValid) == 0u ||
+                                             draw.viewport[0] * 2.f >= g_perspective_min_width);
   // Widescreen 2D (menus, HUD, loading screens): the game lays 2D out for a 4:3 screen. Each 2D
   // draw is mapped linearly so that whatever touches the left/right edge of the 4:3 area reaches
   // the window edge (backgrounds, bars, panels extend) while everything else keeps its 4:3
@@ -1932,13 +1937,9 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
     c.projection[3][3] = 1.f;
   } else { // perspective
     float xs = 1.f;
-    if (g_perspective_x_scale != 1.f &&
-        ((draw.transform_flags & ar::kDrawTransformViewportValid) == 0u ||
-         draw.viewport[0] * 2.f >= g_perspective_min_width))
+    if (g_perspective_x_scale != 1.f && full_viewport)
       xs = g_perspective_x_scale;
-    if (((draw.transform_flags & ar::kDrawTransformViewportValid) == 0u ||
-         draw.viewport[0] * 2.f >= g_perspective_min_width) &&
-        bp_valid_[0x40] && (bp_regs_[0x40] & 0x11u) == 0x11u)
+    if (full_viewport && bp_valid_[0x40] && (bp_regs_[0x40] & 0x11u) == 0x11u)
       ++g_world_draw_count;
     // Widescreen HUD (flat perspective plane, z ALWAYS) mapped like 2D; side elements anchored to the
     // edges in levels. Text sheets on a flat plane (LEQUAL) too (#96).
