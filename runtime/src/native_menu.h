@@ -49,6 +49,7 @@ struct EntryObject {
     int32_t give;      // template object whose items it takes in the new segment (-1: none)
     float gdx, gdy;    // offset of those items
     std::vector<FollowRange> follow;  // existing frames (outside the ranges: hidden, then held)
+    bool spin = false;  // in the new segment it turns one full turn over the whole segment (upright, scale 1)
 };
 struct EntrySpec {
     std::vector<int32_t> shift;  // objects moved by shift_dx in every root frame (room for the entry)
@@ -59,6 +60,7 @@ struct EntrySpec {
     int32_t cursor;  // shared cursor object: its template items moved by (cdx, cdy), depth cursor_depth
     float cdx, cdy;
     int32_t cursor_depth;
+    int32_t loops = 1;  // the new segment repeats the template's body this many times (a longer loop)
 };
 size_t AddEntry(uint8_t* buf, size_t size, size_t cap, const EntrySpec& spec, std::string* err);
 

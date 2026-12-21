@@ -900,9 +900,11 @@ size_t AddEntry(uint8_t* buf, size_t size, size_t cap, const EntrySpec& spec, st
     }
 
     // the new segment: the template's, with the given objects' items on the new ones
-    std::vector<std::vector<Item>> seg(static_cast<size_t>(len));
-    for (int32_t j = 0; j < len; j++)
-        for (const Item& it : A.frames[size_t(f0 + j)].items) {
+    const int32_t tlen = len;  // the template's length; the new segment repeats its body spec.loops times
+    const int32_t nseg = len * std::max<int32_t>(1, spec.loops);
+    std::vector<std::vector<Item>> seg(static_cast<size_t>(nseg));
+    for (int32_t j = 0; j < nseg; j++)
+        for (const Item& it : A.frames[size_t(f0 + j % tlen)].items) {
             int32_t gi = -1;
             for (int32_t i = 0; i < nobj && gi < 0; i++)
                 if (spec.objs[size_t(i)].give == it.obj) gi = i;
@@ -919,6 +921,36 @@ size_t AddEntry(uint8_t* buf, size_t size, size_t cap, const EntrySpec& spec, st
                 seg[size_t(j)].push_back(it);
             }
         }
+    // spinning objects: upright, scale 1, one turn over the segment (a matrix item on every frame, at the
+    // position its first given item had)
+    for (int32_t i = 0; i < nobj; i++) {
+        if (!spec.objs[size_t(i)].spin) continue;
+        const int32_t id = nch + i;
+        const Item* base = nullptr;
+        for (const auto& fr : seg) {
+            for (const Item& it : fr)
+                if (it.obj == id && (it.mask & 1)) { base = &it; break; }
+            if (base) break;
+        }
+        if (!base) return Fail(err, "spinning object without a matrix");
+        const std::array<uint8_t, kMtxSize> proto = base->mtx;
+        for (int32_t j = 0; j < nseg; j++) {
+            const float a = 6.2831853f * float(j) / float(nseg), c = std::cos(a), sn = std::sin(a);
+            std::array<uint8_t, kMtxSize> m = proto;
+            const float v[9] = {c, sn, 0.f, -sn, c, 0.f, 0.f, 0.f, 1.f};
+            for (int q = 0; q < 9; q++) Wr32(&m[24 + size_t(q) * 4], std::bit_cast<uint32_t>(v[q]));
+            Item* tgt = nullptr;
+            for (Item& it : seg[size_t(j)])
+                if (it.obj == id) { tgt = &it; break; }
+            if (!tgt) {
+                seg[size_t(j)].push_back(Item{});
+                tgt = &seg[size_t(j)].back();
+                tgt->obj = id;
+            }
+            tgt->mask |= 1;
+            tgt->mtx = m;
+        }
+    }
     // its first frame: the state the template starts from (with its first frame on it), whatever the
     // frames before (submenus included) left (the game replays deltas from frame 0)
     {
@@ -953,13 +985,14 @@ size_t AddEntry(uint8_t* buf, size_t size, size_t cap, const EntrySpec& spec, st
         Put32(new_labels, uint32_t(n));
         new_labels.insert(new_labels.end(), spec.new_labels[size_t(k)], spec.new_labels[size_t(k)] + n);
         Put32(new_labels, 2);
-        Put32(new_labels, uint32_t(nfr + s.labels[size_t(lab_idx[k])].value - f0));
+        Put32(new_labels, uint32_t(nfr + s.labels[size_t(lab_idx[k])].value - f0 + (k == 1 ? nseg - tlen : 0)));
     }
     std::vector<uint8_t> new_cels;
-    for (int32_t j = 0; j < len; j++) {
+    for (int32_t j = 0; j < nseg; j++) {
         int32_t lab = -1;
         for (int k = 0; k < 2; k++)
-            if (A.cels[size_t(f0 + j)].label == lab_idx[k]) lab = int32_t(s.labels.size()) + k;
+            if (A.cels[size_t(f0 + j % tlen)].label == lab_idx[k] && (k == 0 ? j < tlen : j >= nseg - tlen))
+                lab = int32_t(s.labels.size()) + k;
         Put32(new_cels, uint32_t(lab));
         Put32(new_cels, uint32_t(nfr + j));
         Put32(new_cels, 0);
@@ -987,8 +1020,8 @@ size_t AddEntry(uint8_t* buf, size_t size, size_t cap, const EntrySpec& spec, st
         ins.push_back({fr.end, 0, std::move(x)});
     }
     std::vector<uint8_t> new_frames;
-    for (int32_t j = 0; j < len; j++) {
-        const Frame& src = A.frames[size_t(f0 + j)];
+    for (int32_t j = 0; j < nseg; j++) {
+        const Frame& src = A.frames[size_t(f0 + j % tlen)];
         std::vector<uint8_t> x, xs;
         for (const Item& it : seg[size_t(j)]) Serialize(it, x);
         for (const Item& it : src.items) Serialize(it, xs);
@@ -1009,9 +1042,9 @@ size_t AddEntry(uint8_t* buf, size_t size, size_t cap, const EntrySpec& spec, st
     pat.emplace_back(s.scene_size_at, Le32(buf + s.scene_size_at) + uint32_t(new_reps.size() + new_children.size()));
     pat.emplace_back(s.nchildren_at, uint32_t(nch + nobj));
     pat.emplace_back(s.nreps_at, uint32_t(nrep + reps_added));
-    pat.emplace_back(A.ncels_at, uint32_t(nfr + len));
+    pat.emplace_back(A.ncels_at, uint32_t(nfr + nseg));
     pat.emplace_back(A.size_at, uint32_t(int64_t(Le32(buf + A.size_at)) + size_delta));
-    pat.emplace_back(A.nframes_at, uint32_t(nfr + len));
+    pat.emplace_back(A.nframes_at, uint32_t(nfr + nseg));
     ins.push_back({s.labels_end, 0, std::move(new_labels)});
     ins.push_back({s.reps_end, 0, std::move(new_reps)});
     ins.push_back({s.children_end, 0, std::move(new_children)});

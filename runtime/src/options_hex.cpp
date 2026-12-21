@@ -705,6 +705,14 @@ std::shared_ptr<const TitleArt> CurrentTitle() {
     }
     if (t->w > 1024u)  // the dictionary's largest raster; the HD one goes through the texture hook
         FitWidth(t->plain, t->w, t->h, 1024u);
+    // The HD titles are 128 rows plus room below for the outline of descenders (p): the plain one and
+    // the box get the same transparent rows, so letters keep their size and place.
+    constexpr uint32_t kHdTitleRows = 128;
+    if (!t->hd.empty() && t->hh > kHdTitleRows) {
+        const uint32_t nh = uint32_t(std::lround(double(t->h) * t->hh / kHdTitleRows));
+        t->box_h *= float(nh) / float(t->h);
+        PadTo(t->plain, t->w, t->h, t->w, nh);
+    }
     // Whole 4x4 tiles: the plain one padded right and below, the HD one in proportion, the box too.
     const uint32_t w0 = t->w, h0 = t->h;
     PadTo(t->plain, t->w, t->h, (t->w + 3u) & ~3u, (t->h + 3u) & ~3u);
@@ -857,17 +865,17 @@ uint32_t OptionsAfterExpand(PPCContext& ctx, uint8_t* base, uint32_t dst, uint32
     }
     // Upper row: Audio 272.8, Vibration 407.0, PC 541.2 (after the shift); 134.2 apart.
     constexpr float kStep = 439.0f - 304.8f;
-    const auto follow = [&](float dx) {
+    const auto follow = [&](float dx, float dy = 0.f) {
         return std::vector<FollowRange>{
-            {0, 18, 6, dx, 0.f, true},        // opt: enters with Vibration
+            {0, 18, 6, dx, dy, true},        // opt: enters with Vibration
             {19, 174, -1, 0.f, 0.f, false},   // the five selected loops: at rest
-            {175, 191, 6, dx, 0.f, true},     // audio2: leaves with Vibration
-            {192, 207, 4, dx + kStep, 0.f, true},  // vib2: Vibration goes up; Audio's place (o4) leaves
-            {208, 228, 2, dx, 0.f, true},     // lang2: o2 on Vibration's place
-            {229, 248, 2, dx, 0.f, true},     // file2
-            {249, 260, 6, dx, 0.f, true},     // audio2ed: back with Vibration
-            {261, 272, 4, dx + kStep, 0.f, true},  // vib2ed: back with Audio's place
-            {273, 284, 6, dx, 0.f, true},     // lang2ed
+            {175, 191, 6, dx, dy, true},     // audio2: leaves with Vibration
+            {192, 207, 4, dx + kStep, dy, true},  // vib2: Vibration goes up; Audio's place (o4) leaves
+            {208, 228, 2, dx, dy, true},     // lang2: o2 on Vibration's place
+            {229, 248, 2, dx, dy, true},     // file2
+            {249, 260, 6, dx, dy, true},     // audio2ed: back with Vibration
+            {261, 272, 4, dx + kStep, dy, true},  // vib2ed: back with Audio's place
+            {273, 284, 6, dx, dy, true},     // lang2ed
         };
     };
     EntrySpec spec;
@@ -879,11 +887,13 @@ uint32_t OptionsAfterExpand(PPCContext& ctx, uint8_t* base, uint32_t dst, uint32
     spec.tpl_labels = {"audio", "audioed"};
     spec.new_labels = {"pc", "pced"};
     spec.objs.push_back({6, nullptr, 0.f, 0.f, false, 33, 2, 2.f * kStep, 0.f, follow(kStep)});
-    spec.objs.push_back({5, "option_pc0", 104.f, 83.2f, false, 35, 3, 2.f * kStep, 0.f, follow(kStep)});
-    spec.objs.push_back({16, "option_pc1", title->box_w, title->box_h, true, 41, 16, 0.f, 0.f, {}});
+    // Icon: 2 units right and 1 up of the hexagon's centre; turns once over the loop (5 x Audio's, 2.5 s).
+    spec.objs.push_back({5, "option_pc0", 104.f, 83.2f, false, 35, 3, 2.f * kStep + 2.f, 1.f, follow(kStep + 2.f, 1.f), true});
+    spec.objs.push_back({16, "option_pc1", title->box_w, title->box_h, true, 41, 16, 0.f, -1.07f, {}});
     spec.cursor = 15;
     spec.cdx = 2.f * kStep, spec.cdy = 0.f;
     spec.cursor_depth = 33;
+    spec.loops = 5;
     std::string err;
     const size_t n = AddEntry(GuestPtr(dst, cap), size, cap, spec, &err);
     if (n == 0) {
