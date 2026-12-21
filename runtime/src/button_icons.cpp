@@ -1055,7 +1055,7 @@ bool Draw(uint64_t hash, uint32_t w, uint32_t h, const uint8_t* rgba, std::vecto
     // Centred in the capsule interior, well inside its rim.
     const float d = (std::min)((y1 - y0 + 1) * k * 0.62f, (iy1 - iy0 + 1) * k * 0.66f);
     if (style == 4 || overlay_art)
-        out = KeyCap(out_w, out_h, bg.data(), cx, cy, d * 1.05f, key, overlay_art);
+        out = KeyCap(out_w, out_h, bg.data(), cx, cy, d * 1.4f, key, overlay_art);  // as tall as the pad buttons' circle
     else
         out = Render(out_w, out_h, bg.data(), [&](Gfx& g) { DrawButton(g, cx, cy, d, style, face); });
     return true;
