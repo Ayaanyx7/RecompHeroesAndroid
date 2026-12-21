@@ -18,12 +18,17 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <map>
 #include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
+
+#define STBTT_STATIC
+#define STB_TRUETYPE_IMPLEMENTATION
+#include "imstb_truetype.h"  // ImGui's stb_truetype (static here, as in hd_font.cpp)
 
 extern "C" {
 void aurora_pcmenu_set_assets(const AuroraMenuAssets* assets);
@@ -452,6 +457,118 @@ void CbUpscaleUi(const uint8_t* rgba, uint32_t w, uint32_t h, uint8_t* out4x) {
     std::memcpy(out4x, up.data(), up.size());
 }
 
+// The HD lettering of the achievement popup (Fuente HD): ArchangelFont (ours, from Russo One, OFL) drawn
+// by stb_truetype at the screen's pixels, kerned (GPOS), one line a mask, kept by text and size.
+struct HdLetters {
+    std::vector<uint8_t> ttf;
+    stbtt_fontinfo info{};
+    float capUnits = 0.f;  // the 'H''s height in font units
+    bool tried = false, ok = false;
+};
+HdLetters g_hdl;
+struct HdLine {
+    std::vector<uint8_t> a;
+    AuroraMenuMask m{};
+};
+std::map<std::string, HdLine> g_hdLines;
+
+bool HdLettersReady() {
+    if (!g_hdl.tried) {
+        g_hdl.tried = true;
+        int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+        g_hdl.ok = PakFile("fonts/ArchangelFont.ttf", g_hdl.ttf) && !g_hdl.ttf.empty() &&
+                   stbtt_InitFont(&g_hdl.info, g_hdl.ttf.data(), stbtt_GetFontOffsetForIndex(g_hdl.ttf.data(), 0)) != 0 &&
+                   stbtt_GetCodepointBox(&g_hdl.info, 'H', &x0, &y0, &x1, &y1) != 0 && y1 > 0;
+        if (g_hdl.ok)
+            g_hdl.capUnits = float(y1);
+        Log("menu: letra HD de logros %s", g_hdl.ok ? "lista" : "no disponible (fonts/ArchangelFont.ttf)");
+    }
+    return g_hdl.ok;
+}
+
+// One UTF-8 code point, advancing p past it.
+unsigned HdNextCodepoint(const unsigned char*& p) {
+    unsigned c = *p++;
+    const int extra = c >= 0xF0 ? 3 : c >= 0xE0 ? 2 : c >= 0xC0 ? 1 : 0;
+    c &= extra == 3 ? 0x07u : extra == 2 ? 0x0Fu : extra == 1 ? 0x1Fu : 0x7Fu;
+    for (int i = 0; i < extra && (*p & 0xC0) == 0x80; ++i)
+        c = (c << 6) | (*p++ & 0x3Fu);
+    return c;
+}
+
+bool CbHdLine(const char* utf8, float cap, float track, AuroraMenuMask* out) {
+    std::lock_guard lock(g_mutex);
+    if (utf8 == nullptr || !(cap > 0.f) || !HdLettersReady())
+        return false;
+    char sz[40];
+    std::snprintf(sz, sizeof sz, "\x1f%.3f|%.3f", cap, track);
+    const std::string key = std::string(utf8) + sz;
+    if (const auto it = g_hdLines.find(key); it != g_hdLines.end()) {
+        *out = it->second.m;
+        return true;
+    }
+    const stbtt_fontinfo& fi = g_hdl.info;
+    const float sc = cap / g_hdl.capUnits;
+    // The glyphs (UTF-8; what the font lacks is left out) and their pens, kerned.
+    std::vector<int> gl;
+    for (const unsigned char* p = reinterpret_cast<const unsigned char*>(utf8); *p != 0;) {
+        unsigned c = HdNextCodepoint(p);
+        if (c == 0xA0)
+            c = ' ';
+        if (const int g = stbtt_FindGlyphIndex(&fi, int(c)); g != 0)
+            gl.push_back(g);
+    }
+    struct Box {
+        int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    };
+    std::vector<float> pen(gl.size());
+    std::vector<Box> box(gl.size());
+    float x = 0.f, lo = 0.f, hi = 0.f;
+    for (size_t i = 0; i < gl.size(); ++i) {
+        if (i > 0)
+            x += float(stbtt_GetGlyphKernAdvance(&fi, gl[i - 1], gl[i])) * sc + track;
+        pen[i] = x;
+        const float fx = std::floor(x);
+        Box& b = box[i];
+        stbtt_GetGlyphBitmapBoxSubpixel(&fi, gl[i], sc, sc, x - fx, 0.f, &b.x0, &b.y0, &b.x1, &b.y1);
+        if (b.x1 > b.x0)
+            lo = std::min(lo, fx + float(b.x0)), hi = std::max(hi, fx + float(b.x1));
+        int adv = 0, lsb = 0;
+        stbtt_GetGlyphHMetrics(&fi, gl[i], &adv, &lsb);
+        x += float(adv) * sc;
+    }
+    int asc = 0, desc = 0, gap = 0;
+    stbtt_GetFontVMetrics(&fi, &asc, &desc, &gap);
+    const int base = int(std::ceil(float(asc) * sc)) + 2, px0 = int(std::ceil(-lo)) + 1;
+    HdLine& L = g_hdLines[key];
+    L.m.w = uint32_t(std::max(1, px0 + int(std::ceil(std::max(hi, x))) + 1));
+    L.m.h = uint32_t(base + int(std::ceil(float(-desc) * sc)) + 2);
+    L.a.assign(size_t(L.m.w) * L.m.h, 0);
+    std::vector<uint8_t> tmp;
+    for (size_t i = 0; i < gl.size(); ++i) {
+        const float fx = std::floor(pen[i]), sub = pen[i] - fx;
+        const Box& b = box[i];
+        const int gw = b.x1 - b.x0, gh = b.y1 - b.y0;
+        if (gw <= 0 || gh <= 0)
+            continue;
+        tmp.assign(size_t(gw) * size_t(gh), 0);
+        stbtt_MakeGlyphBitmapSubpixel(&fi, tmp.data(), gw, gh, gw, sc, sc, sub, 0.f, gl[i]);
+        const int ox = px0 + int(fx) + b.x0, oy = base + b.y0;
+        for (int y = 0; y < gh; ++y)
+            for (int gx = 0; gx < gw; ++gx) {
+                const int X = ox + gx, Y = oy + y;
+                if (X < 0 || Y < 0 || X >= int(L.m.w) || Y >= int(L.m.h))
+                    continue;
+                uint8_t& d = L.a[size_t(Y) * L.m.w + size_t(X)];
+                d = std::max(d, tmp[size_t(y) * size_t(gw) + size_t(gx)]);
+            }
+    }
+    L.m.alpha = L.a.data();
+    L.m.pen_x = float(px0), L.m.cap_top = float(base) - cap, L.m.adv = x;
+    *out = L.m;
+    return true;
+}
+
 void Preload() {
 #ifdef _WIN32
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
@@ -467,7 +584,7 @@ void Preload() {
 }  // namespace
 
 void MenuAssetsInit() {
-    static const AuroraMenuAssets kAssets{&CbImage, &CbWord, &CbFont, &CbUpscaleUi, nullptr};
+    static const AuroraMenuAssets kAssets{&CbImage, &CbWord, &CbFont, &CbUpscaleUi, &CbHdLine};
     aurora_pcmenu_set_assets(&kAssets);
     std::thread(Preload).detach();
 }
