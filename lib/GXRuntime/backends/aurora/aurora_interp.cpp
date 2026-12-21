@@ -106,6 +106,11 @@ struct Entry {
     bool morph = false;     // skinned on the CPU: its vertices blend from its partner's (draw_first)
     bool vlerp = false;     // the first present drew blended vertices (draw_first)
     bool vsame = false;     // mezcla a las mismas constantes VS que la cabeza mezclada anterior (draw_first)
+    // A morph's turn since its partner (morph_fit): rotation mq (w, x, y, z) about the centroids mca
+    // (partner) and mcb (this frame); mrig: it turned enough to blend as a turn.
+    bool mrig = false;
+    float mq[4] = {1.f, 0.f, 0.f, 0.f};
+    float mca[3] = {}, mcb[3] = {};
     int head = -1;          // first draw of its merged run (draw_first), -1 = not drawn yet
     // Precomputed once per game frame (CPU per frame, the picture unchanged):
     bool same_prev = false;  // plans_same_state with the draw recorded just before (record_plan, data still hot)
@@ -1250,9 +1255,9 @@ void pair_frames() {
         Entry& e = g_cur->e[i];
         bool jump = jumped(g_prev->e[pick[i]].pose, e.pose);
         // Turned 90 to ~150 degrees in place in one game frame (Bullet Station's cannon starting its
-        // turn: its pieces 92-99 degrees, its drum a little less): blended like any turn (the rows
-        // keep their length, keep_row_lengths). Snapped to the latest turn, those pieces left the
-        // drum blending a frame behind, outside the cannon for a few images.
+        // turn: its pieces 92-99 degrees, its drum a little less): blended like any turn (as a turn,
+        // blend_turns). Snapped to the latest turn, those pieces left the drum blending a frame behind,
+        // outside the cannon for a few images.
         if (jump && soft_turn(g_prev->e[pick[i]], e))
             jump = false;
         bool reshape = false;
@@ -1803,27 +1808,124 @@ std::uint32_t blend_mask(const gxc::VertexShaderConstants& a, const gxc::VertexS
     return m;
 }
 
-// Rows of blended matrices (3 rotation/scale columns each) brought back to the blended length of
-// their two ends. A plain lerp shortens a turning row to cos(angle/2) of its length halfway: an
-// object turning fast shrank and folded in the in-between images (Bullet Station's cannon starting
-// its turn, about 80 degrees in one game frame; pieces turning at 30 Hz). SH_INTERP_NLERP=0: off.
-void keep_row_lengths(float* out, const float* a, const float* b, int rows, float t) {
+// Matrix blocks (the 3x3 rotation/scale part of a 3x4 matrix, rows 4 floats apart) blended as turns.
+// A lerp of two rotations shortens the turning axes to cos(angle/2) of their length halfway: an object
+// turning fast shrank and folded in the in-between images (Bullet Station's cannon starting its turn,
+// about 80 degrees in one game frame; pieces turning at 30 Hz). Each end A is split into
+// a rotation R (its columns made orthonormal) and the rest P = R^T A (scale, squash, mirror): R slerps
+// along the shorter arc, P lerps, so A(t) = R(t) P(t) is A0 and A1 exactly at both ends.
+inline float dot3(const float* a, const float* b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+
+// A column turned over ~4 degrees between a and b (a lerp would shorten it by over 0.06 %).
+bool block_turned(const float* a, const float* b) {
+    for (int c = 0; c < 3; ++c) {
+        const float ca[3] = {a[c], a[4 + c], a[8 + c]};
+        const float cb[3] = {b[c], b[4 + c], b[8 + c]};
+        const float l = dot3(ca, ca) * dot3(cb, cb);
+        const float d = dot3(ca, cb);
+        if (l > 1e-24f && (d <= 0.f || d * d < 0.995f * l))
+            return true;
+    }
+    return false;
+}
+
+// The rotation of a block as a quaternion (w, x, y, z): column 0's direction, column 1 made square
+// to it, their cross product. False for a flat block (a null or doubled column: nothing to turn).
+bool block_quat(const float* m, float q[4]) {
+    float c0[3] = {m[0], m[4], m[8]};
+    float c1[3] = {m[1], m[5], m[9]};
+    const float l0 = std::sqrt(dot3(c0, c0));
+    const float l1 = std::sqrt(dot3(c1, c1));
+    if (!(l0 > 1e-12f) || !(l1 > 1e-12f))
+        return false;
+    for (float& v : c0)
+        v /= l0;
+    const float d = dot3(c0, c1);
+    for (int k = 0; k < 3; ++k)
+        c1[k] -= d * c0[k];
+    const float l1o = std::sqrt(dot3(c1, c1));
+    if (!(l1o > 1e-3f * l1))
+        return false;
+    for (float& v : c1)
+        v /= l1o;
+    const float c2[3] = {c0[1] * c1[2] - c0[2] * c1[1], c0[2] * c1[0] - c0[0] * c1[2], c0[0] * c1[1] - c0[1] * c1[0]};
+    // r[row][col]: the columns c0, c1, c2.
+    const float r00 = c0[0], r01 = c1[0], r02 = c2[0];
+    const float r10 = c0[1], r11 = c1[1], r12 = c2[1];
+    const float r20 = c0[2], r21 = c1[2], r22 = c2[2];
+    const float tr = r00 + r11 + r22;
+    if (tr > 0.f) {
+        const float s = 2.f * std::sqrt(tr + 1.f);
+        q[0] = 0.25f * s, q[1] = (r21 - r12) / s, q[2] = (r02 - r20) / s, q[3] = (r10 - r01) / s;
+    } else if (r00 > r11 && r00 > r22) {
+        const float s = 2.f * std::sqrt(1.f + r00 - r11 - r22);
+        q[0] = (r21 - r12) / s, q[1] = 0.25f * s, q[2] = (r01 + r10) / s, q[3] = (r02 + r20) / s;
+    } else if (r11 > r22) {
+        const float s = 2.f * std::sqrt(1.f + r11 - r00 - r22);
+        q[0] = (r02 - r20) / s, q[1] = (r01 + r10) / s, q[2] = 0.25f * s, q[3] = (r12 + r21) / s;
+    } else {
+        const float s = 2.f * std::sqrt(1.f + r22 - r00 - r11);
+        q[0] = (r10 - r01) / s, q[1] = (r02 + r20) / s, q[2] = (r12 + r21) / s, q[3] = 0.25f * s;
+    }
+    return true;
+}
+
+void quat_mat(const float q[4], float r[3][3]) {
+    const float w = q[0], x = q[1], y = q[2], z = q[3];
+    r[0][0] = 1.f - 2.f * (y * y + z * z), r[0][1] = 2.f * (x * y - w * z), r[0][2] = 2.f * (x * z + w * y);
+    r[1][0] = 2.f * (x * y + w * z), r[1][1] = 1.f - 2.f * (x * x + z * z), r[1][2] = 2.f * (y * z - w * x);
+    r[2][0] = 2.f * (x * z - w * y), r[2][1] = 2.f * (y * z + w * x), r[2][2] = 1.f - 2.f * (x * x + y * y);
+}
+
+// out's block (already the lerp of a and b) replaced by R(t) P(t). Its translation column stays lerped.
+void blend_block(float* out, const float* a, const float* b, float t) {
+    float qa[4], qb[4];
+    if (!block_quat(a, qa) || !block_quat(b, qb))
+        return;
+    float d = qa[0] * qb[0] + qa[1] * qb[1] + qa[2] * qb[2] + qa[3] * qb[3];
+    if (d < 0.f) {  // the shorter arc
+        for (float& v : qb)
+            v = -v;
+        d = -d;
+    }
+    float ka = 1.f - t, kb = t;
+    if (d < 0.9995f) {
+        const float th = std::acos(std::min(d, 1.f));
+        const float s = std::sin(th);
+        ka = std::sin(ka * th) / s;
+        kb = std::sin(kb * th) / s;
+    }
+    float q[4];
+    for (int k = 0; k < 4; ++k)
+        q[k] = ka * qa[k] + kb * qb[k];
+    const float n = std::sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
+    for (float& v : q)
+        v /= n;
+    float ra[3][3], rb[3][3], rt[3][3];
+    quat_mat(qa, ra);
+    quat_mat(qb, rb);
+    quat_mat(q, rt);
+    float p[3][3];  // P(t) = lerp(Ra^T A, Rb^T B)
+    for (int j = 0; j < 3; ++j)
+        for (int k = 0; k < 3; ++k) {
+            const float pa = ra[0][j] * a[k] + ra[1][j] * a[4 + k] + ra[2][j] * a[8 + k];
+            const float pb = rb[0][j] * b[k] + rb[1][j] * b[4 + k] + rb[2][j] * b[8 + k];
+            p[j][k] = pa + (pb - pa) * t;
+        }
+    for (int r = 0; r < 3; ++r)
+        for (int k = 0; k < 3; ++k)
+            out[4 * r + k] = rt[r][0] * p[0][k] + rt[r][1] * p[1][k] + rt[r][2] * p[2][k];
+}
+
+// blocks consecutive blocks (12 floats each): those that turned blend as turns. SH_INTERP_NLERP=0:
+// plain lerp for all.
+void blend_turns(float* out, const float* a, const float* b, int blocks, float t) {
     static const bool s_on = [] { const char* v = std::getenv("SH_INTERP_NLERP"); return v == nullptr || *v != '0'; }();
     if (!s_on)
         return;
-    for (int r = 0; r < rows; ++r, out += 4, a += 4, b += 4) {
-        const float la = std::sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
-        const float lb = std::sqrt(b[0] * b[0] + b[1] * b[1] + b[2] * b[2]);
-        const float lo = std::sqrt(out[0] * out[0] + out[1] * out[1] + out[2] * out[2]);
-        const float want = la + (lb - la) * t;
-        // Only rows that turned (shortened by over 0.1 %); a turn past ~150 degrees is a jump.
-        if (lo > 0.25f * want && lo < 0.999f * want) {
-            const float k = want / lo;
-            out[0] *= k;
-            out[1] *= k;
-            out[2] *= k;
-        }
-    }
+    for (int i = 0; i < blocks; ++i, out += 12, a += 12, b += 12)
+        if (block_turned(a, b))
+            blend_block(out, a, b, t);
 }
 
 // blend() with the comparisons done (m = blend_mask(a, b)): the same lerps of the same blocks.
@@ -1832,16 +1934,16 @@ void blend_m(gxc::VertexShaderConstants& out, const gxc::VertexShaderConstants& 
     if (!matrices_only) {
         if (m & kBmPn) {
             lerp_n(&out.posnormalmatrix[0][0], &a.posnormalmatrix[0][0], &b.posnormalmatrix[0][0], 6 * 4, t);
-            keep_row_lengths(&out.posnormalmatrix[0][0], &a.posnormalmatrix[0][0], &b.posnormalmatrix[0][0], 6, t);
+            blend_turns(&out.posnormalmatrix[0][0], &a.posnormalmatrix[0][0], &b.posnormalmatrix[0][0], 2, t);
         }
     } else {
         if (m & kBmPnLo) {
             lerp_n(&out.posnormalmatrix[0][0], &a.posnormalmatrix[0][0], &b.posnormalmatrix[0][0], 3 * 4, t);
-            keep_row_lengths(&out.posnormalmatrix[0][0], &a.posnormalmatrix[0][0], &b.posnormalmatrix[0][0], 3, t);
+            blend_turns(&out.posnormalmatrix[0][0], &a.posnormalmatrix[0][0], &b.posnormalmatrix[0][0], 1, t);
         }
         if ((m & kBmClose) && (m & kBmPnHi)) {
             lerp_n(&out.posnormalmatrix[3][0], &a.posnormalmatrix[3][0], &b.posnormalmatrix[3][0], 3 * 4, t);
-            keep_row_lengths(&out.posnormalmatrix[3][0], &a.posnormalmatrix[3][0], &b.posnormalmatrix[3][0], 3, t);
+            blend_turns(&out.posnormalmatrix[3][0], &a.posnormalmatrix[3][0], &b.posnormalmatrix[3][0], 1, t);
         }
     }
     if (m & kBmProj)
@@ -1852,7 +1954,7 @@ void blend_m(gxc::VertexShaderConstants& out, const gxc::VertexShaderConstants& 
         lerp_wrap(&out.texmatrices[0][0], &a.texmatrices[0][0], &b.texmatrices[0][0], 24 * 4, t);
     if (m & kBmTm0) {
         lerp_n(&out.transformmatrices[0][0], &a.transformmatrices[0][0], &b.transformmatrices[0][0], 30 * 4, t);
-        keep_row_lengths(&out.transformmatrices[0][0], &a.transformmatrices[0][0], &b.transformmatrices[0][0], 30, t);
+        blend_turns(&out.transformmatrices[0][0], &a.transformmatrices[0][0], &b.transformmatrices[0][0], 10, t);
     }
     if (m & kBmTm1)
         lerp_wrap(&out.transformmatrices[30][0], &a.transformmatrices[30][0], &b.transformmatrices[30][0], 34 * 4, t);
@@ -1937,10 +2039,132 @@ bool morphs(const Entry& e) {
     return g_prev->e[e.prev].plan.indices == e.plan.indices;
 }
 
+// The turn of a morph since its partner: the rotation that best carries the partner's vertices onto
+// this frame's about their centroids (Horn's quaternion: the top eigenvector of a 4x4 matrix, Jacobi).
+// A morph that turns (Sonic's Blue Tornado, his body spun by its own bones on the CPU) blended its
+// vertices in straight lines: halfway they stood at cos(angle/2) of their distance from the turn's
+// axis, the body shrunk in every in-between image. Its turn is slerped instead, the rest (the limbs'
+// own motion) lerped, as for matrices (blend_block).
+void morph_fit(Entry& e) {
+    e.mrig = false;
+    const std::vector<float>& a = g_prev->e[e.prev].plan.vertices;
+    const std::vector<float>& b = e.plan.vertices;
+    const std::size_t n = b.size() / gxc::kVertexFloats;
+    if (n < 3 || a.size() != b.size())
+        return;
+    double ca[3] = {}, cb[3] = {};
+    for (std::size_t k = 0; k < b.size(); k += gxc::kVertexFloats)
+        for (int q = 0; q < 3; ++q)
+            ca[q] += a[k + q], cb[q] += b[k + q];
+    for (int q = 0; q < 3; ++q)
+        ca[q] /= double(n), cb[q] /= double(n);
+    double s[3][3] = {};  // sum of (a - ca)(b - cb)^T
+    for (std::size_t k = 0; k < b.size(); k += gxc::kVertexFloats)
+        for (int r = 0; r < 3; ++r)
+            for (int c = 0; c < 3; ++c)
+                s[r][c] += (a[k + r] - ca[r]) * (b[k + c] - cb[c]);
+    double m[4][4] = {
+        {s[0][0] + s[1][1] + s[2][2], s[1][2] - s[2][1], s[2][0] - s[0][2], s[0][1] - s[1][0]},
+        {s[1][2] - s[2][1], s[0][0] - s[1][1] - s[2][2], s[0][1] + s[1][0], s[2][0] + s[0][2]},
+        {s[2][0] - s[0][2], s[0][1] + s[1][0], -s[0][0] + s[1][1] - s[2][2], s[1][2] + s[2][1]},
+        {s[0][1] - s[1][0], s[2][0] + s[0][2], s[1][2] + s[2][1], -s[0][0] - s[1][1] + s[2][2]}};
+    double v[4][4] = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}};
+    for (int sweep = 0; sweep < 12; ++sweep) {
+        double off = 0.0;
+        for (int p = 0; p < 4; ++p)
+            for (int q = p + 1; q < 4; ++q)
+                off += m[p][q] * m[p][q];
+        if (off < 1e-18)
+            break;
+        for (int p = 0; p < 4; ++p)
+            for (int q = p + 1; q < 4; ++q) {
+                if (std::fabs(m[p][q]) < 1e-30)
+                    continue;
+                const double th = (m[q][q] - m[p][p]) / (2.0 * m[p][q]);
+                const double tt = (th >= 0 ? 1.0 : -1.0) / (std::fabs(th) + std::sqrt(th * th + 1.0));
+                const double c = 1.0 / std::sqrt(tt * tt + 1.0), sn = tt * c;
+                for (int k = 0; k < 4; ++k) {  // m = J^T m J
+                    const double mkp = m[k][p], mkq = m[k][q];
+                    m[k][p] = c * mkp - sn * mkq;
+                    m[k][q] = sn * mkp + c * mkq;
+                }
+                for (int k = 0; k < 4; ++k) {
+                    const double mpk = m[p][k], mqk = m[q][k];
+                    m[p][k] = c * mpk - sn * mqk;
+                    m[q][k] = sn * mpk + c * mqk;
+                }
+                for (int k = 0; k < 4; ++k) {
+                    const double vkp = v[k][p], vkq = v[k][q];
+                    v[k][p] = c * vkp - sn * vkq;
+                    v[k][q] = sn * vkp + c * vkq;
+                }
+            }
+    }
+    int top = 0;
+    for (int k = 1; k < 4; ++k)
+        if (m[k][k] > m[top][top])
+            top = k;
+    double q[4] = {v[0][top], v[1][top], v[2][top], v[3][top]};
+    const double ql = std::sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
+    if (!(ql > 1e-12))
+        return;
+    if (q[0] < 0)  // the shorter arc: w >= 0
+        for (double& x : q)
+            x = -x;
+    for (int k = 0; k < 4; ++k)
+        e.mq[k] = static_cast<float>(q[k] / ql);
+    for (int k = 0; k < 3; ++k)
+        e.mca[k] = static_cast<float>(ca[k]), e.mcb[k] = static_cast<float>(cb[k]);
+    // Over ~4 degrees (cos 2 degrees): a straight line would shorten it by over 0.06 %.
+    e.mrig = e.mq[0] < 0.99939f;
+}
+
 bool morph_verts(std::vector<float>& out, const Entry& e, float t) {
     const std::vector<float>& a = g_prev->e[e.prev].plan.vertices;
     const std::vector<float>& b = e.plan.vertices;
     out.assign(b.begin(), b.end());
+    if (e.mrig) {
+        // v(t) = c(t) + Q(t) [p + t (Q^T q - p)], p = a - ca, q = b - cb, Q(t) = slerp(1, Q, t):
+        // a at t = 0, b at t = 1, the turn at a steady rate in between.
+        const float th = std::acos(std::min(e.mq[0], 1.f));
+        const float sn = std::sin(th);
+        const float k1 = sn > 1e-6f ? std::sin(t * th) / sn : t;
+        const float k0 = sn > 1e-6f ? std::sin((1.f - t) * th) / sn : 1.f - t;
+        float qt[4] = {k0 + k1 * e.mq[0], k1 * e.mq[1], k1 * e.mq[2], k1 * e.mq[3]};
+        const float ql = std::sqrt(qt[0] * qt[0] + qt[1] * qt[1] + qt[2] * qt[2] + qt[3] * qt[3]);
+        for (float& x : qt)
+            x /= ql;
+        float r[3][3], rt[3][3];
+        quat_mat(e.mq, r);
+        quat_mat(qt, rt);
+        float c[3];
+        for (int k = 0; k < 3; ++k)
+            c[k] = e.mca[k] + (e.mcb[k] - e.mca[k]) * t;
+        for (std::size_t k = 0; k < b.size(); k += gxc::kVertexFloats) {
+            float lp[3], ln[3];
+            for (int ax = 0; ax < 2; ++ax) {
+                const std::size_t o = k + (ax == 0 ? 0u : kNormalOff);
+                const float* va = &a[o];
+                const float* vb = &b[o];
+                const float pa[3] = {ax == 0 ? va[0] - e.mca[0] : va[0], ax == 0 ? va[1] - e.mca[1] : va[1],
+                                     ax == 0 ? va[2] - e.mca[2] : va[2]};
+                const float pb[3] = {ax == 0 ? vb[0] - e.mcb[0] : vb[0], ax == 0 ? vb[1] - e.mcb[1] : vb[1],
+                                     ax == 0 ? vb[2] - e.mcb[2] : vb[2]};
+                float* l = ax == 0 ? lp : ln;
+                for (int j = 0; j < 3; ++j) {
+                    const float back = r[0][j] * pb[0] + r[1][j] * pb[1] + r[2][j] * pb[2];  // Q^T q
+                    if (ax == 0 && !(std::fabs(back - pa[j]) <= kMorphJump))
+                        return false;
+                    l[j] = pa[j] + (back - pa[j]) * t;
+                }
+            }
+            for (int j = 0; j < 3; ++j) {
+                out[k + j] = c[j] + rt[j][0] * lp[0] + rt[j][1] * lp[1] + rt[j][2] * lp[2];
+                out[k + kNormalOff + j] = rt[j][0] * ln[0] + rt[j][1] * ln[1] + rt[j][2] * ln[2];
+            }
+        }
+        return true;
+    }
     for (std::size_t k = 0; k < b.size(); k += gxc::kVertexFloats) {
         for (std::size_t q = 0; q < 3; ++q) {
             const float d = b[k + q] - a[k + q];
@@ -2053,6 +2277,10 @@ void draw_first(float alpha) {
         Entry& e = g_cur->e[i];
         e.absorbed = false;
         e.morph = morphs(e);
+        e.mrig = false;
+        if (e.morph) {
+            morph_fit(e);
+        }
         e.vlerp = false;
     }
     }
