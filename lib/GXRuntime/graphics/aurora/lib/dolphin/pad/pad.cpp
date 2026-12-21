@@ -999,13 +999,19 @@ u32 PADRead(PADStatus* status) {
     if (back && !g_backHeld[i] && !g_blockPAD)
       g_backPressed.fetch_or(1u << i, std::memory_order_relaxed);
     g_backHeld[i] = back;
+    // Keys that are not the player's here: Enter is START (below), and in the pause menu Esc / Backspace close it
+    // and nothing else (one mapped to START would open it again).
+    const auto fixed_key = [&](const auto sc) {
+      return is_enter(sc) ||
+             ((scheme & PAD_MENU_ADD_KEYS) != 0u && (sc == SDL_SCANCODE_ESCAPE || sc == SDL_SCANCODE_BACKSPACE));
+    };
     if (g_keyboardBindings[i].m_mappingsSet && menu) {
       menu_keyboard(status[i], kbState, numKeys, (scheme & PAD_MENU_ENTER_START) != 0u);
     } else if (g_keyboardBindings[i].m_mappingsSet) {
       std::ranges::for_each(
-          g_keyboardBindings[i].m_buttonMapping, [&kbState, &i, &status](const PADKeyButtonBinding& mapping) {
-            if (is_enter(mapping.scancode))
-              return;  // Enter is START (below)
+          g_keyboardBindings[i].m_buttonMapping, [&](const PADKeyButtonBinding& mapping) {
+            if (fixed_key(mapping.scancode))
+              return;
             if (mapping.scancode > PAD_KEY_INVALID && kbState[mapping.scancode]) {
               status[i].button |= mapping.padButton;
             } else if (is_mouse_scancode(mapping.scancode) && is_mouse_button_pressed(mapping.scancode)) {
@@ -1016,7 +1022,7 @@ u32 PADRead(PADStatus* status) {
       int lx = 0, ly = 0, rx = 0, ry = 0, tl = 0, tr = 0;
       for (const auto& binding : g_keyboardBindings[i].m_axisMapping) {
         bool pressed = false;
-        if (is_enter(binding.scancode))
+        if (fixed_key(binding.scancode))
           continue;
         if (binding.scancode > PAD_KEY_INVALID) {
           pressed = binding.scancode < numKeys && kbState[binding.scancode];
