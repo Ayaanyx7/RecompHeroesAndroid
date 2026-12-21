@@ -29,6 +29,10 @@ double g_achDetailT = -10.0;     // opened (or closing) at
 bool g_achDetailOut = false;     // closing
 int g_achDetailRow = 0;          // its row in the list: the flight starts and ends where that row is now
 bool g_achDesc = false;          // the selected one's description box over the list's last 2 rows
+bool g_achHd = false;            // Fuente HD on (set each frame by the menu)
+int g_achHudFilter = 1;          // HUD filter (0 original, 1 bilinear, 2 scale2x)
+// The description box's title in the game's lettering (ArchangelFont with Fuente HD); defined with the popup's.
+float ach_desc_title(ImDrawList* dl, ImVec2 at, float tx, const std::string& title, float maxW, float al);
 float g_achListY0 = 372.f;       // the list's top (layout), as last drawn
 bool g_achFull = false, g_achFullOut = false;
 double g_achFullT = -10.0;
@@ -1322,12 +1326,14 @@ void ach_list(ImDrawList* dl, const Layout& L, int style, double now, float a, f
   }
   g_achSel = std::clamp(g_achSel, 0, n - 1);
   {
-    const float maxFirst = static_cast<float>(std::max(0, n - kAchRows));
+    // With the description box over the last 2 rows the cursor stops at the 3rd: the list scrolls past its end.
+    const float hide = g_achDesc ? 2.f : 0.f;
+    const float maxFirst = static_cast<float>(std::max(0, n - kAchRows)) + hide;
     float target = g_achScrollT;
     if (static_cast<float>(g_achSel) < target + 1.f)
       target = static_cast<float>(g_achSel) - 1.f;
-    if (static_cast<float>(g_achSel) > target + kAchRows - 2.f)
-      target = static_cast<float>(g_achSel) - kAchRows + 2.f;
+    if (static_cast<float>(g_achSel) > target + kAchRows - 2.f - hide)
+      target = static_cast<float>(g_achSel) - kAchRows + 2.f + hide;
     g_achScrollT = std::clamp(target, 0.f, maxFirst);
     const float k = 1.f - std::exp(-dt / 0.06f);
     g_achScroll += (g_achScrollT - g_achScroll) * k;
@@ -1371,8 +1377,13 @@ void ach_list(ImDrawList* dl, const Layout& L, int style, double now, float a, f
       dl->AddRect(ba, bb, rgba(255, 215, 60, 0.9f * a), 10.f * s, 0, 3.f * s);
       const float pad = 22.f * s, w = bb.x - ba.x - pad * 2.f, kt = 1.3f * s, kd = 1.2f * s;
       float y = ba.y + pad * 0.7f;
-      text(dl, ImVec2(ba.x + pad, y), kt, rgba(255, 215, 60, a), ach_fit(it.title, kt, w).c_str());
-      y += line_h(kt) * 1.15f;
+      const float capsBot = ach_desc_title(dl, ImVec2(ba.x + pad, y + 4.f * s), 1.6f * s, it.title, w, a);
+      if (capsBot > 0.f) {
+        y = capsBot + 20.f * s;
+      } else {
+        text(dl, ImVec2(ba.x + pad, y), kt, rgba(255, 215, 60, a), ach_fit(it.title, kt, w).c_str());
+        y += line_h(kt) * 1.15f;
+      }
       std::vector<std::string> lines = wrap(it.desc, kd, w);
       const size_t maxL = static_cast<size_t>(std::max(1.f, std::floor((bb.y - pad * 0.5f - y) / (line_h(kd) * 1.1f))));
       ach_clip_lines(lines, maxL, kd, w);
@@ -1388,7 +1399,7 @@ void ach_list(ImDrawList* dl, const Layout& L, int style, double now, float a, f
     dl->AddRectFilled(ta, tb, rgba(12, 25, 116, 0.78f * a));
     const float vis = static_cast<float>(kAchRows) / static_cast<float>(std::max(kAchRows, n));
     const float maxFirst = static_cast<float>(std::max(0, n - kAchRows));
-    const float pos = maxFirst > 0.f ? g_achScroll / maxFirst : 0.f;
+    const float pos = maxFirst > 0.f ? std::clamp(g_achScroll / maxFirst, 0.f, 1.f) : 0.f;
     const float inset = 4.f * s, th = std::max((tb.y - ta.y - inset * 2.f) * vis, 60.f * s);
     const float y0 = ta.y + inset + (tb.y - ta.y - inset * 2.f - th) * pos;
     dl->AddRectFilled(ImVec2(ta.x + inset, y0), ImVec2(tb.x - inset, y0 + th), rgba(55, 73, 204, a));
@@ -1629,9 +1640,9 @@ constexpr float kAchWaveH = 0.45f, kAchWavePause = 1.2f;
 constexpr float kAchTypeKey = 1.f / 40.f;  // the title typed in: a letter every (s)
 // PC Settings > Logros > the popup's style (ach_popup): Completo, the whole one; Reducido, a low strip (a
 // smaller badge, the title at its top, the hint under it) with the header over it; Minimalista, the strip with
-// the badge, the header in it and the hint; Silencioso, the whole one without sounds; Desactivado, none (the
+// the badge, the header in it and the hint; Desactivado, none (the
 // unlock is recorded all the same). The strips slide in from the left and back out, their words 0.85 x.
-enum : int { kAchFull = 0, kAchReduced, kAchMini, kAchQuiet, kAchNone };
+enum : int { kAchFull = 0, kAchReduced, kAchMini, kAchNone };
 constexpr float kAchReducedDur = 5.5f, kAchMiniDur = 4.5f;  // the strips up (s)
 constexpr float kAchMiniSlide = 0.3f, kAchStripText = 0.85f;  // their slide in or out (s), their words' scale
 // Reducido: a title longer than its room scrolls left once, slowly (px a second at 1080p), after a wait and
@@ -2248,6 +2259,42 @@ const KimLayers* hd_layers(KimLayers& L, const std::vector<std::string>& lines, 
   return layers_finish(L, outline, letters, lw, lh, 1.f, 1);
 }
 
+// The list's description box title: the game's lettering (the disc's font) or, with Fuente HD, ArchangelFont,
+// yellow over a thin black outline, as the popup's header. at: the caps' top left, tx: screen px a texel
+// (caps kSonicCapH texels high), cut to maxW with "…". Returns the caps' bottom (screen y), 0 without the lettering.
+KimLayers g_achDescHead;
+float ach_desc_title(ImDrawList* dl, ImVec2 at, float tx, const std::string& title, float maxW, float al) {
+  const float capPx = static_cast<float>(kSonicCapH) * tx;
+  const bool hdl = g_achHd && hd_w("H", capPx) > 0.f;
+  if (!hdl && sonic_text("A") == nullptr)
+    return 0.f;
+  auto wf = [&](const char* q) { return hdl ? hd_w(q, capPx) : sonic_w(q) * tx; };
+  std::string t = title;
+  if (wf(t.c_str()) > maxW) {
+    static const std::string kDots = "\xE2\x80\xA6";
+    while (!t.empty() && wf((t + kDots).c_str()) > maxW) {
+      size_t k = t.size() - 1;
+      while (k > 0 && (static_cast<unsigned char>(t[k]) & 0xC0u) == 0x80u)
+        --k;  // whole UTF-8 characters
+      t.resize(k);
+    }
+    while (!t.empty() && (t.back() == ' ' || t.back() == ',' || t.back() == '.'))
+      t.pop_back();
+    t += kDots;
+  }
+  const KimStroke st{0.5f * tx, false, ImVec2(0.f, 0.f)};
+  const KimLayers* H = hdl ? hd_layers(g_achDescHead, {t}, capPx, kHdPitch * tx, st)
+                           : sonic_layers(g_achDescHead, {t}, kSonicPitch, st, tx, g_achHudFilter);
+  if (H == nullptr)
+    return 0.f;
+  const ImVec2 o(std::round(at.x - H->org.x), std::round(at.y - H->org.y));
+  kim_layers_draw(dl, *H, o, al, false, [](float, float) { return IM_COL32(0, 0, 0, 255); }, true, false);
+  dl->AddImage(H->tex[1], o, ImVec2(o.x + static_cast<float>(H->w), o.y + static_cast<float>(H->h)), ImVec2(0.f, 0.f),
+               ImVec2(static_cast<float>(H->w) / static_cast<float>(H->tw[1]), static_cast<float>(H->h) / static_cast<float>(H->th[1])),
+               rgba(255, 215, 60, al));
+  return at.y + capPx;
+}
+
 void ach_unlock_frame(ImDrawList* dl, ImVec2 ds, float px0, float pw, double now, bool hd, int filter, int style) {
   AchPopup p;
   {
@@ -2299,7 +2346,7 @@ void ach_unlock_frame(ImDrawList* dl, ImVec2 ds, float px0, float pw, double now
   if (slides) {  // the stamp's sound as it comes in, the banner's with its header
     cue(1u, 0.f);
     cue(2u, kAchMiniSlide);
-  } else if (ach_layer() == 0 && p.style != kAchQuiet) {
+  } else if (ach_layer() == 0) {
     cue(2u, 0.f);
     cue(4u, kAchBox);
     cue(1u, (kAchStamp + kAchLand) * 0.5f);

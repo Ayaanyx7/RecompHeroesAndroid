@@ -188,7 +188,7 @@ const char kDefaultIni[] =
     "; retroachievements: RetroAchievements: inicia sesion, cuenta logros y muestra avisos\n"
     ";   (false: sin conexion, aunque haya una sesion guardada)\n"
     "retroachievements = false\n"
-    "; ach_popup: aviso de logro: 0 completo, 1 reducido, 2 minimalista, 3 silencioso, 4 desactivado\n"
+    "; ach_popup: aviso de logro: 0 completo, 1 reducido, 2 minimalista, 3 desactivado\n"
     "ach_popup = 0\n"
     "; ach_volume: volumen de los sonidos del aviso de logro 0-100 (sobre el de los efectos)\n"
     "ach_volume = 100\n"
@@ -438,7 +438,11 @@ void SettingsLoad(const std::filesystem::path& path) {
     if (auto it = kv.find("retroachievements"); it != kv.end())
         s.retroachievements = ParseBool(it->second);
     if (auto it = kv.find("ach_popup"); it != kv.end())
-        s.ach_popup = std::clamp(std::atoi(it->second.c_str()), 0, 4);
+        {
+            // 3 was Silencioso (the popup without sounds, gone: ach_volume covers it); 4 Desactivado is now 3
+            const int v = std::atoi(it->second.c_str());
+            s.ach_popup = v == 3 ? 0 : std::clamp(v == 4 ? 3 : v, 0, 3);
+        }
     if (auto it = kv.find("ach_volume"); it != kv.end())
         s.ach_volume = std::clamp(std::atoi(it->second.c_str()), 0, 100);
     if (auto it = kv.find("clear_cache_on_exit"); it != kv.end())

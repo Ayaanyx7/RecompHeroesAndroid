@@ -73,7 +73,7 @@ extern "C" struct AuroraRecompMenu {
   bool* cheat_sptime;    // the special stages' clock does not run
   bool* steady_speed;    // Otros: 1P below 60 FPS keeps the game's speed (runtime hle.cpp)
   bool* retroachievements;  // Logros: RetroAchievements on (runtime retroachievements.cpp); null = the tab hidden
-  int* ach_popup;           // Logros: unlock popup 0 full, 1 reduced, 2 minimal, 3 silent, 4 none
+  int* ach_popup;           // Logros: unlock popup 0 full, 1 reduced, 2 minimal, 3 none
   int* ach_volume;          // Logros: the popup's sounds, percent
 };
 

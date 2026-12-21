@@ -218,7 +218,7 @@ struct Settings {
     bool pad_led = true;          // controller light bar in the team's colours
     // Logros
     bool retroachievements = false;  // RetroAchievements on: signs in, unlocks, popups (off: no connection)
-    int ach_popup = 0;               // unlock popup: 0 full, 1 reduced, 2 minimal, 3 silent, 4 none
+    int ach_popup = 0;               // unlock popup: 0 full, 1 reduced, 2 minimal, 3 none
     int ach_volume = 100;            // its sounds, percent (on the effects' volume)
     char controls_pad[512] = {};  // remaps "id=name|...", empty = defaults
     char controls_keys[512] = {};

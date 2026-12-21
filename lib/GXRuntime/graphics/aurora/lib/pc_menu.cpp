@@ -406,9 +406,9 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
     ach.opts.push_back({T("Aviso de logro"),
                         T("Cómo se avisa al conseguir un logro. Completo: el aviso entero, con sus sonidos. Reducido: una tira "
                           "baja con la insignia, el nombre y el título animado encima. Minimalista: solo la insignia y "
-                          "«¡Logro desbloqueado!». Silencioso: el aviso entero, sin sonidos. Desactivado: sin aviso; el "
+                          "«¡Logro desbloqueado!». Desactivado: sin aviso; el "
                           "logro cuenta igual y se ve en EXTRA > Logros."),
-                        Kind::Choice, g2, s2, {T("Completo"), T("Reducido"), T("Minimalista"), T("Silencioso"), T("Desactivado")}, 0, 0, 1});
+                        Kind::Choice, g2, s2, {T("Completo"), T("Reducido"), T("Minimalista"), T("Desactivado")}, 0, 0, 1});
     if (m.ach_volume != nullptr) {
       auto [g3, s3] = integer(m.ach_volume);
       ach.opts.push_back({T("Volumen del aviso"), T("Volumen de los sonidos del aviso de logro (sobre el de los efectos)."),
@@ -1590,6 +1590,8 @@ void draw(const AuroraRecompMenu* mp) {
   const float us = ds.y / 900.f;
   {
     const bool hd = m.hd_font != nullptr && *m.hd_font;
+    g_achHd = hd;
+    g_achHudFilter = m.hud_filter != nullptr ? *m.hud_filter : 1;
     g_f = font_for(hd);
     if (g_f == nullptr && g_fonts[hd ? 0 : 1].state == 2)
       g_f = &g_fonts[hd ? 0 : 1];  // the other one until this one is ready
