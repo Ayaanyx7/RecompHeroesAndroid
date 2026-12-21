@@ -426,21 +426,46 @@ void DumpAnswer(const std::string& post, const std::string& body) {
 #endif
 }
 
-void ServerCall(const rc_api_request_t* req, rc_client_server_callback_t cb, void* data, rc_client_t*) {
+// Server calls still out, per client (game thread). An unlock's or a ping's answer uses its client and the
+// client's game, so signing out or switching RetroAchievements off never frees or unloads them under a call:
+// the client is retired (no frames, its events and results ignored) and freed with its last answer.
+std::map<rc_client_t*, int> g_calls;
+std::vector<rc_client_t*> g_retired;
+void FreeRetired(rc_client_t* client) {
+    const auto it = std::find(g_retired.begin(), g_retired.end(), client);
+    if (it == g_retired.end() || g_calls.count(client) != 0)
+        return;
+    g_retired.erase(it);
+    rc_client_destroy(client);
+}
+void RetireClient() {
+    rc_client_t* const client = g_client;
+    g_client = nullptr;
+    g_loading = false;
+    g_dirty = false;
+    g_retired.push_back(client);
+    FreeRetired(client);
+}
+
+void ServerCall(const rc_api_request_t* req, rc_client_server_callback_t cb, void* data, rc_client_t* client) {
+    ++g_calls[client];
     const std::string url = req->url != nullptr ? req->url : "";
     const bool has_post = req->post_data != nullptr;
     std::string post = has_post ? req->post_data : "";
     const std::string type = req->content_type != nullptr ? req->content_type : "";
-    std::thread([url, has_post, post = std::move(post), type, cb, data]() mutable {
+    std::thread([url, has_post, post = std::move(post), type, cb, data, client]() mutable {
         HttpResult r = Http(url, has_post ? &post : nullptr, type);
         DumpAnswer(post, r.body);
         std::fill(post.begin(), post.end(), '\0');  // may hold the password
-        Post([r = std::move(r), cb, data] {
+        Post([r = std::move(r), cb, data, client] {
             rc_api_server_response_t resp{};
             resp.body = r.body.c_str();
             resp.body_length = r.body.size();
             resp.http_status_code = r.status;
-            cb(&resp, data);
+            cb(&resp, data);  // may call the server again (a retry): counted before this one is taken off
+            if (const auto it = g_calls.find(client); --it->second == 0)
+                g_calls.erase(it);
+            FreeRetired(client);
         });
     }).detach();
 }
@@ -553,7 +578,9 @@ void Rebuild() {
     ++g_serial;
 }
 
-void LoadDone(int result, const char* error, rc_client_t*, void*) {
+void LoadDone(int result, const char* error, rc_client_t* client, void*) {
+    if (client != g_client)
+        return;  // retired
     g_loading = false;
     if (result == RC_OK) {
         Rebuild();
@@ -578,6 +605,8 @@ void MaybeLoad() {
 
 // userdata != null: signed in with the password (save the token).
 void LoginDone(int result, const char* error, rc_client_t* client, void* userdata) {
+    if (client != g_client)
+        return;  // retired
     const rc_client_user_t* u = rc_client_get_user_info(client);
     if (result == RC_OK && u != nullptr) {
         if (userdata != nullptr && u->username != nullptr && u->token != nullptr)
@@ -598,7 +627,9 @@ void LoginDone(int result, const char* error, rc_client_t* client, void* userdat
     }
 }
 
-void Event(const rc_client_event_t* e, rc_client_t*) {
+void Event(const rc_client_event_t* e, rc_client_t* client) {
+    if (client != g_client)
+        return;  // retired
     switch (e->type) {
     case RC_CLIENT_EVENT_ACHIEVEMENT_TRIGGERED:
         if (e->achievement != nullptr && e->achievement->id >= kWarningId) {
@@ -690,19 +721,25 @@ void RemoveOldAvatars() {
     }
 }
 
-void Start() {
-    RemoveOldAvatars();
-#ifndef _WIN32
-    std::signal(SIGPIPE, SIG_IGN);  // curl gone before its stdin was written
-#endif
+bool NewClient() {
     g_client = rc_client_create(ReadMemory, ServerCall);
     if (g_client == nullptr)
-        return;
+        return false;
     rc_client_enable_logging(g_client, RC_CLIENT_LOG_LEVEL_INFO, LogMessage);  // server replies to unlocks in the log
     // RA's rules for recomps: casual only, no hardcore and no encore (one already on the account never
     // triggers again, so only the card it was earned on has its photo).
     rc_client_set_hardcore_enabled(g_client, 0);
     rc_client_set_event_handler(g_client, Event);
+    return true;
+}
+
+void Start() {
+    RemoveOldAvatars();
+#ifndef _WIN32
+    std::signal(SIGPIPE, SIG_IGN);  // curl gone before its stdin was written
+#endif
+    if (!NewClient())
+        return;
     char clause[64] = {};
     rc_client_get_user_agent_clause(g_client, clause, sizeof clause);
     g_ua = "HeroesRecomp/" SH_VERSION " (" + OsVersion() + ") " + clause;
@@ -758,7 +795,8 @@ bool LoadBadge(const std::string& url, AuroraMenuImage* out) {
         ++g_dl_busy;
         lk.unlock();
         std::filesystem::create_directories(dir, ec);
-        const std::filesystem::path tmp = dir / (name + ".part");
+        static std::atomic<unsigned> s_part{0};  // two rows may ask for the same badge at once: a file each
+        const std::filesystem::path tmp = dir / (name + "." + std::to_string(s_part++) + ".part");
         std::string out_unused;
         const int code = RunCurl({"-sSf", "--max-time", "20", "-A", g_ua, "-o", tmp.string(), url}, nullptr, out_unused);
         if (code == 0)
@@ -770,8 +808,10 @@ bool LoadBadge(const std::string& url, AuroraMenuImage* out) {
         g_dl_cv.notify_one();
     }
     Badge b;
-    if (!sh::LoadFileRgba(file, b.rgba, b.w, b.h) || b.w == 0 || b.h == 0)
+    if (!sh::LoadFileRgba(file, b.rgba, b.w, b.h) || b.w == 0 || b.h == 0) {
+        std::filesystem::remove(file, ec);  // not a picture: downloaded again next time
         return false;
+    }
     std::lock_guard lk{g_bmutex};
     const Badge& kept = g_badges.emplace(name, std::move(b)).first->second;
     *out = {kept.rgba.data(), kept.w, kept.h};
@@ -830,7 +870,8 @@ void ApiLogout() {
     Post([] {
         if (g_client == nullptr)
             return;
-        rc_client_logout(g_client);
+        RetireClient();
+        NewClient();
         DeleteCred();
         {
             std::lock_guard lk{g_smutex};
@@ -845,14 +886,10 @@ void ApiLogout() {
         sh::Log("ra: sesion cerrada");
     });
 }
-// PC Settings > Logros > RetroAchievements off: the client gone (rcheevos aborts its server calls still out:
-// their answers, still run by RaFrame, only free their data), the list emptied; the saved account is kept
-// for when it is on again.
+// PC Settings > Logros > RetroAchievements off: the client retired, the list emptied; the saved account is
+// kept for when it is on again.
 void Stop() {
-    rc_client_destroy(g_client);
-    g_client = nullptr;
-    g_loading = false;
-    g_dirty = false;
+    RetireClient();
     {
         std::lock_guard lk{g_smutex};
         g_items.clear();
@@ -1274,7 +1311,7 @@ void RaFrame(PPCContext& ctx, uint8_t* base) {
         }
     }
 #endif
-    std::vector<std::function<void()>> work;  // also with no client: the answers of a stopped one
+    std::vector<std::function<void()>> work;  // also with no client: the answers of a retired one
     {
         std::lock_guard lk{g_qmutex};
         work.swap(g_queue);
