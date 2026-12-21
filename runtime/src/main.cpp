@@ -732,9 +732,13 @@ static void LinuxWindowIdentity(AuroraBackendConfig& cfg) {
 
 // --precompile: compile the bundled pipeline list and exit. RecompLauncher: caches in the game folder.
 // Notas: docs/notas_codigo.md#main-precompile-and-launcher-paths
+// Otherwise both are the per-user folder (plat::UserDataDir, HeroesRecomp), given to aurora so it never
+// picks its own with SDL_GetPrefPath.
 static void LauncherPaths(AuroraBackendConfig& cfg) {
     static std::string user, cache;
-    const std::filesystem::path data = plat::LauncherGameDir();
+    std::filesystem::path data = plat::LauncherGameDir();
+    if (data.empty())
+        data = plat::UserDataDir();
     if (data.empty())
         return;
     auto utf8 = [](const std::filesystem::path& p) {
@@ -752,8 +756,8 @@ static void LauncherPaths(AuroraBackendConfig& cfg) {
 static int RunPrecompile() {
     SettingsLoad(ExeDir() / "SonicHeroes.ini");
     AuroraBackendConfig cfg{};
-    cfg.app_name = "Sonic Heroes";
-    cfg.window_title = "HeroesRecomp";  // app_name stays: it names the user and cache folders
+    cfg.app_name = plat::UserDataName();
+    cfg.window_title = "HeroesRecomp";
     cfg.window_width = 640;
     cfg.window_height = 360;
     cfg.vsync = false;
@@ -911,8 +915,8 @@ static int RunGameImpl() {
         Log("caches: se borran al cerrar (clear_cache_on_exit)");
     }
     AuroraBackendConfig cfg{};
-    cfg.app_name = "Sonic Heroes";
-    cfg.window_title = "HeroesRecomp";  // app_name stays: it names the user and cache folders
+    cfg.app_name = plat::UserDataName();
+    cfg.window_title = "HeroesRecomp";
     cfg.window_width = g_settings.window_width;
     cfg.window_height = g_settings.window_height;
     // The game paces itself on the emulated 60 Hz retrace. A blocking host vsync inside the frame

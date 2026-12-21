@@ -34,7 +34,7 @@ Los datos se copian a game/ junto al ejecutable. No se incluye nada del juego.
 
 Requisitos: CPU con AVX2, GPU con Vulkan (Mesa o driver propietario), SDL usa X11 o Wayland.
 Ajustes: SonicHeroes.ini (se crea al arrancar) u Opciones PC (menu Options del juego o pausa > Opciones).
-Partidas: saves/. Caché de shaders: ~/.local/share/Sonic Heroes/.
+Partidas: saves/. Caché de shaders: ~/.local/share/HeroesRecomp/.
 Con RecompLauncher es igual: ajustes, partidas, mods y caché en la carpeta del juego (recompdata/ es del launcher).
 Partidas de Dolphin: si la tarjeta no tiene partida de Sonic Heroes se importa sola la de Dolphin
 (~/.local/share/dolphin-emu/GC o ~/.dolphin-emu/GC). También: copia los .gci o MemoryCardA.USA.raw a una

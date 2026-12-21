@@ -45,9 +45,15 @@ unsigned long ThreadId();
 // Notas: docs/notas_codigo.md#platform-paths
 std::filesystem::path ExeDir();
 std::filesystem::path ResourceDir();
-// Per-user cache dir: %APPDATA%\Sonic Heroes, ~/.local/share/Sonic Heroes; RecompLauncher: cache/shaders
+// Per-user cache dir: %APPDATA%\HeroesRecomp, ~/.local/share/HeroesRecomp; RecompLauncher: cache/shaders
 // in the game's folder (nothing outside it).
 std::filesystem::path UserDataDir();
+// That folder's name, also aurora's app name (its caches and pad mappings go to SDL_GetPrefPath of it).
+// Up to 0.9.82 it was "Sonic Heroes": the first call moves that one to HeroesRecomp (caches, badges and
+// all). If it can't be moved (a 0.9.82 still open has its files), "Sonic Heroes" is used as it is.
+const char* UserDataName();
+// Where the per-user folders are: %APPDATA%, $XDG_DATA_HOME or ~/.local/share (empty if unknown).
+std::filesystem::path DataHome();
 // RecompLauncher (recomplauncher.com) started this process (RECOMPLAUNCHER=1): it installs and
 // updates the game, so the game's own updater stays off. Nothing is written to the ini: started
 // by hand later, the game checks for updates again.

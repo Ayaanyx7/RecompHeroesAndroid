@@ -184,10 +184,25 @@ std::filesystem::path ExeDir() {
 std::filesystem::path UserDataDir() {
     if (auto d = LauncherGameDir(); !d.empty())
         return d / "cache" / "shaders";  // custom_assets' CacheDir is cache/generated beside it
+    const std::filesystem::path home = DataHome();
+    return home.empty() ? home : home / UserDataName();
+}
+const char* UserDataName() {
+    static const char* const name = [] {
+        constexpr const char* kNow = "HeroesRecomp";
+        constexpr const char* kOld = "Sonic Heroes";  // up to 0.9.82
+        const std::filesystem::path home = DataHome();
+        std::error_code ec;
+        if (home.empty() || std::filesystem::exists(home / kNow, ec) || !std::filesystem::exists(home / kOld, ec))
+            return kNow;
+        std::filesystem::rename(home / kOld, home / kNow, ec);
+        return ec ? kOld : kNow;
+    }();
+    return name;
+}
+std::filesystem::path DataHome() {
     const wchar_t* appdata = _wgetenv(L"APPDATA");
-    if (appdata == nullptr)
-        return {};
-    return std::filesystem::path(appdata) / L"Sonic Heroes";
+    return appdata != nullptr ? std::filesystem::path(appdata) : std::filesystem::path();
 }
 FILE* Fopen(const std::filesystem::path& p, const char* mode) {
     wchar_t wmode[8];
