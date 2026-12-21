@@ -191,6 +191,8 @@ const char* UserDataName() {
     static const char* const name = [] {
         constexpr const char* kNow = "HeroesRecomp";
         constexpr const char* kOld = "Sonic Heroes";  // up to 0.9.82
+        if (!LauncherGameDir().empty())  // RecompLauncher: nothing outside the game's folder, the old one stays
+            return kNow;
         const std::filesystem::path home = DataHome();
         std::error_code ec;
         if (home.empty() || std::filesystem::exists(home / kNow, ec) || !std::filesystem::exists(home / kOld, ec))
