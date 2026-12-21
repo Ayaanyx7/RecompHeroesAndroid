@@ -1272,7 +1272,7 @@ struct Launcher {
 
 // Menu entry + icon (#85 Linux): file managers (Dolphin), the menu and the panel show the recomp's
 // logo without Gear Lever / AppImageLauncher. Writes sonicheroes.png to the hicolor icon theme,
-// sonicheroes.desktop to the applications dir and "Sonic Heroes.desktop" next to the game, only when
+// sonicheroes.desktop to the applications dir and "HeroesRecomp.desktop" next to the game, only when
 // missing or different (the AppImage or folder moved). StartupWMClass matches the window's app id.
 namespace {
 std::string DesktopQuote(const std::string& s) {
@@ -1332,7 +1332,7 @@ void EnsureLinuxShortcuts() {
         WriteIfDifferent(icon, std::string(png.begin(), png.end()), false);
     const std::string entry = "[Desktop Entry]\n"
                               "Type=Application\n"
-                              "Name=Sonic Heroes\n"
+                              "Name=HeroesRecomp\n"
                               "Comment=Sonic Heroes recomp (PC nativo)\n"
                               "Exec=" + DesktopQuote(exe.string()) + "\n"
                               "Path=" + plat::ExeDir().string() + "\n"
@@ -1341,10 +1341,11 @@ void EnsureLinuxShortcuts() {
                               "Categories=Game;\n"
                               "Terminal=false\n";
     bool changed = WriteIfDifferent(data / "applications" / "sonicheroes.desktop", entry, true);
-    changed |= WriteIfDifferent(plat::ExeDir() / "Sonic Heroes.desktop", entry, true);
+    changed |= WriteIfDifferent(plat::ExeDir() / "HeroesRecomp.desktop", entry, true);
+    fs::remove(plat::ExeDir() / "Sonic Heroes.desktop", ec);  // ours up to 0.9.82, under the old name
     if (changed)
         Log("accesos directos: %s y %s", (data / "applications" / "sonicheroes.desktop").c_str(),
-            (plat::ExeDir() / "Sonic Heroes.desktop").c_str());
+            (plat::ExeDir() / "HeroesRecomp.desktop").c_str());
 }
 
 bool RunInstaller(const fs::path& game_dir, const fs::path& disc) {
