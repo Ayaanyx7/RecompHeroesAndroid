@@ -63,6 +63,7 @@ void aurora_ach_unlock_popup(uint32_t id, const char* title, const char* desc);
 void aurora_pcmenu_set_status(const char* text);
 uint32_t aurora_ach_popup_shown();
 uint32_t aurora_ach_popup_sounds();  // once each: the popup's sounds due (1 badge stamp, 2 banner, 4 box)
+void aurora_ach_test_layer(int k);   // tests: only the popup's layer k, still
 void aurora_ach_popup_hold(float progress, bool possible);
 void aurora_ach_popup_dismiss(uint32_t id);
 void aurora_ach_request_detail(uint32_t id);
@@ -1139,6 +1140,8 @@ void RaFrame(PPCContext& ctx, uint8_t* base) {
         aurora_ach_set_api(&kApi);
         LoadRecords();
 #ifdef SH_DEBUG_TOOLS
+        if (const char* layer = std::getenv("SH_ACH_LAYER"))
+            aurora_ach_test_layer(std::atoi(layer));
         if (const char* fake = std::getenv("SH_RA_FAKE")) {
             // Tests: a made-up list of n entries, no server (the screen's layout and scrolling).
             int n = std::clamp(std::atoi(fake), 1, 200);

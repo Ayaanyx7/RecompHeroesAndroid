@@ -1564,13 +1564,12 @@ struct AchPopup {
   int style = 0;     // PC Settings > Logros > its style (kAchFull...), taken when it comes up: a change waits for the next
 };
 std::atomic<uint32_t> g_achStamp{0u};  // the popup's sounds due: 1 stamp, 2 banner, 4 box (runtime plays them)
-// SH_ACH_LAYER=<k> (tests, the user's own edits): the popup still (3 s in), twice, on black and on white
-// halves of the window, only its layer k: 1 frame, 2 face, 3 header outline, 4 header letters, 5 hint,
-// 6 grey badge, 7 colour badge, 8 title stroke, 9 title letters.
-int ach_layer() {
-  static const int k = [] { const char* e = std::getenv("SH_ACH_LAYER"); return e != nullptr ? std::atoi(e) : 0; }();
-  return k;
-}
+// Tests (debugHeroes' SH_ACH_LAYER=<k>, set by the runtime with aurora_ach_test_layer; 0 in the game): the
+// popup still (3 s in), twice, on black and on white halves of the window, only its layer k: 1 frame,
+// 2 face, 3 header outline, 4 header letters, 5 hint, 6 grey badge, 7 colour badge, 8 title stroke,
+// 9 title letters.
+std::atomic<int> g_achTestLayer{0};
+int ach_layer() { return g_achTestLayer.load(std::memory_order_relaxed); }
 bool ach_on(int k) { return ach_layer() == 0 || ach_layer() == k; }
 // The badge's stamp (as the stages' rank): the grey badge, then the colour one over it from 1.7x and
 // -13 degrees, faster and faster, flat on it at kAchLand, a short squash after.

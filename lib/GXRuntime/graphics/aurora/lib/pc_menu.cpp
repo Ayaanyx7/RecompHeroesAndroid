@@ -2352,6 +2352,8 @@ void aurora_ach_unlock_popup(uint32_t id, const char* title, const char* desc) {
 // The unlock popup up (its id, 0 none): runtime holds D-pad up on it. Any thread.
 uint32_t aurora_ach_popup_shown() { return aurora::pcmenu::g_achPopupShown.load(); }
 uint32_t aurora_ach_popup_sounds() { return aurora::pcmenu::g_achStamp.exchange(0u); }
+// Tests: only the popup's layer k, still (pc_menu_ach.inc ach_layer); 0 = the popup as it is.
+void aurora_ach_test_layer(int k) { aurora::pcmenu::g_achTestLayer = k; }
 // The hold's progress (0..1) and whether it can open the screen now (the popup's hint shows).
 void aurora_ach_popup_hold(float progress, bool possible) {
   aurora::pcmenu::g_achHoldP = progress;
