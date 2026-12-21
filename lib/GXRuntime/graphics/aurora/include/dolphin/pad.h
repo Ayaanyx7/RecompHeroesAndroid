@@ -216,7 +216,11 @@ void PADSetKeyboardActive(u32 port, BOOL active);
    menu_buttons / menu_keyboard); with PAD_MENU_ENTER_START, Enter is START as well as A. A change of mask
    holds back what is pressed until it is released. */
 #define PAD_MENU_ENTER_START 0x100u
+/* Without ports: the player's own keys and buttons, plus Up / Down and W / S as the D-pad on the keyboard
+   (the pause menu as on the GameCube: START chooses). */
+#define PAD_MENU_ADD_KEYS 0x200u
 void PADSetMenuScheme(u32 mask);
+BOOL PADTakeMenuBack(u32 port);  // Esc / Backspace pressed since the last call, whatever the remap
 BOOL PADFixedUpHeld(u32 port);  // the menus' D-pad up (Up arrow) held, whatever the remap
 /* That layout for the controller on `port` ([PAD_BUTTON_COUNT]), NULL without one. The caller holds the
    controllers' mutex, as for PADGetButtonMappings. */

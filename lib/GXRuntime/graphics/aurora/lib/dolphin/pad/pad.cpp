@@ -312,6 +312,9 @@ void fixed_up_store(u32 port, bool held) {
   else
     g_fixedUpMask.fetch_and(~(1u << port), std::memory_order_relaxed);
 }
+// Esc / Backspace per port: held on the last read, and pressed since PADTakeMenuBack.
+std::array<bool, PAD_CHANMAX> g_backHeld{};
+std::atomic<u32> g_backPressed{0};
 // PADSetMenuButtonStyle: the Botones setting (0 auto, 1 GameCube, 2 Xbox, 3 PlayStation); the menus'
 // Back is West with the GameCube layout, East with the others (menu_buttons).
 std::atomic<int> g_menuStyle{0};
@@ -970,6 +973,7 @@ u32 PADRead(PADStatus* status) {
     if (controller == nullptr && !g_keyboardBindings[i].m_mappingsSet && !g_virtualPadActive[i]) {
       status[i].err = PAD_ERR_NO_CONTROLLER;
       fixed_up_store(i, false);
+      g_backHeld[i] = false;
       g_lastReadButtons[i] = 0;
       g_lastReadTriggers[i] = 0;
       g_suppressedButtons[i] = 0;
@@ -988,6 +992,13 @@ u32 PADRead(PADStatus* status) {
           up = up || (mp.padButton == PAD_BUTTON_UP && native_pressed(controller, mp.nativeButton));
       fixed_up_store(i, up);
     }
+    const auto key = [&](const SDL_Scancode sc) {
+      return g_keyboardBindings[i].m_mappingsSet && sc < numKeys && kbState[sc];
+    };
+    const bool back = key(SDL_SCANCODE_ESCAPE) || key(SDL_SCANCODE_BACKSPACE);
+    if (back && !g_backHeld[i] && !g_blockPAD)
+      g_backPressed.fetch_or(1u << i, std::memory_order_relaxed);
+    g_backHeld[i] = back;
     if (g_keyboardBindings[i].m_mappingsSet && menu) {
       menu_keyboard(status[i], kbState, numKeys, (scheme & PAD_MENU_ENTER_START) != 0u);
     } else if (g_keyboardBindings[i].m_mappingsSet) {
@@ -1060,6 +1071,12 @@ u32 PADRead(PADStatus* status) {
       if ((SDL_SCANCODE_RETURN < numKeys && kbState[SDL_SCANCODE_RETURN]) ||
           (SDL_SCANCODE_KP_ENTER < numKeys && kbState[SDL_SCANCODE_KP_ENTER]))
         status[i].button |= PAD_BUTTON_START;
+      if ((scheme & PAD_MENU_ADD_KEYS) != 0u) {
+        if (key(SDL_SCANCODE_UP) || key(SDL_SCANCODE_W))
+          status[i].button |= PAD_BUTTON_UP;
+        if (key(SDL_SCANCODE_DOWN) || key(SDL_SCANCODE_S))
+          status[i].button |= PAD_BUTTON_DOWN;
+      }
     }
 
     if (controller) {
@@ -2029,7 +2046,13 @@ const PADButtonMapping* PADGetMenuButtonMappingsForId(const u32 sdlJoystickId, u
   return menu_buttons(pad, SDL_GetGamepadProduct(pad)).data();
 }
 
+BOOL PADTakeMenuBack(const u32 port) {
+  const u32 bit = port < PAD_CHANMAX ? 1u << port : 0u;
+  return (g_backPressed.fetch_and(~bit, std::memory_order_relaxed) & bit) != 0u;
+}
+
 void PADBlockInput(const bool block) {
+  aurora::input::mouse_block(block);
   if (g_blockPAD && !block) {
     g_suppressHeldOnRead = true;
   }

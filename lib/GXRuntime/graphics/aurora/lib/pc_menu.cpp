@@ -454,7 +454,7 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
     add(comfort, m.skip_intro, T("Saltar logos de la intro"),
         T("Al arrancar el juego, se saltan los logos del principio (SEGA, Sonic Team y demás) y entra directo a la pantalla de título (PULSA START) y ajusta también la entrada de la música. Desactivado: como el juego original, con todos los logos."));
     add(comfort, m.pause_modern, T("Pausa: elegir con [A] y cerrar con [BACK]"),
-        T("En la pausa del juego original se elige con [START]. Activado: [A] elige la opción marcada y [BACK] cierra el menú. Desactivado: como el juego original."));
+        T("En la pausa del juego original se elige con [START]. Activado: [A] elige la opción marcada y [BACK] cierra el menú. Solo afecta al mando: con teclado, Intro elige y Esc cierra siempre. Desactivado: como el juego original."));
     add(comfort, m.hold_b_skip_cutscene, T("[BACK] para saltar cinemáticas"),
         T("En las cinemáticas hechas con el motor del juego, mantener [BACK] salta la escena. Desactivado: como el juego original."));
     add(comfort, m.skip_ending_credits, T("[START] para saltar créditos"),

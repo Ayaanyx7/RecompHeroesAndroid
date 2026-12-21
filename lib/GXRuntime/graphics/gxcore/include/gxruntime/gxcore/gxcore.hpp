@@ -99,6 +99,11 @@ struct PauseOpt {
   std::uint32_t head = 0, quit = 0;  // texel addresses of the box art and of the Quit word
   std::uint32_t extra_rows = 0;      // texel rows the box art (slot 3) gained
   int sel = 0;                       // highlighted line: 0 Continue, 1 Restart, 2 Options, 3 Quit
+  bool snap = false;                 // the mouse chose it: the bar is on it at once, without the game's slide
+  // Where the four lines are, in EFB pixels (y down), for the mouse: from the Quit word as it was last drawn.
+  std::uint32_t line_frame = 0;
+  float line_x = 0.f, line_w = 0.f;  // left and width of a line
+  float line_y = 0.f, line_h = 0.f;  // the first line's top, and each line's height
 };
 extern PauseOpt g_pause_opt;
 void set_opt_texture(unsigned slot, std::uint32_t w, std::uint32_t h, const std::uint8_t* rgba);

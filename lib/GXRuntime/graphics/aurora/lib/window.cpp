@@ -145,6 +145,29 @@ void sync_paused() {
   });
 }
 
+// A point of the window on the game's picture, in EFB pixels (the GX viewport's): the picture is where it is
+// presented, whatever the window's size and shape, the render scale and the display's scaling.
+bool window_to_picture(float& x, float& y) {
+#ifdef AURORA_ENABLE_GX
+  const AuroraWindowSize size = get_window_size();
+  const auto picture = webgpu::calculate_present_viewport(size.native_fb_width, size.native_fb_height, size.fb_width,
+                                                          size.fb_height);
+  if (size.width == 0 || size.height == 0 || picture.width <= 0.f || picture.height <= 0.f)
+    return false;
+  const auto [efbWidth, efbHeight] = vi::configured_fb_size();
+  const float px = x * static_cast<float>(size.native_fb_width) / static_cast<float>(size.width);
+  const float py = y * static_cast<float>(size.native_fb_height) / static_cast<float>(size.height);
+  x = (px - picture.left) * static_cast<float>(efbWidth) / picture.width;
+  y = (py - picture.top) * static_cast<float>(efbHeight) / picture.height;
+  return true;
+#else
+  return false;
+#endif
+}
+
+// The mouse follows the keyboard: the game takes it only with the focus.
+bool has_input_focus() { return (SDL_GetWindowFlags(g_window) & SDL_WINDOW_INPUT_FOCUS) != 0u; }
+
 void process_event(SDL_Event& event) {
 #ifdef AURORA_ENABLE_GX
   imgui::process_event(event);
@@ -193,8 +216,21 @@ void process_event(SDL_Event& event) {
     });
     break;
   }
+  case SDL_EVENT_WINDOW_FOCUS_LOST:
+    input::mouse_drop_buttons();
+    break;
+  case SDL_EVENT_MOUSE_MOTION:
+    if (float x = event.motion.x, y = event.motion.y; has_input_focus() && window_to_picture(x, y))
+      input::mouse_motion(x, y, event.motion.xrel, event.motion.yrel);
+    break;
+  case SDL_EVENT_MOUSE_BUTTON_DOWN:
+  case SDL_EVENT_MOUSE_BUTTON_UP:
+    if (float x = event.button.x, y = event.button.y; has_input_focus() && window_to_picture(x, y))
+      input::mouse_button(event.button.button, event.button.down, x, y);
+    break;
   case SDL_EVENT_MOUSE_WHEEL:
-    input::set_mouse_scroll(event.wheel.x, event.wheel.y);
+    if (has_input_focus())
+      input::mouse_wheel(event.wheel.x, event.wheel.y);
     break;
   case SDL_EVENT_KEYMAP_CHANGED:
   case SDL_EVENT_KEYBOARD_ADDED:
@@ -235,8 +271,6 @@ const AuroraEvent* poll_events() {
   g_events.clear();
 
   SDL_Event event;
-  // Clear out the previous scroll values to prevent ghost input
-  input::set_mouse_scroll(0, 0);
   input::directinput_probe_poll();
   input::steam_filter_poll();
   static const bool s_keys = (key_prompt::refresh(), true);  // first legends, on the event thread

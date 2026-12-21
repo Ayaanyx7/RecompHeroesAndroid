@@ -244,14 +244,15 @@ void SiLatchPads() {
     // The menus (outside the stages, and the pause menu with pause_modern) read one fixed set of buttons
     // and keys, whatever the remap in Controles (aurora pad.cpp menu_buttons / menu_keyboard). Outside the
     // stages Enter is START too (title, videos, credits take only START); in the pause it only chooses.
+    // The pause menu without pause_modern keeps the player's buttons (START chooses, as on the GameCube).
     const bool front = !StageLoaded();
     const bool pause = PauseMenuControls();  // spent in the front end too: none left for the next stage
-    const bool menu = front || pause;
+    const bool menu = front || (pause && g_settings.pause_modern);
     if (dol_platform_available()) {
         ApplyPlayerDevices();
         StickOptionsBefore();  // Controles: stick dead zones (aurora applies them)
         PADSetMenuButtonStyle(g_settings.button_style);  // Back on West with the GameCube layout
-        PADSetMenuScheme(menu ? 0xFu | (front ? PAD_MENU_ENTER_START : 0u) : 0u);
+        PADSetMenuScheme(menu ? 0xFu | (front ? PAD_MENU_ENTER_START : 0u) : pause ? PAD_MENU_ADD_KEYS : 0u);
         dol_platform_pad_read(pads);
         connected = ConnectedMask(pads);
         for (uint32_t ch = 0; ch < 4; ch++)

@@ -667,21 +667,84 @@ void initialize() noexcept {
            env_set("SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD") ? "si" : "no");
 }
 
-struct MouseScrollStatus {
-  float scrollX;
-  float scrollY;
-};
+static std::mutex g_mouseMutex;
+static MSStatus g_mouse{};
+static bool g_mouseBlocked = false;
 
-static MouseScrollStatus g_MouseStatus;
-
-void set_mouse_scroll(const float scrollX, const float scrollY) noexcept {
-  g_MouseStatus.scrollX = scrollX;
-  g_MouseStatus.scrollY = scrollY;
+void mouse_motion(const float x, const float y, const float xrel, const float yrel) noexcept {
+  std::lock_guard lk{g_mouseMutex};
+  g_mouse.x = x;
+  g_mouse.y = y;
+  if (!g_mouseBlocked) {
+    g_mouse.xrel += xrel;
+    g_mouse.yrel += yrel;
+  }
 }
 
-void get_mouse_scroll(float* scrollX, float* scrollY) noexcept {
-  *scrollX = g_MouseStatus.scrollX;
-  *scrollY = g_MouseStatus.scrollY;
+void mouse_button(const Uint8 button, const bool down, const float x, const float y) noexcept {
+  u32 bit = 0;
+  switch (button) {
+  case SDL_BUTTON_LEFT:
+    bit = MS_BUTTON_LEFT;
+    break;
+  case SDL_BUTTON_MIDDLE:
+    bit = MS_BUTTON_MIDDLE;
+    break;
+  case SDL_BUTTON_RIGHT:
+    bit = MS_BUTTON_RIGHT;
+    break;
+  case SDL_BUTTON_X1:
+    bit = MS_BUTTON_X1;
+    break;
+  case SDL_BUTTON_X2:
+    bit = MS_BUTTON_X2;
+    break;
+  default:
+    return;
+  }
+  std::lock_guard lk{g_mouseMutex};
+  g_mouse.x = x;
+  g_mouse.y = y;
+  if (g_mouseBlocked)
+    return;
+  if (down) {
+    g_mouse.buttons |= bit;
+    g_mouse.pressed |= bit;
+    g_mouse.pressX = x;
+    g_mouse.pressY = y;
+  } else if ((g_mouse.buttons & bit) != 0u) {
+    g_mouse.buttons &= ~bit;
+    g_mouse.released |= bit;
+    g_mouse.releaseX = x;
+    g_mouse.releaseY = y;
+  }
+}
+
+void mouse_wheel(const float x, const float y) noexcept {
+  std::lock_guard lk{g_mouseMutex};
+  if (!g_mouseBlocked) {
+    g_mouse.scrollX += x;
+    g_mouse.scrollY += y;
+  }
+}
+
+void mouse_drop_buttons() noexcept {
+  std::lock_guard lk{g_mouseMutex};
+  g_mouse.buttons = g_mouse.pressed = g_mouse.released = 0u;
+}
+
+void mouse_block(const bool block) noexcept {
+  std::lock_guard lk{g_mouseMutex};
+  if (block && !g_mouseBlocked)
+    g_mouse = {.x = g_mouse.x, .y = g_mouse.y};
+  g_mouseBlocked = block;
+}
+
+MSStatus mouse_read() noexcept {
+  std::lock_guard lk{g_mouseMutex};
+  const MSStatus now = g_mouse;
+  g_mouse = {.x = now.x, .y = now.y, .buttons = now.buttons};
+  return now;
 }
 
 void shutdown() noexcept {

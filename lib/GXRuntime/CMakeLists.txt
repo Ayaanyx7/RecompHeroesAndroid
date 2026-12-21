@@ -100,7 +100,7 @@ if(GXRUNTIME_ENABLE_AURORA)
         PUBLIC
             gxruntime
             aurora::core aurora::gx aurora::vi aurora::os
-            aurora::pad aurora::si aurora::mtx aurora::main
+            aurora::pad aurora::ms aurora::si aurora::mtx aurora::main
             absl::flat_hash_map
     )
     if(GXRUNTIME_ENABLE_AURORA_RECOMP)

@@ -2983,6 +2983,7 @@ void opt_move(DrawPlan& p, float tx, float ty) {
   p.constants.projection[1][2] -= ty;
 }
 float g_pause_line = 0.f;  // pause menu line spacing in final NDC (from this frame's Quit word)
+float g_pause_third = 0.f;  // centre of the game's third line, same units
 
 void opt_emit(DrawPlan& plan, void (*observer)(const DrawPlan&, void*), void* user) {
   switch (plan.opt_role) {
@@ -3032,6 +3033,16 @@ void opt_emit(DrawPlan& plan, void (*observer)(const DrawPlan&, void*), void* us
     g_pause_line = plan.tex_height != 0u && g_opt_tex[3].h != 0u
                        ? plan.opt_h * float(g_pause_opt.extra_rows) / float(plan.tex_height)
                        : 0.f;
+    g_pause_third = plan.opt_cy;
+    if (plan.viewport_valid) {
+      // The game's Quit word is its third line. GX viewport: half width, minus half height, centre + 342.
+      const float half_w = plan.viewport[0], half_h = -plan.viewport[1];
+      g_pause_opt.line_h = g_pause_line * half_h;
+      g_pause_opt.line_x = plan.viewport[3] - 342.f + plan.opt_left * half_w;
+      g_pause_opt.line_w = plan.opt_w * half_w;
+      g_pause_opt.line_y = plan.viewport[4] - 342.f - plan.opt_cy * half_h - 2.5f * g_pause_opt.line_h;
+      g_pause_opt.line_frame = g_hud_frame;
+    }
     if (g_pause_line > 0.f && g_opt_tex[2].h != 0u) {
       DrawPlan word = plan;
       if (opt_set_custom(word, 2u))
@@ -3041,8 +3052,11 @@ void opt_emit(DrawPlan& plan, void (*observer)(const DrawPlan&, void*), void* us
     break;
   }
   case kPauseBar:
-    // The game's cursor is on its third line for both Options and Quit: the bar follows Quit down.
-    if (g_pause_opt.sel == 3 && g_pause_line > 0.f)
+    // The game slides the bar to its cursor, which is on its third line for both Options and Quit: the bar
+    // follows Quit down.
+    if (g_pause_line > 0.f && g_pause_opt.snap)
+      opt_move(plan, 0.f, g_pause_third + float(2 - g_pause_opt.sel) * g_pause_line - plan.opt_cy);
+    else if (g_pause_line > 0.f && g_pause_opt.sel == 3)
       opt_move(plan, 0.f, -g_pause_line);
     break;
   default:

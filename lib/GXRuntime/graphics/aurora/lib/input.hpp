@@ -2,6 +2,7 @@
 
 #include <mutex>
 #include <string>
+#include "dolphin/ms.h"
 #include "dolphin/pad.h" // For PADDeaZones and PADButtonMapping
 #include "SDL3/SDL_gamepad.h"
 #include "SDL3/SDL_keyboard.h"
@@ -68,8 +69,14 @@ extern absl::flat_hash_map<Uint32, GameController> g_GameControllers;
 // friends): unplugging a controller mid-game used to free it under a running PADRead.
 extern std::recursive_mutex g_GameControllersMutex;
 
-void set_mouse_scroll(float scrollX, float scrollY) noexcept;
-void get_mouse_scroll(float* scrollX, float* scrollY) noexcept;
+// The mouse: fed by the window's events (window.cpp, positions already on the game's picture), read by the
+// game thread through MSRead.
+void mouse_motion(float x, float y, float xrel, float yrel) noexcept;
+void mouse_button(Uint8 button, bool down, float x, float y) noexcept;
+void mouse_wheel(float x, float y) noexcept;
+void mouse_drop_buttons() noexcept;        // focus lost: nothing held, no click left half done
+void mouse_block(bool block) noexcept;     // PADBlockInput: a still mouse for the game
+MSStatus mouse_read() noexcept;            // since the last read
 
 void shutdown() noexcept;
 } // namespace aurora::input

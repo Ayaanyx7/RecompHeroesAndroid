@@ -11,6 +11,9 @@
 #include <filesystem>
 #include <vector>
 
+#include <dolphin/ms.h>
+#include <dolphin/pad.h>
+
 #include "disc_assets.h"
 #include "native_menu.h"
 #include "ppc_recomp_shared.h"
@@ -26,6 +29,10 @@ struct PauseOpt {
   std::uint32_t head = 0, quit = 0;
   std::uint32_t extra_rows = 0;
   int sel = 0;
+  bool snap = false;
+  std::uint32_t line_frame = 0;
+  float line_x = 0.f, line_w = 0.f;
+  float line_y = 0.f, line_h = 0.f;
 };
 extern PauseOpt g_pause_opt;
 void set_opt_texture(unsigned slot, std::uint32_t w, std::uint32_t h, const std::uint8_t* rgba);
@@ -41,7 +48,7 @@ constexpr uint32_t kPadState = 0x8029BBD0u;  // pad state per port (0x4C bytes):
 constexpr uint32_t kTxdDict = 0x8042C3F0u;   // the stage HUD texture dictionary (game_disp)
 constexpr uint32_t kStart = 0x1000u, kA = 0x100u, kB = 0x200u, kX = 0x400u;
 constexpr int kExtraRows = 29;  // rows the box art gains: the game's spacing between its lines
-std::atomic<int> g_menu_latches{0};  // pad latches left with the menus' buttons (PauseMenuControls)
+std::atomic<int> g_menu_latches{0};  // pad latches left with the pause menu up (PauseMenuControls)
 void EndMenuControls();
 
 // ---- The art ----
@@ -462,8 +469,20 @@ struct Cursor {
     int wait_open = 0;        // frames left for the PC menu to open after our request
     bool menu_was_open = false;
     int swallow = 0;          // frames START is ignored after the PC menu closed
+    float mouse_x = 0.f, mouse_y = 0.f;  // of the last call
+    int press = -1;           // line the left button went down on
+    bool by_mouse = false;    // the mouse chose the line
     bool closing = false;     // we sent the START that leaves it: the menus' buttons end at once
 } g_cur;
+
+// The line under a point of the picture (EFB pixels), -1 none.
+int LineAt(float x, float y) {
+    const auto& p = gxc::g_pause_opt;
+    if (p.line_h <= 0.f || gxc::g_hud_frame - p.line_frame > 3u || x < p.line_x || x >= p.line_x + p.line_w ||
+        y < p.line_y || y >= p.line_y + 4.f * p.line_h)
+        return -1;
+    return int((y - p.line_y) / p.line_h);
+}
 
 // The pause is leaving (Continue, Back, Restart, Quit): the game's own buttons from the next latch.
 void EndMenuControls() {
@@ -533,7 +552,7 @@ void PauseOptionsInit() {
         g_word_ok[1], g_word_ok[2], g_word_ok[3], g_word_ok[4]);
 }
 
-// The pause menu with pause_modern up: its cursor ran since the last pad latch, or one latch before
+// The pause menu up: its cursor ran since the last pad latch, or one latch before
 // (two pad ticks in one frame); none once we sent the START that leaves it.
 bool PauseMenuControls() {
     int left = g_menu_latches.load();
@@ -597,11 +616,19 @@ void wrap_fn_80019BFC(PPCContext& ctx, uint8_t* base) {
     if (game != g_cur.written)
         g_cur.sel = game >= 2u ? 3 : int(game);
     g_cur.last_frame = gxc::g_hud_frame;
-    if (sh::g_settings.pause_modern && !g_cur.closing)
-        g_menu_latches.store(2);  // this pause reads the menus' buttons: Enter / A choose, Esc / B close
+    if (!g_cur.closing)
+        g_menu_latches.store(2);  // devices.cpp SiLatchPads: the pause menu's buttons and keys
 
     const uint32_t port = sh::Read32(kPadPorts + 4u * (player - 1u));
     const uint32_t pad = kPadState + port * 0x4Cu;
+    // Esc and the mouse, whatever pause_modern says; read every time, so none is left from the stage or the PC menu.
+    const bool esc = PADTakeMenuBack(port) != FALSE && !fresh;
+    MSStatus mouse;
+    MSRead(&mouse);
+    const bool mouse_moved = !fresh && (mouse.x != g_cur.mouse_x || mouse.y != g_cur.mouse_y);
+    g_cur.mouse_x = mouse.x, g_cur.mouse_y = mouse.y;
+    if (fresh)
+        mouse.pressed = mouse.released = 0u;
     const bool menu = aurora_pcmenu_is_open();
     if (menu) {
         g_cur.menu_was_open = true;
@@ -615,6 +642,7 @@ void wrap_fn_80019BFC(PPCContext& ctx, uint8_t* base) {
     if (g_cur.wait_open > 0)
         --g_cur.wait_open;
     if (busy || g_cur.swallow > 0) {
+        g_cur.press = -1;
         if (g_cur.swallow > 0)
             --g_cur.swallow;
         sh::Write32(pad + 0x50u, sh::Read32(pad + 0x50u) & ~(sh::g_settings.pause_modern ? kStart | kA | kB | kX : kStart));
@@ -633,42 +661,67 @@ void wrap_fn_80019BFC(PPCContext& ctx, uint8_t* base) {
                     g_cur.sel = 0;
             }
         }
+        bool accept = false, back = esc;
+        if (g_cur.sel != before)
+            g_cur.by_mouse = false;
+        {
+            // The mouse: over a line selects it (still, it leaves the cursor to the keys); a click, pressed and
+            // released on the line, chooses it.
+            const auto line_at = [&](float x, float y) {
+                const int line = LineAt(x, y);
+                return line == 1 && SkipRestart(ctx, self) ? -1 : line;
+            };
+            int line = mouse_moved ? line_at(mouse.x, mouse.y) : -1;
+            const auto press = [&] {
+                if ((mouse.pressed & MS_BUTTON_LEFT) != 0u)
+                    g_cur.press = line_at(mouse.pressX, mouse.pressY);
+            };
+            const auto release = [&] {
+                if ((mouse.released & MS_BUTTON_LEFT) == 0u)
+                    return;
+                if (g_cur.press >= 0 && g_cur.press == line_at(mouse.releaseX, mouse.releaseY)) {
+                    line = g_cur.press;
+                    accept = true;
+                }
+                g_cur.press = -1;
+            };
+            if ((mouse.buttons & MS_BUTTON_LEFT) != 0u)
+                release(), press();  // still down: the press came last
+            else
+                press(), release();
+            if (line >= 0) {
+                g_cur.sel = line;
+                g_cur.by_mouse = true;
+            }
+        }
         if (g_cur.sel != before)
             PlaySe(ctx, base, kSeCursor);
         const uint32_t pressed = sh::Read32(pad + 0x50u);
-        const bool modern = sh::g_settings.pause_modern;  // pause_modern: A chooses, START / Back close
-        constexpr uint32_t kBack = kB;  // the menus' Back (B / Circle, Esc / Backspace: PADSetMenuScheme)
-        if (!modern) {
-            if (g_cur.sel == 2 && (pressed & kStart) != 0u) {
-                // Options: the game must not see this START (its cursor is on Quit).
-                sh::Write32(pad + 0x50u, pressed & ~kStart);
-                PlaySe(ctx, base, kSeDecide);
-                aurora_pcmenu_request_open();
-                g_cur.wait_open = 30;
-            }
-        } else if ((pressed & kStart) != 0u) {
-            if (fresh) {
-                sh::Write32(pad + 0x50u, pressed & ~kStart);
-            } else {
-                g_cur.sel = 0;
-                sh::Write32(pad + 0x50u, (pressed & ~(kA | kBack)) | kStart);
-                EndMenuControls();
-            }
-        } else if ((pressed & kBack) != 0u) {
+        const bool modern = sh::g_settings.pause_modern;
+        const uint32_t own = modern ? kA | kB : 0u;  // buttons of this menu the game must not act on
+        const bool start = (pressed & kStart) != 0u;
+        if (modern) {
+            // A chooses, START / Back close. Enter is A here and Esc is B (PADSetMenuScheme).
+            back = back || (pressed & kB) != 0u || (start && !fresh);
+            accept = accept || (pressed & kA) != 0u;
+        } else {
+            accept = accept || (start && !fresh);  // the original: START chooses. Enter is START in the stages
+        }
+        if (modern && fresh && start) {
+            sh::Write32(pad + 0x50u, pressed & ~kStart);  // the START that opened it
+        } else if (back) {
             g_cur.sel = 0;
-            sh::Write32(pad + 0x50u, (pressed & ~(kA | kBack)) | kStart);
+            sh::Write32(pad + 0x50u, (pressed & ~own) | kStart);
             EndMenuControls();
-        } else if ((pressed & kA) != 0u) {
-            if (g_cur.sel == 2) {
-                // Options: the game must not see this confirm (its cursor is on Quit).
-                sh::Write32(pad + 0x50u, pressed & ~(kA | kStart));
-                PlaySe(ctx, base, kSeDecide);
-                aurora_pcmenu_request_open();
-                g_cur.wait_open = 30;
-            } else {
-                sh::Write32(pad + 0x50u, (pressed & ~kA) | kStart);
-                EndMenuControls();
-            }
+        } else if (accept && g_cur.sel == 2) {
+            // Options: the game must not see this confirm (its cursor is on Quit).
+            sh::Write32(pad + 0x50u, pressed & ~(own | kStart));
+            PlaySe(ctx, base, kSeDecide);
+            aurora_pcmenu_request_open();
+            g_cur.wait_open = 30;
+        } else if (accept) {
+            sh::Write32(pad + 0x50u, (pressed & ~own) | kStart);
+            EndMenuControls();
         }
     }
     g_cur.written = g_cur.sel == 3 ? 2u : uint32_t(g_cur.sel);
@@ -677,5 +730,6 @@ void wrap_fn_80019BFC(PPCContext& ctx, uint8_t* base) {
     gxc::g_pause_opt.quit = quit;
     gxc::g_pause_opt.extra_rows = kExtraRows;
     gxc::g_pause_opt.sel = g_cur.sel;
+    gxc::g_pause_opt.snap = g_cur.by_mouse;
     gxc::g_pause_opt.frame = gxc::g_hud_frame != 0u ? gxc::g_hud_frame : 1u;
 }

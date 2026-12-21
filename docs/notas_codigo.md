@@ -295,6 +295,17 @@ and the taller box are built at startup from the pause menu's own textures on th
 Restart, Quit in the five languages) and set side by side, so the word uses the game's font and
 shading. Nothing of the disc is shipped. The 2-player pause menu (split screen, game_disp2) uses
 the same art and the same cursor function: it gets the Options line too.
+
+Keys: in the stages Enter is always START, so it opens the pause and chooses; Esc / Backspace close it from any
+line, whatever the Controls mapping (PADTakeMenuBack, PAD_MENU_ADD_KEYS). On a controller START chooses, as on
+the GameCube; pause_modern makes A choose and Back / START close.
+
+Mouse: MSRead (aurora dolphin/ms.h) gives position, motion, buttons and wheel since the last read, fed by the
+window's SDL events. Positions are EFB pixels on the presented picture (window.cpp window_to_picture), so window
+size, black bars, render scale and display scaling are already out of them; a press and a release keep their own
+position. gxcore publishes where the four lines are, in the same units, from the Quit word as drawn (PauseOpt
+line_*). Over a line selects it and pins the bar there (snap: the game slides it), a click pressed and released
+on the same line chooses it. PADBlockInput stills the mouse too, and it needs the window's focus, like the keys.
 ```
 
 ## platform paths

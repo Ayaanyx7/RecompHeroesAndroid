@@ -105,7 +105,7 @@ void SetMemoryCardPath(const std::filesystem::path& path);  // before DevicesIni
 void MemoryCardFlush();  // write pending card changes now (exit)
 bool MenuEastIsBack();  // button_icons.cpp: the menus' pad (player 1's, else player 2's) has Back on East
 bool MenuEastIsBackForPort(uint32_t port);  // button_icons.cpp: the pad on port has Back on East in the menus (Xbox / PS)
-bool PauseMenuControls();  // pause_options.cpp: the pause menu with pause_modern is up (menu buttons, one call per latch)
+bool PauseMenuControls();  // pause_options.cpp: the pause menu is up (one call per pad latch)
 uint16_t HostPadButtons(uint32_t port = 0);  // devices.cpp: the pad's own buttons (before runtime injection)
 void CutsceneSkipFrame(PPCContext& ctx, uint8_t* base);  // cutscene_skip.cpp: every frame
 void ApplyTeamBlastHoming();    // team_blast_homing.cpp: nitpick_team_blast_homing on the live capsules
@@ -229,7 +229,7 @@ struct Settings {
     bool skip_intro = false;           // boot to the main menu
     bool main_menu_exit = true;        // EXIT card in the main menu
     bool hold_b_skip_cutscene = false;  // holding Back skips in-stage cutscenes (cutscene_skip.cpp)
-    bool pause_modern = false;          // pause menu: A chooses, START / Back close it
+    bool pause_modern = false;          // pause menu on a controller: A chooses, START / Back close it
     bool skip_ending_credits = false;   // START skips the ending videos and credits
     bool nitpick_team_blast_homing = false;  // Speed characters can homing-attack Team Blast capsules
     bool full_speed_moveset = false;  // Amy and Espio get the full Speed moveset (issue #25)
