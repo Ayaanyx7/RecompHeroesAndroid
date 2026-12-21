@@ -1543,7 +1543,7 @@ struct Launcher {
         const int w = (int)(kW * scale), hgt = (int)(kH * scale);
         RECT work{};
         SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
-        wnd = CreateWindowExW(WS_EX_APPWINDOW, wc.lpszClassName, L"Sonic Heroes", WS_POPUP | WS_MINIMIZEBOX,
+        wnd = CreateWindowExW(WS_EX_APPWINDOW, wc.lpszClassName, L"HeroesRecomp", WS_POPUP | WS_MINIMIZEBOX,
                               work.left + (work.right - work.left - w) / 2,
                               work.top + (work.bottom - work.top - hgt) / 2, w, hgt, nullptr, nullptr, wc.hInstance,
                               nullptr);

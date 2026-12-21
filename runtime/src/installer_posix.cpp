@@ -1218,9 +1218,9 @@ struct Launcher {
             Shot();
             return false;
         }
-        if (!c.OpenWindow("Sonic Heroes", (int)kW, (int)kH)) {
+        if (!c.OpenWindow("HeroesRecomp", (int)kW, (int)kH)) {
             Log("instalador: no se pudo abrir la ventana (%s)", SDL_GetError());
-            plat::ErrorBox("Sonic Heroes", "Could not open the setup window.");
+            plat::ErrorBox("HeroesRecomp", "Could not open the setup window.");
             return false;
         }
         // HiDPI X11 desktops (no pixel density): size the window by the display scale, like Windows DPI.

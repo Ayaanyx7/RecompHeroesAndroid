@@ -626,7 +626,7 @@ void Fatal(const char* fmt, ...) {
     Log("FATAL: %s", buf);
     // Tests: SH_NO_ERRORBOX=1, no box (it takes the focus and waits for a click); the log has the line.
     if (std::getenv("SH_NO_ERRORBOX") == nullptr)
-        plat::ErrorBox("Sonic Heroes", buf);
+        plat::ErrorBox("HeroesRecomp", buf);
     plat::ExitNow(1);
 }
 
@@ -715,7 +715,7 @@ extern "C" void sh_gpu_process_events();
 // runtime/res/icon.ico) as the window icon. Windows takes its icon from app.rc.
 static void LinuxWindowIdentity(AuroraBackendConfig& cfg) {
     SDL_SetHint(SDL_HINT_APP_ID, "sonicheroes");
-    SDL_SetAppMetadata("Sonic Heroes", nullptr, "sonicheroes");
+    SDL_SetAppMetadata("HeroesRecomp", nullptr, "sonicheroes");
     static std::vector<uint8_t> icon;
     static uint32_t w = 0, h = 0;
     if (icon.empty() && !PakLoad("icon.png", icon, w, h)) {
