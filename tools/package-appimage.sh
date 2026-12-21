@@ -34,7 +34,10 @@ for d in "$ROOT"/assets/pak/menu_words/*/; do  # HD menu words, one pak per lang
     l=$(basename "$d"); python3 -I "$ROOT/tools/make_pak.py" "$APPDIR/usr/bin/HDMenus_$l.pak" "$ROOT/assets/pak" --only "menu_words/$l"
 done
 python3 -I "$ROOT/tools/make_pak.py" "$APPDIR/usr/bin/Launcher.pak" "$ROOT/assets/launcher"  # installer + update window art and font
-cp "$ROOT/assets/pak/fonts/OFL-Nunito.txt" "$ROOT/assets/pak/fonts/OFL-LiberationSans.txt" "$APPDIR/usr/bin/"
+# Licenses: the fonts in SonicHeroes.pak, Dawn and rcheevos (both linked in).
+cp "$ROOT"/assets/pak/fonts/OFL-{Nunito,LiberationSans,ArchangelFont}.txt "$APPDIR/usr/bin/"
+cp "$ROOT/res/dawn/LICENSE" "$APPDIR/usr/bin/BSD-Dawn.txt"
+cp "$ROOT/lib/rcheevos/LICENSE" "$APPDIR/usr/bin/MIT-rcheevos.txt"
 # Native movie player: minimal LGPL FFmpeg in usr/lib (found through the rpath set below).
 cp "$ROOT"/res/ffmpeg/linux/*.so.* "$APPDIR/usr/lib/"
 cp "$ROOT/res/ffmpeg/COPYING.LGPLv2.1" "$APPDIR/usr/bin/LGPL-FFmpeg.txt"

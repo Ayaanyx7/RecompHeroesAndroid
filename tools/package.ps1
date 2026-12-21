@@ -46,9 +46,10 @@ foreach ($d in Get-ChildItem (Join-Path $root "assets\pak\menu_words") -Director
 & $py -I (Join-Path $PSScriptRoot "make_pak.py") (Join-Path $out "Launcher.pak") (Join-Path $root "assets\launcher")
 if ($LASTEXITCODE -ne 0) { throw "make_pak.py failed" }
 
+# Licenses of the fonts in SonicHeroes.pak and of rcheevos (RetroAchievements).
+foreach ($f in "OFL-Nunito.txt", "OFL-LiberationSans.txt", "OFL-ArchangelFont.txt") { Copy-Item (Join-Path $root "assets\pak\fonts\$f") $out }
+Copy-Item (Join-Path $root "lib\rcheevos\LICENSE") (Join-Path $out "MIT-rcheevos.txt")
 # App-local Visual C++ runtime so testers do not need the redistributable installed.
-Copy-Item (Join-Path $root "assets\pak\fonts\OFL-Nunito.txt") $out  # license of Nunito (SonicHeroes.pak)
-Copy-Item (Join-Path $root "assets\pak\fonts\OFL-LiberationSans.txt") $out  # license of Liberation Sans (SonicHeroes.pak, Linux HD font)
 $crt = Get-ChildItem "C:\Program Files\Microsoft Visual Studio\2022\*\VC\Redist\MSVC\*\x64\Microsoft.VC143.CRT" -Directory |
   Sort-Object FullName -Descending | Select-Object -First 1
 foreach ($f in "msvcp140.dll", "msvcp140_atomic_wait.dll", "vcruntime140.dll", "vcruntime140_1.dll") {

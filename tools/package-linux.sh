@@ -24,7 +24,10 @@ for d in "$ROOT"/assets/pak/menu_words/*/; do  # HD menu words, one pak per lang
     HDPAKS="$HDPAKS ./HDMenus_$l.pak"
 done
 python3 -I "$ROOT/tools/make_pak.py" "$OUT/Launcher.pak" "$ROOT/assets/launcher"  # installer + update window art and font
-cp "$ROOT/assets/pak/fonts/OFL-Nunito.txt" "$ROOT/assets/pak/fonts/OFL-LiberationSans.txt" "$OUT/"
+# Licenses: the fonts in SonicHeroes.pak, Dawn and rcheevos (both linked in).
+cp "$ROOT"/assets/pak/fonts/OFL-{Nunito,LiberationSans,ArchangelFont}.txt "$OUT/"
+cp "$ROOT/res/dawn/LICENSE" "$OUT/BSD-Dawn.txt"
+cp "$ROOT/lib/rcheevos/LICENSE" "$OUT/MIT-rcheevos.txt"
 cat > "$OUT/LEEME.txt" <<'EOF'
 Sonic Heroes (recompilación nativa) - Linux x86-64
 
@@ -43,9 +46,10 @@ Dos jugadores: con dos mandos, cada uno es un jugador; teclado + mando: Opciones
 EOF
 # Flat like the Windows zip (RecompLauncher), every entry under ./: the in-game updater (0.9.3 on,
 # updater.cpp) extracts with --strip-components=1, which only drops that ./.
-tar -C "$OUT" -czf "$ROOT/dist-linux/SonicHeroes-Linux.tar.gz" \
+# Entries without the builder's user name, nor writable by everyone (/mnt/c reports 777).
+tar -C "$OUT" --owner=0 --group=0 --numeric-owner --mode=go-w -czf "$ROOT/dist-linux/SonicHeroes-Linux.tar.gz" \
     ./SonicHeroes ./SonicHeroes.pak ./Launcher.pak $HDPAKS ./initial_pipeline_cache.db \
-    ./OFL-Nunito.txt ./OFL-LiberationSans.txt ./LEEME.txt ./recomplauncher.json \
+    ./OFL-Nunito.txt ./OFL-LiberationSans.txt ./OFL-ArchangelFont.txt ./BSD-Dawn.txt ./MIT-rcheevos.txt ./LEEME.txt ./recomplauncher.json \
     ./libavcodec.so.61 ./libavformat.so.61 ./libavutil.so.59 ./LGPL-FFmpeg.txt
 ls -la "$ROOT/dist-linux/SonicHeroes-Linux.tar.gz"
 
