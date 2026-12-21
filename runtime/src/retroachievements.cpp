@@ -126,7 +126,6 @@ constexpr uint32_t kSeResultBanner = 0xE014u, kSeResultBox = 0xE006u;  // result
 // ---- Unlocks of this memory card (PS4-style): saves/achievements/<card>/unlocks.txt (id, local date,
 // title) and <id>.jpg (the game frame at the unlock, 1366x768, quality 75) + <id>_mini.png ----
 std::map<uint32_t, std::string> g_when;  // under g_smutex
-std::map<uint32_t, time_t> g_account_when;  // the account's unlock times (ReadAccountUnlocks), under g_smutex
 std::filesystem::path CardDir() {
     const char* card = std::getenv("SH_CARD");
     const std::filesystem::path c =
@@ -430,27 +429,6 @@ void DumpAnswer(const std::string& post, const std::string& body) {
 #endif
 }
 
-// The account's unlock times from the start-session answer ("Unlocks" / "HardcoreUnlocks":
-// {"ID":n,"When":t}). With encore on, rc_client leaves unlock_time 0 for the ones already on the
-// account (it re-arms them so each memory card records its own), so the menu reads them here.
-void ReadAccountUnlocks(const std::string& post, const std::string& body) {
-    if (post.find("r=startsession") == std::string::npos)
-        return;
-    std::map<uint32_t, time_t> when;
-    for (size_t p = body.find("\"ID\":"); p != std::string::npos; p = body.find("\"ID\":", p + 5)) {
-        const size_t w = body.find("\"When\":", p);
-        const size_t next = body.find("\"ID\":", p + 5);
-        if (w == std::string::npos || (next != std::string::npos && w > next))
-            continue;
-        const uint32_t id = uint32_t(std::strtoul(body.c_str() + p + 5, nullptr, 10));
-        const long long t = std::strtoll(body.c_str() + w + 7, nullptr, 10);
-        if (id != 0 && t > 0)
-            when[id] = time_t(t);
-    }
-    std::lock_guard lk{g_smutex};
-    g_account_when = std::move(when);
-}
-
 void ServerCall(const rc_api_request_t* req, rc_client_server_callback_t cb, void* data, rc_client_t*) {
     const std::string url = req->url != nullptr ? req->url : "";
     const bool has_post = req->post_data != nullptr;
@@ -459,7 +437,6 @@ void ServerCall(const rc_api_request_t* req, rc_client_server_callback_t cb, voi
     std::thread([url, has_post, post = std::move(post), type, cb, data]() mutable {
         HttpResult r = Http(url, has_post ? &post : nullptr, type);
         DumpAnswer(post, r.body);
-        ReadAccountUnlocks(post, r.body);
         std::fill(post.begin(), post.end(), '\0');  // may hold the password
         Post([r = std::move(r), cb, data] {
             rc_api_server_response_t resp{};
@@ -537,16 +514,8 @@ void Rebuild() {
                         if (auto w = g_when.find(it.id); w != g_when.end())
                             it.when = w->second;
                     }
-                    if (it.when.empty() && it.unlocked) {  // unlocked on the account, not on this card
-                        time_t t = a->unlock_time;
-                        if (t == 0) {  // encore: rc_client keeps no account time; the session's answer has it
-                            std::lock_guard lk{g_smutex};
-                            if (auto w = g_account_when.find(it.id); w != g_account_when.end())
-                                t = w->second;
-                        }
-                        if (t != 0)
-                            it.when = DateText(t);
-                    }
+                    if (it.when.empty() && it.unlocked && a->unlock_time != 0)  // unlocked on the account, not on this card
+                        it.when = DateText(a->unlock_time);
                     it.has_shot = HasShot(it.id);
 #ifdef SH_DEBUG_TOOLS
                     {
@@ -733,9 +702,9 @@ void Start() {
     if (g_client == nullptr)
         return;
     rc_client_enable_logging(g_client, RC_CLIENT_LOG_LEVEL_INFO, LogMessage);  // server replies to unlocks in the log
-    rc_client_set_hardcore_enabled(g_client, 0);  // casual only, never hardcore
-    // Encore: ones already on the account trigger again, so each memory card gets its own date and photo.
-    rc_client_set_encore_mode_enabled(g_client, 1);
+    // RA's rules for recomps: casual only, no hardcore and no encore (one already on the account never
+    // triggers again, so only the card it was earned on has its photo).
+    rc_client_set_hardcore_enabled(g_client, 0);
     rc_client_set_event_handler(g_client, Event);
     char clause[64] = {};
     rc_client_get_user_agent_clause(g_client, clause, sizeof clause);

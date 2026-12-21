@@ -102,8 +102,8 @@ Estado: en desarrollo (dev). Solo modo casual/softcore: NUNCA hardcore (decisió
 - saves/achievements/<tarjeta>/ (tarjeta = stem de SH_CARD o MemoryCardA): `unlocks.txt` (id TAB fecha local
   `YYYY-MM-DD HH:MM:SS` TAB título), `<id>.jpg` (1366x768, calidad 75, ~100 KB, encuadre con bandas negras si
   el aspecto difiere) y `<id>_mini.png` (384x216, la lista; Linux solo decodifica PNG).
-- Solo la primera vez en esa tarjeta (Record() false → sin foto nueva). Modo encore de rc_client: logros ya
-  conseguidos en la cuenta vuelven a saltar, así cada tarjeta tiene su fecha/foto.
+- Solo la primera vez en esa tarjeta (Record() false → sin foto nueva). Sin modo encore (reglas de RA para recomps): un logro ya
+  conseguido en la cuenta no vuelve a saltar; solo la tarjeta donde se consiguió tiene foto.
 - Captura: aurora_ach_request_shot(id) → cola; pc_menu ach_shot_pump() (cada frame, menú abierto o no) pide
   el readback del EFB (sin menú ni toast encima); no pisa al fondo del menú (g_cap Arm/Wait espera). El píxel
   va a ApiShot en hilo propio: filtro caja a 1366x768 → runtime/src/jpeg_write.cpp (JFIF baseline 4:2:0,
