@@ -299,10 +299,13 @@ advertise/S/adv_progressive.one ADV_PROGRESSIVE.TXD progressive_016 559 229 prog
 advertise/S/adv_progressive.one ADV_PROGRESSIVE.TXD progressive_020 559 229 progressive_020.png art 20 77 539 107 67 496 20 109 539 142 115 446
 advertise/S/adv_progressive.one ADV_PROGRESSIVE.TXD progressive_022 559 229 progressive_022.png art 20 77 539 107 35 524 20 109 539 142 113 444
 resultA_dispS.one RESULTA.TXD result_001 256 32 result_001.png full
+resultB_dispS.one RESULTB.TXD result_b_001 256 32 result_001.png full
 resultA_dispS.one RESULTA.TXD result_003 256 32 result_003.png full
+resultB_dispS.one RESULTB.TXD result_b_003 256 32 result_003.png full
 resultA_dispS.one RESULTA.TXD result_015 128 16 result_015.png full
 resultA_dispS.one RESULTA.TXD result_017 128 16 result_017.png full
 resultA_dispS.one RESULTA.TXD result_018 128 16 result_018.png full
+resultB_dispS.one RESULTB.TXD result_b_009 128 16 result_018.png full
 resultA_dispS.one RESULTA.TXD result_019 64 16 result_019.png full
 resultA_dispS.one RESULTA.TXD result_021 256 32 result_021.png full
 game_dispS.one GAME_DISP.TXD sfa_001 128 16 sfa_001.png art 5 2 122 13 17 110

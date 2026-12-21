@@ -298,7 +298,9 @@ advertise/E/adv_progressive.one ADV_PROGRESSIVE.TXD progressive_016 559 229 prog
 advertise/E/adv_progressive.one ADV_PROGRESSIVE.TXD progressive_020 559 229 progressive_020.png art 14 88 544 120 93 471 14 121 544 150 119 443
 advertise/E/adv_progressive.one ADV_PROGRESSIVE.TXD progressive_022 559 229 progressive_022.png art 14 88 544 120 93 471 14 121 544 150 118 444
 resultA_disp.one RESULTA.TXD result_001 256 32 result_001.png full
+resultB_disp.one RESULTB.TXD result_b_001 256 32 result_001.png full
 resultA_disp.one RESULTA.TXD result_003 256 32 result_003.png full
+resultB_disp.one RESULTB.TXD result_b_003 256 32 result_003.png full
 resultA_disp.one RESULTA.TXD result_015 128 16 result_015.png full
 resultA_disp.one RESULTA.TXD result_017 128 16 result_017.png full
 resultA_disp.one RESULTA.TXD result_018 64 16 result_018.png full
