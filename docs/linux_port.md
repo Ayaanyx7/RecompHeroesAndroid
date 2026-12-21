@@ -22,7 +22,7 @@ Resultado: `~/shbuild/bin/SonicHeroes` (Dawn enlazado estático). Junto al binar
   juego con pila 16 MB por pthread en `aurora_gx_thread.cpp`).
 - Capa `runtime/src/platform.h` (+ `platform_win.cpp` / `platform_posix.cpp`): espacio guest (mmap),
   fibras (ucontext sobre pila mmap con guarda), reloj (`CLOCK_MONOTONIC`), espera ociosa (condvar,
-  `WakeIdle`), hilos con nombre, rutas (`/proc/self/exe`, `~/.local/share/Sonic Heroes` = la de SDL),
+  `WakeIdle`), hilos con nombre, rutas (`/proc/self/exe`, `~/.local/share/HeroesRecomp`, antes `Sonic Heroes`, se mueve sola),
   `Fopen` UTF-8, nombres Shift-JIS del disco (iconv CP932), argumentos, caja de error (SDL), salida.
   memory/threads/machine/main/dvd/devices/pc_previews/settings usan la capa; Windows sigue igual.
 - Crash en Linux: SIGSEGV/SIGBUS/SIGILL/SIGFPE -> log con dirección guest + `backtrace()`.

@@ -135,7 +135,7 @@ Next to the executable:
 - `SonicHeroes.log`: log
 - `renderer_errors.log`: graphics errors (only created if there are any)
 
-Shader caches go to `%APPDATA%\Sonic Heroes\`.
+Shader caches and achievement badges go to `%APPDATA%\HeroesRecomp\` (Linux: `~/.local/share/HeroesRecomp/`). The `Sonic Heroes` folder of 0.9.82 is moved there on the first start.
 
 ### The first time I enter a menu or stage it pauses for a moment.
 Graphics pipelines are compiled the first time they are needed. The last frame is held while that happens, and later runs load them from the cache.

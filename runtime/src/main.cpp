@@ -902,7 +902,7 @@ static int RunGameImpl() {
     if (!DvdInit(game))
         Fatal("Can't map the disc file system");
 
-    // clear_cache_on_exit (ini): the shader / pipeline caches in %APPDATA%\Sonic Heroes are deleted
+    // clear_cache_on_exit (ini): the shader / pipeline caches in %APPDATA%\HeroesRecomp are deleted
     // when the game closes, and at start too (in case it was killed), so every run is a first run.
     if (g_settings.clear_cache_on_exit) {
         if (const std::filesystem::path dir = plat::UserDataDir(); !dir.empty()) {
