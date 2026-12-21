@@ -34,7 +34,6 @@
 
 * HD Font Extended (more menus, titlecards, etc. not just subtitles)
 * Better 60+FPS stability 
-* Achievements
 * Super Sonic
 * More specific options for the "Others" tab
 * Custom Teams (Postponed)
@@ -86,11 +85,17 @@ All of the game's PowerPC code (`main.dol` plus its 18 REL modules) is translate
 - **Sound:** per-category volumes (music, effects, voices and videos).
 - **Language:** game language (written to the console's SRAM, as the game expects).
 - **Mods:** turn each installed mod on or off. A warning appears when a change needs a restart.
+- **Achievements:** RetroAchievements sign-in and popup options (off by default).
 
 ### Other tab
 - **Cheats** (off by default): F4 free camera, F12 full Team Blast gauge, F5 instant stage clear, F10 hide HUD.
 - **Modifiers** (off by default): full Amy and Espio movesets, PAL60 speed (120 %).
 - **Fixes** for quirks of the original game, each one optional.
+
+### RetroAchievements
+- Optional and off by default (casual mode only, no hardcore). Sign in from **Extra > Achievements** to see your achievement list with badges and details.
+- On-screen popup when you earn an achievement: Full, Reduced, Minimal or Off, with its own volume. "Hold Up to view it" works in a stage, after a boss and at the goal.
+- Uses the game's own font from your disc, or the new ArchangelFont (derived from Russo One, OFL) with HD font.
 
 ### Widescreen
 - True 16:9 with a wider horizontal field of view (Hor+). The 4:3 original is also available.
@@ -135,7 +140,7 @@ Next to the executable:
 - `SonicHeroes.log`: log
 - `renderer_errors.log`: graphics errors (only created if there are any)
 
-Shader caches and achievement badges go to `%APPDATA%\HeroesRecomp\` (Linux: `~/.local/share/HeroesRecomp/`). The `Sonic Heroes` folder of 0.9.82 is moved there on the first start.
+Shader caches and achievement badges go to `%APPDATA%\HeroesRecomp\` (Linux: `~/.local/share/HeroesRecomp/`). Since 0.9.83 the AppData folder is `HeroesRecomp` instead of `Sonic Heroes`: on first launch the old `Sonic Heroes` folder is moved there automatically (if it cannot be moved, the old one is used).
 
 ### The first time I enter a menu or stage it pauses for a moment.
 Graphics pipelines are compiled the first time they are needed. The last frame is held while that happens, and later runs load them from the cache.
