@@ -385,3 +385,34 @@ advertise/S/adv_fileselect.one ADV_FILESELECT.TXD win2_007 132 42 win2_007.png f
 advertise/S/adv_fileselect.one ADV_FILESELECT.TXD win2_008 132 42 win2_008.png full
 game_disp2S.one GAME_DISP2.TXD win2p_001 512 64 win2p_001.png full
 game_disp2S.one GAME_DISP2.TXD win2p_003 512 64 win2p_003.png full
+advertise/S/adv_cg.one ADV_CG.TXD cgteam_c_001 236 22 cgteam_s_001.png art/11 0 2 235 21 84 145
+advertise/S/adv_cg.one ADV_CG.TXD cgteam_d_001 236 22 cgteam_s_001.png art/11 0 2 235 21 84 145
+advertise/S/adv_cg.one ADV_CG.TXD cgteam_l_001 236 22 cgteam_s_001.png art/11 0 2 235 21 84 145
+advertise/S/adv_cg.one ADV_CG.TXD cgteam_op_001 236 22 cgteam_s_001.png art/11 0 2 235 21 84 145
+advertise/S/adv_cg.one ADV_CG.TXD cgteam_r_001 236 22 cgteam_s_001.png art/11 0 2 235 21 84 145
+advertise/S/adv_cg_us.one ADV_CG_US.TXD cgteam_c_001 236 22 cgteam_s_001.png art/11 0 2 235 21 84 145
+advertise/S/adv_cg_us.one ADV_CG_US.TXD cgteam_c_009 238 24 cgteam_c_009.png art/11 1 3 236 22 28 209
+advertise/S/adv_cg_us.one ADV_CG_US.TXD cgteam_c_011 238 24 cgteam_c_011.png art/11 1 3 236 22 29 209
+advertise/S/adv_cg_us.one ADV_CG_US.TXD cgteam_d_001 236 22 cgteam_s_001.png art/11 0 2 235 21 84 145
+advertise/S/adv_cg_us.one ADV_CG_US.TXD cgteam_d_009 238 24 cgteam_d_009.png art/11 1 3 236 22 48 189
+advertise/S/adv_cg_us.one ADV_CG_US.TXD cgteam_d_011 238 24 cgteam_d_011.png art/11 1 3 236 22 49 190
+advertise/S/adv_cg_us.one ADV_CG_US.TXD cgteam_l_001 236 22 cgteam_s_001.png art/11 0 2 235 21 84 145
+advertise/S/adv_cg_us.one ADV_CG_US.TXD cgteam_op_001 236 22 cgteam_s_001.png art/11 0 2 235 21 84 145
+advertise/S/adv_cg_us.one ADV_CG_US.TXD cgteam_r_001 236 22 cgteam_s_001.png art/11 0 2 235 21 84 145
+advertise/S/adv_cg_us.one ADV_CG_US.TXD cgteam_r_009 238 24 cgteam_r_009.png art/11 1 3 236 22 48 188
+advertise/S/adv_cg_us.one ADV_CG_US.TXD cgteam_r_011 238 24 cgteam_r_011.png art/11 1 3 236 22 49 188
+advertise/S/adv_cg_us.one ADV_CG_US.TXD cgteam_s_001 236 22 cgteam_s_001.png art/11 0 2 235 21 84 145
+advertise/S/adv_cg_us.one ADV_CG_US.TXD cgteam_s_009 238 24 cgteam_s_009.png art/11 1 3 236 22 45 191
+advertise/S/adv_cg_us.one ADV_CG_US.TXD cgteam_s_011 238 24 cgteam_s_011.png art/11 1 3 236 22 46 191
+game_disp2S.one GAME_DISP2.TXD sfa_001 128 16 sfa_001.png art 5 2 122 13 17 110
+game_disp2S.one GAME_DISP2.TXD sfa_017 128 16 sfa_017.png art 5 2 122 13 16 110
+game_disp2S.one GAME_DISP2.TXD sfa_021 128 16 sfa_021.png art 5 3 122 13 17 110
+game_dispCS.one GAME_DISPC.TXD sfa_001 128 16 sfa_001.png art 5 2 122 13 17 110
+game_dispCS.one GAME_DISPC.TXD sfa_017 128 16 sfa_017.png art 5 2 122 13 16 110
+game_dispCS.one GAME_DISPC.TXD sfa_021 128 16 sfa_021.png art 5 3 122 13 17 110
+game_dispDS.one GAME_DISPD.TXD sfa_001 128 16 sfa_001.png art 5 2 122 13 17 110
+game_dispDS.one GAME_DISPD.TXD sfa_017 128 16 sfa_017.png art 5 2 122 13 16 110
+game_dispDS.one GAME_DISPD.TXD sfa_021 128 16 sfa_021.png art 5 3 122 13 17 110
+game_dispRS.one GAME_DISPR.TXD sfa_001 128 16 sfa_001.png art 5 2 122 13 17 110
+game_dispRS.one GAME_DISPR.TXD sfa_017 128 16 sfa_017.png art 5 2 122 13 16 110
+game_dispRS.one GAME_DISPR.TXD sfa_021 128 16 sfa_021.png art 5 3 122 13 17 110
