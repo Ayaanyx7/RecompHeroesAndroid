@@ -307,6 +307,16 @@ resultA_disp.one RESULTA.TXD result_018 64 16 result_018.png full
 resultB_disp.one RESULTB.TXD result_b_009 64 16 result_018.png full
 resultA_disp.one RESULTA.TXD result_019 64 16 es/result_019.png full
 resultA_disp.one RESULTA.TXD result_021 256 32 result_021.png full
+resultA_disp.one RESULTA.TXD result_025 32 32 es/rank_a.png full
+resultB_disp.one RESULTB.TXD result_b_013 32 32 es/rank_a.png full
+resultA_disp.one RESULTA.TXD result_027 32 32 es/rank_b.png full
+resultB_disp.one RESULTB.TXD result_b_015 32 32 es/rank_b.png full
+resultA_disp.one RESULTA.TXD result_029 32 32 es/rank_c.png full
+resultB_disp.one RESULTB.TXD result_b_017 32 32 es/rank_c.png full
+resultA_disp.one RESULTA.TXD result_031 32 32 es/rank_d.png full
+resultB_disp.one RESULTB.TXD result_b_019 32 32 es/rank_d.png full
+resultA_disp.one RESULTA.TXD result_033 32 32 es/rank_e.png full
+resultB_disp.one RESULTB.TXD result_b_021 32 32 es/rank_e.png full
 game_dispE.one GAME_DISP.TXD sfa_001 128 16 es/sfa_001.png art 5 2 122 13 17 110
 game_dispE.one GAME_DISP.TXD sfa_017 128 16 es/sfa_017.png art 5 2 122 13 16 110
 game_dispE.one GAME_DISP.TXD sfa_021 128 16 es/sfa_021.png art 5 3 122 13 17 110
