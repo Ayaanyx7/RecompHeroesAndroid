@@ -95,7 +95,7 @@ All of the game's PowerPC code (`main.dol` plus its 18 REL modules) is translate
 - **Fixes** for quirks of the original game, each one optional.
 
 ### RetroAchievements
-- Optional (casual mode only, no hardcore): nothing connects until you sign in from **Extra > Achievements**, and it can be turned off in PC Settings. There you see your achievement list with badges and details.
+- Optional (casual mode only, no hardcore): nothing connects until you sign in from **Extra > Achievements**, where you then see your achievement list with badges and details. It can be turned off in PC Settings.
 - On-screen popup when you earn an achievement: Full, Reduced, Minimal or Off, with its own volume. "Hold Up to view it" works in a stage, after a boss and at the goal.
 - Uses the game's own font from your disc, or the new ArchangelFont (derived from Russo One, OFL) with HD font.
 
