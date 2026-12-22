@@ -16,7 +16,7 @@ jobs:
 
       - name: Clone SDL3 (release-3.4.4)
         run: |
-          git clone --depth 1 --branch release-3.4.4 https://github.com/libsdl-org/SDL/tree/release-3.4.4 /tmp/SDL
+          git clone --depth 1 --branch release-3.4.4 https://github.com/libsdl-org/SDL /tmp/SDL
 
       - name: Copy & Clean SDL3 Android Template
         run: |
