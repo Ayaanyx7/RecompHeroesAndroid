@@ -237,6 +237,7 @@ struct Settings {
     bool pal60_speed = false;  // PAL EUR 60 Hz behaviour: gameplay 120 %, menus normal (issue #22)
     bool steady_speed = false;  // 1P below 60 FPS: the ticks of skipped retraces run, no slow motion
     bool nitpick_team_blast_gate = false;    // formation gates do nothing during a Team Blast (no softlock)
+    bool chao_voices = false;                // audible Chao ship voices in special stages (dvd.cpp)
     bool menu_keep_bgm = false;  // music in Options and Save Files, as the PC release (menu_bgm.cpp)
     bool cheat_f4 = false, cheat_f12 = false, cheat_f5 = false, cheat_f10 = false;  // Otros > Trucos: F-key cheats on
     bool cheat_rings999 = false, cheat_moonjump = false, cheat_flyinf = false, cheat_spboost = false,

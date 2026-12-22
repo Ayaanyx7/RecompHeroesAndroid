@@ -439,6 +439,8 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
         T("En el juego original, el Homing Attack no fija algunas cápsulas concretas."));
     add(fixes, m.nitpick_team_blast_gate, T("Arreglar Team Blast junto a transformadores"),
         T("En el juego original, si un Team Blast pasa por un transformador de formación, el juego se queda atascado: fondo negro y sin control. Esto lo corrige."));
+    add(fixes, m.chao_voices, T("Voces de los Chao en fases especiales"),
+        T("En las fases especiales del juego original, las voces de los Chao de la nave no se oyen: su alcance es menor que la distancia a la que vuela. Activado: se oyen. Desactivado: como el juego original."));
     add(modifiers, m.full_speed_moveset, T("Movimientos completos de Amy y Espio"),
         T("En el juego original, Amy no puede hacer el Triangle Jump, el Rocket Accel ni el Light Speed Dash, y Espio no puede hacer el Rocket Accel ni el Light Speed Dash. Activado: los desbloquea. Desactivado: como el juego original."));
     add(modifiers, m.pal60_speed, T("Velocidad PAL60 (120 %)"),

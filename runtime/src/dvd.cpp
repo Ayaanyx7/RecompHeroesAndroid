@@ -36,7 +36,7 @@ std::vector<DiscFile> g_files;  // sorted by offset
 
 // Special stage sound table (#51): 12-byte entries {u16 id, ..., +5 3D range in hundreds, 0 = 400}.
 // The Chao ship flies 300-900 units ahead, so at the default range its voices are silent, on the
-// disc too. Range 2000 for those voices.
+// disc too. Option chao_voices: range 2000 for those voices.
 void WidenChaoRange(uint8_t* data, uint64_t pos, uint32_t length) {
     for (uint64_t entry = (pos + 11) / 12 * 12; entry + 12 <= pos + length; entry += 12) {
         uint8_t* e = data + (entry - pos);
@@ -371,7 +371,7 @@ bool DvdRead(uint64_t offset, void* out, uint32_t length) {
         if (std::fread(dst, 1, n, fp) != n)
             return false;
         const double t_read = PerfSeconds();
-        if (file->special_bank)
+        if (file->special_bank && g_settings.chao_voices)
             WidenChaoRange(dst, offset - file->offset, n);
         const double read_ms = (t_read - t_seek) * 1000.0;
         static const int s_log_reads = [] {
