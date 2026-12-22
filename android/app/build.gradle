@@ -16,6 +16,7 @@ android {
         }
         minSdk 29
         targetSdk 34
+        ndkVersion "26.3.11579264"
         versionCode 1
         versionName "1.0"
 
