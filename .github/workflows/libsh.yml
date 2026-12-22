@@ -39,11 +39,14 @@ jobs:
       - name: Generate C++ sources from main.dol
         run: |
           mkdir -p ppc
+          MAIN_DOL=$(find "$PWD/game" -name "main.dol" | head -n 1)
+          echo "Found main.dol at: $MAIN_DOL"
           ./build-host/bin/heroesrecomp \
-            "$PWD/game/sys/main.dol" \
+            "$MAIN_DOL" \
             "$PWD/config/G9SE8P.map" \
             "$PWD/ppc" \
             "$PWD/config/recomp.ini"
+
 
       - name: Cross-compile libsh_ppc.a (arm64-v8a)
         run: |
