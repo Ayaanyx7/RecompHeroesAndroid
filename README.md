@@ -119,7 +119,7 @@ All of the game's PowerPC code (`main.dol` plus its 18 REL modules) is translate
 
 ## Controls
 
-| GameCube | Keyboard | Xbox | PlayStation |
+| Game button | Keyboard | Xbox | PlayStation |
 |---|---|---|---|
 | Move | <img src="docs/img/buttons/kb_w.png" height="24" alt="W"> <img src="docs/img/buttons/kb_a.png" height="24" alt="A"> <img src="docs/img/buttons/kb_s.png" height="24" alt="S"> <img src="docs/img/buttons/kb_d.png" height="24" alt="D"> | Left stick | Left stick |
 | <img src="docs/img/buttons/gc_a.png" height="24" alt="A"> | <img src="docs/img/buttons/kb_j.png" height="24" alt="J"> | <img src="docs/img/buttons/xb_a.png" height="24" alt="A"> | <img src="docs/img/buttons/ps_cross.png" height="24" alt="Cross"> |
