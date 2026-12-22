@@ -1,0 +1,79 @@
+name: Build Sonic Heroes Lib
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-libsh:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Checkout private Egg repo
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+          repository: Ayaanyx7/Egg
+          ssh-key: ${{ secrets.EGG_SSH_KEY }}
+          path: egg-repo
+
+      - name: Download and extract ISO via gdown
+        env:
+          HEROES_ISO_URL: ${{ secrets.HEROES_ISO_URL }}
+        run: |
+          pip install --quiet gdown
+          gdown --fuzzy "$HEROES_ISO_URL" -O download_file
+          # If it's a zip/7z/rar archive, extract it first; otherwise treat it directly as the ISO
+          if file download_file | grep -qiE 'zip|7-zip|archive|compressed'; then
+            7z x download_file -oextracted_iso
+            ISO_PATH=$(find extracted_iso -type f \( -iname "*.iso" -o -iname "*.gcm" \) | head -n 1)
+          else
+            ISO_PATH="download_file"
+          fi
+          7z x "$ISO_PATH" -ogame
+
+      - name: Build host heroesrecomp
+        run: |
+          cmake -S . -B build-host -G Ninja -DCMAKE_BUILD_TYPE=Release -DSH_ONLY_LIB=ON
+          cmake --build build-host --target heroesrecomp
+
+      - name: Generate C++ sources from main.dol
+        run: |
+          mkdir -p ppc
+          ./build-host/bin/heroesrecomp \
+            "$PWD/game/sys/main.dol" \
+            "$PWD/config/G9SE8P.map" \
+            "$PWD/ppc" \
+            "$PWD/config/recomp.ini"
+
+      - name: Cross-compile libsh_ppc.a (arm64-v8a)
+        run: |
+          cmake -S . -B build-android-lib -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_LATEST_HOME/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-29 \
+            -DANDROID_STL=c++_shared \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_CXX_FLAGS_RELEASE="-O2 -DNDEBUG" \
+            -DSH_ONLY_LIB=ON \
+            -DSH_LTO=OFF \
+            -DSH_PPC_DIR="$PWD/ppc"
+          cmake --build build-android-lib --target sh_ppc -j$(nproc)
+
+      - name: Commit libsh_ppc.a to private repo
+        run: |
+          "$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" --strip-debug build-android-lib/libsh_ppc.a
+          mkdir -p egg-repo/prebuilt/arm64-v8a
+          cp build-android-lib/libsh_ppc.a egg-repo/prebuilt/arm64-v8a/libsh_ppc.a
+          cd egg-repo
+          git lfs install
+          git lfs track "*.a"
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add .gitattributes prebuilt/arm64-v8a/libsh_ppc.a
+          git commit -m "chore: update prebuilt arm64-v8a libsh_ppc.a" || echo "No changes to commit"
+          git push
