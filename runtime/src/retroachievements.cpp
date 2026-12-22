@@ -6,6 +6,7 @@
 #include <atomic>
 #include <cctype>
 #include <cerrno>
+#include <chrono>
 #include <cmath>
 #include <condition_variable>
 #include <cstdint>
@@ -712,13 +713,54 @@ void RemoveOldAvatars() {
             continue;
         std::error_code ec2;
         for (std::filesystem::directory_iterator it(dir, ec2), end; !ec2 && it != end; it.increment(ec2)) {
-            const std::string n = it->path().filename().string();
-            if (n.rfind("sh_ra_avatar_", 0) == 0 || (n.rfind("avatar_", 0) == 0 && n.size() > 4 && n.substr(n.size() - 4) == ".png")) {
+            // As the system gives it: other programs' files are here too, and a name may have no narrow form (string() throws).
+            const std::filesystem::path name = it->path().filename();
+            auto starts = [&](const char* prefix) {
+                return name.native().starts_with(std::filesystem::path(prefix).native());
+            };
+            if (starts("sh_ra_avatar_") || (starts("avatar_") && name.extension() == ".png")) {
                 std::error_code ec3;
                 std::filesystem::remove(it->path(), ec3);
             }
         }
     }
+}
+
+// A path as RunCurl's arguments take it.
+std::string Utf8(const std::filesystem::path& p) {
+    const std::u8string u = p.u8string();
+    return {u.begin(), u.end()};
+}
+
+// Signs in with the saved account; false: there is none.
+bool SignInSaved() {
+    std::string user, token;
+    if (!LoadCred(user, token))
+        return false;
+    SetState(kLoggingIn);
+    rc_client_begin_login_with_token(g_client, user.c_str(), token.c_str(), LoginDone, nullptr);
+    return true;
+}
+
+// Signing in or loading the list failed (no network yet, the server down): again every minute.
+void RetryAfterError() {
+    using Clock = std::chrono::steady_clock;
+    static Clock::time_point s_next{};
+    if (g_client == nullptr || g_state != kError) {
+        s_next = {};
+        return;
+    }
+    const Clock::time_point now = Clock::now();
+    if (s_next == Clock::time_point{})
+        s_next = now + std::chrono::seconds(60);
+    if (now < s_next)
+        return;
+    s_next = {};
+    sh::Log("ra: se intenta otra vez");
+    if (rc_client_get_user_info(g_client) != nullptr)
+        MaybeLoad();
+    else if (!SignInSaved())
+        SetState(kSignedOut);
 }
 
 bool NewClient() {
@@ -740,9 +782,13 @@ void Start() {
 #endif
     if (!NewClient())
         return;
-    char clause[64] = {};
-    rc_client_get_user_agent_clause(g_client, clause, sizeof clause);
-    g_ua = "HeroesRecomp/" SH_VERSION " (" + OsVersion() + ") " + clause;
+    static bool s_ua = false;  // once: the download threads read it
+    if (!s_ua) {
+        s_ua = true;
+        char clause[64] = {};
+        rc_client_get_user_agent_clause(g_client, clause, sizeof clause);
+        g_ua = "HeroesRecomp/" SH_VERSION " (" + OsVersion() + ") " + clause;
+    }
     std::thread([] {
         std::string h = DiscHash();
         Post([h = std::move(h)] {
@@ -754,11 +800,7 @@ void Start() {
                 MaybeLoad();
         });
     }).detach();
-    std::string user, token;
-    if (LoadCred(user, token)) {
-        SetState(kLoggingIn);
-        rc_client_begin_login_with_token(g_client, user.c_str(), token.c_str(), LoginDone, nullptr);
-    }
+    SignInSaved();
 }
 
 // ---- Badges: downloaded once into the user data dir, decoded, kept for the menu ----
@@ -798,7 +840,7 @@ bool LoadBadge(const std::string& url, AuroraMenuImage* out) {
         static std::atomic<unsigned> s_part{0};  // two rows may ask for the same badge at once: a file each
         const std::filesystem::path tmp = dir / (name + "." + std::to_string(s_part++) + ".part");
         std::string out_unused;
-        const int code = RunCurl({"-sSf", "--max-time", "20", "-A", g_ua, "-o", tmp.string(), url}, nullptr, out_unused);
+        const int code = RunCurl({"-sSf", "--max-time", "20", "-A", g_ua, "-o", Utf8(tmp), url}, nullptr, out_unused);
         if (code == 0)
             std::filesystem::rename(tmp, file, ec);
         else
@@ -1022,7 +1064,7 @@ bool ApiAvatar(AuroraMenuImage* o) {
         if (tmp.empty() || url.rfind("https://", 0) != 0)
             return false;
         std::string unused;
-        const int code = RunCurl({"-sSf", "--max-time", "20", "-A", g_ua, "-o", tmp.string(), url}, nullptr, unused);
+        const int code = RunCurl({"-sSf", "--max-time", "20", "-A", g_ua, "-o", Utf8(tmp), url}, nullptr, unused);
         const bool ok = code == 0 && sh::LoadFileRgba(tmp, b.rgba, b.w, b.h);
         std::error_code ec;
         std::filesystem::remove(tmp, ec);
@@ -1092,7 +1134,14 @@ void PopupHold() {
     };
     const uint32_t id = aurora_ach_popup_shown();
     const bool show = id != 0 && !menu;
-    held = show && PADFixedUpHeld(0) != 0 ? held + 1 : 0;
+    // Up already held when the popup came (running, with Up arrow as the movement key) does not count.
+    static uint32_t s_id = 0;
+    static bool s_released = false;
+    const bool up = PADFixedUpHeld(0) != 0;
+    if (id != s_id)
+        s_id = id, s_released = false;
+    s_released = s_released || !up;
+    held = show && up && s_released ? held + 1 : 0;
     aurora_ach_popup_hold(static_cast<float>(held) / kHoldFrames, show);
     if (held < kHoldFrames)
         return;
@@ -1261,6 +1310,7 @@ void RaFrame(PPCContext& ctx, uint8_t* base) {
         } else if (!g_settings.retroachievements && g_state != kDisabled) {
             SetState(kDisabled);  // off from the start
         }
+        RetryAfterError();
     }
 #ifdef SH_DEBUG_TOOLS
     // SH_RA_FAKE_UNLOCK=<frame> (with SH_RA_FAKE): the first entry unlocks then (record, screenshot, toast).

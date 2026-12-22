@@ -153,6 +153,13 @@ void load(const char* pad, const char* keys) {
       if (sc != SDL_SCANCODE_UNKNOWN)
         g_key[i] = static_cast<int>(sc);
     });
+  // Enter is always Pausa (pad.cpp). An action given it by an older version gets its own key back, or none
+  // if another action has that one.
+  for (int i = 0; i < kN; ++i)
+    if (kActions[i].btn != PAD_BUTTON_START && (g_key[i] == SDL_SCANCODE_RETURN || g_key[i] == SDL_SCANCODE_KP_ENTER))
+      g_key[i] = std::find(std::begin(g_key), std::end(g_key), kActions[i].defKey) == std::end(g_key)
+                     ? kActions[i].defKey
+                     : PAD_KEY_INVALID;
   g_padIni = pad != nullptr ? pad : "";
   g_keyIni = keys != nullptr ? keys : "";
   g_loaded = true;
