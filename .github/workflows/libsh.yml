@@ -30,7 +30,60 @@ jobs:
           unzip -q /tmp/nkit.zip -d /tmp/nkit && chmod +x /tmp/nkit/nkit /tmp/nkit/nkds
           mkdir -p /tmp/in "$PWD/game"
           gdown "$HEROES_ISO_URL" -O /tmp/in/disc.rvz
-          (cd /tmp/nkit && ./nkit extract --output "$PWD/game" /tmp/in/disc.rvz)
+          (cd /tmp/nkit && ./nkit expand --output /tmp/out /tmp/in/disc.rvz)
+          
+          python3 - << 'EOF'
+          import os, struct
+
+          with open("/tmp/out/disc.iso", "rb") as f:
+              f.seek(0x420)
+              dol_off, fst_off, fst_size = struct.unpack(">III", f.read(12))
+
+              # 1. Extract sys/main.dol (calculate size from DOL header text/data sections)
+              f.seek(dol_off)
+              dol_hdr = f.read(0x100)
+              dol_end = 0x100
+              for i in range(18):
+                  off = struct.unpack(">I", dol_hdr[i*4:(i+1)*4])[0]
+                  size = struct.unpack(">I", dol_hdr[0x90+i*4:0x90+(i+1)*4])[0]
+                  if off + size > dol_end:
+                      dol_end = off + size
+              f.seek(dol_off)
+              with open("game/sys/main.dol", "wb") as out:
+                  out.write(f.read(dol_end))
+
+              # 2. Extract files/ from GameCube FST
+              f.seek(fst_off)
+              fst = f.read(fst_size)
+              num_entries = struct.unpack(">I", fst[8:12])[0]
+              str_table = num_entries * 12
+
+              def get_name(off):
+                  end = fst.find(b"\x00", str_table + off)
+                  return fst[str_table + off:end].decode("ascii", errors="ignore")
+
+              stack = [(num_entries, "game/files")]
+              for idx in range(1, num_entries):
+                  while stack and idx >= stack[-1][0]:
+                      stack.pop()
+                  parent_dir = stack[-1][1]
+                  entry = fst[idx*12:(idx+1)*12]
+                  flags = entry[0]
+                  name_off = ((entry[1] << 16) | (entry[2] << 8) | entry[3])
+                  val1, val2 = struct.unpack(">II", entry[4:12])
+                  name = get_name(name_off)
+                  full_path = os.path.join(parent_dir, name)
+                  if flags == 1:
+                      os.makedirs(full_path, exist_ok=True)
+                      stack.append((val2, full_path))
+                  else:
+                      os.makedirs(parent_dir, exist_ok=True)
+                      f.seek(val1)
+                      with open(full_path, "wb") as out:
+                          out.write(f.read(val2))
+          print("Extracted game/sys/main.dol and game/files/ successfully!")
+          EOF
+          
       - name: Build host heroesrecomp
         run: |
           cmake -S . -B build-host -G Ninja -DCMAKE_BUILD_TYPE=Release -DSH_ONLY_LIB=ON
