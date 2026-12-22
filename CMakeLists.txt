@@ -10,6 +10,7 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 # threads all cheaper. 4-core CPU at 200 FPS, Seaside Hill: half the seconds under 55 FPS.
 # SH_LTO=OFF builds without (faster links).
 option(SH_LTO "Link-time optimisation in Release builds" ON)
+option(SH_ONLY_LIB "Only build sh_ppc static library" OFF)
 # Linux/macOS clang: link with lld (GNU ld + the LLVM gold plugin redid the whole ThinLTO codegen of
 # the recompiled code on every relink, with no cache).
 set(SH_USE_LLD OFF)
@@ -52,7 +53,7 @@ endif()
 
 # Directory holding the C++ that HeroesRecomp generated from the user's own main.dol.
 set(SH_PPC_DIR "" CACHE PATH "HeroesRecomp output directory (ppc/)")
-
+if(NOT SH_ONLY_LIB)
 # ---- Native platform layer: GX renderer (WebGPU -> D3D12/Vulkan), input, audio ----
 set(BUILD_TESTING OFF CACHE BOOL "" FORCE)
 set(AURORA_ENABLE_DVD ON CACHE BOOL "" FORCE)   # pulls in nod (disc image reader)
@@ -84,6 +85,7 @@ file(GLOB SH_RCHEEVOS_SOURCES lib/rcheevos/src/rcheevos/*.c lib/rcheevos/src/rap
 add_library(rcheevos STATIC ${SH_RCHEEVOS_SOURCES} lib/rcheevos/src/rc_client.c lib/rcheevos/src/rc_compat.c
             lib/rcheevos/src/rc_util.c lib/rcheevos/src/rc_version.c lib/rcheevos/src/rhash/md5.c)
 target_include_directories(rcheevos PUBLIC lib/rcheevos/include lib/rcheevos/src/rhash PRIVATE lib/rcheevos/src)
+endif()
 
 # ---- Disc export (user's own disc image -> game/) ----
 add_library(sh_disc STATIC common/disc_export.cpp)
@@ -93,7 +95,7 @@ target_link_libraries(sh_disc PUBLIC aurora::dvd)
 if(NOT ANDROID)
 add_executable(shexport tools/shexport.cpp)
 target_link_libraries(shexport PRIVATE sh_disc)
-
+endif()
 # ---- HeroesRecomp: static recompiler, Gekko PowerPC -> C++ ----
 add_executable(heroesrecomp
     recomp/main.cpp
@@ -101,7 +103,6 @@ add_executable(heroesrecomp
     recomp/analysis.cpp
     recomp/emitter.cpp)
 target_include_directories(heroesrecomp PRIVATE recomp runtime/include)
-endif()
 
 # ---- The game ----
 set(SH_PREBUILT_PPC "${CMAKE_CURRENT_SOURCE_DIR}/prebuilt/${ANDROID_ABI}/libsh_ppc.a")
@@ -143,6 +144,7 @@ elseif(SH_PPC_DIR AND EXISTS "${SH_PPC_DIR}/ppc_config.h")
 
 endif()
 if(SH_HAS_PPC AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/runtime/src/main.cpp")
+if(NOT SH_ONLY_LIB)
     set(SH_RUNTIME_SOURCES
         runtime/src/main.cpp
         runtime/src/memory.cpp
@@ -242,5 +244,6 @@ if(SH_HAS_PPC AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/runtime/src/main.cpp")
         sh_game_exe(debugHeroes)
         target_compile_definitions(debugHeroes PRIVATE SH_DEBUG_TOOLS=1)
     endif()
+endif()
 endif()
 endif()
