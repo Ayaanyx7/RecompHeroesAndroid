@@ -29,9 +29,22 @@ struct DiscFile {
     uint64_t offset;
     uint32_t size;
     std::filesystem::path path;
+    bool special_bank = false;  // se_s40_tbl.bin
 };
 
 std::vector<DiscFile> g_files;  // sorted by offset
+
+// Special stage sound table (#51): 12-byte entries {u16 id, ..., +5 3D range in hundreds, 0 = 400}.
+// The Chao ship flies 300-900 units ahead, so at the default range its voices are silent, on the
+// disc too. Range 2000 for those voices.
+void WidenChaoRange(uint8_t* data, uint64_t pos, uint32_t length) {
+    for (uint64_t entry = (pos + 11) / 12 * 12; entry + 12 <= pos + length; entry += 12) {
+        uint8_t* e = data + (entry - pos);
+        const unsigned id = (e[0] << 8) | e[1];
+        if ((id == 0x7800 || (id >= 0x7808 && id <= 0x7813)) && e[5] == 0)
+            e[5] = 20;
+    }
+}
 
 struct OpenFile {
     const DiscFile* file;
@@ -300,7 +313,8 @@ bool DvdInit(const std::filesystem::path& game_dir) {
             stack.push_back({path, Be32(e + 8)});
         else
             g_files.push_back({Be32(e + 4), Be32(e + 8),
-                               i < g_override.size() && !g_override[i].empty() ? g_override[i] : path});
+                               i < g_override.size() && !g_override[i].empty() ? g_override[i] : path,
+                               name == "se_s40_tbl.bin"});
     }
     std::sort(g_files.begin(), g_files.end(),
               [](const DiscFile& a, const DiscFile& b) { return a.offset < b.offset; });
@@ -357,6 +371,8 @@ bool DvdRead(uint64_t offset, void* out, uint32_t length) {
         if (std::fread(dst, 1, n, fp) != n)
             return false;
         const double t_read = PerfSeconds();
+        if (file->special_bank)
+            WidenChaoRange(dst, offset - file->offset, n);
         const double read_ms = (t_read - t_seek) * 1000.0;
         static const int s_log_reads = [] {
             const char* v = std::getenv("SH_DVD_LOG");
