@@ -134,7 +134,8 @@ with our 4x word layer on top (menu_words/<lang>/ach_plain.png / ach_lit.png).
 
 ```
 HD font: the game's text atlases redrawn at 4x with Nunito (SIL OFL, fonts/Nunito.ttf in
-SonicHeroes.pak).
+SonicHeroes.pak). That file is the variable font's instance at weight 650 made static: the ink of
+its letters equals the game's (400 has 76 % of it and reads thin; the stems of 600 already match).
 
 Menus, dialogs and hints draw their letters into a 512x512 C8 atlas: one letter per 24x24 cell,
 left-aligned, white. Which letter each cell holds is not known here, so each cell is recognised

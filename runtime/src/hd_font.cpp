@@ -346,7 +346,7 @@ void Init() {
     g_nunito = std::make_unique<FontFamily>();
     INT found = 0;
     g_fonts->GetFamilies(1, g_nunito.get(), &found);
-    GraphicsPath p(FillModeWinding);  // variable font: overlapping contours must not cancel out
+    GraphicsPath p(FillModeWinding);  // Nunito's overlapping contours must not cancel out
     p.AddString(L"H", 1, g_nunito.get(), FontStyleRegular, 100.f, PointF(0, 0), StringFormat::GenericTypographic());
     RectF b;
     p.GetBounds(&b);
@@ -358,7 +358,7 @@ void Init() {
 #else
 // Linux: the same pieces through stb_truetype (ImGui's copy, compiled static in this file).
 // Outlines in GDI+ path coordinates (y down, origin at the left / top of the em box), flattened
-// and filled with the non-zero rule as FillModeWinding does (Nunito is a variable font: its
+// and filled with the non-zero rule as FillModeWinding does (Nunito's
 // overlapping contours must not cancel out). Pixel i covers [i, i + 1] (PixelOffsetModeHalf).
 struct PathV {
     uint8_t type;
@@ -563,15 +563,7 @@ void BuildRefs() {
 }
 
 void Init() {
-    // Nunito.ttf is a variable font whose default instance is ExtraLight (wght 200); GDI+ draws the
-    // family's Regular named instance (wght 400). stb_truetype only reads the default outlines, so
-    // the pak also holds that instance made static (fonts/Nunito-Regular.ttf, same OFL font).
-    if (!PakFile("fonts/Nunito-Regular.ttf", g_nunito.bytes) || g_nunito.bytes.empty()) {
-        Log("hd font: fonts/Nunito-Regular.ttf no esta en SonicHeroes.pak: Nunito.ttf (mas fina)");
-        g_nunito.bytes.clear();
-        PakFile("fonts/Nunito.ttf", g_nunito.bytes);
-    }
-    if (g_nunito.bytes.empty()) {
+    if (!PakFile("fonts/Nunito.ttf", g_nunito.bytes) || g_nunito.bytes.empty()) {
         Log("hd font: fonts/Nunito.ttf no esta en SonicHeroes.pak");
         return;
     }
@@ -649,7 +641,7 @@ int Classify(const uint8_t* mask, int& x0, int& x1) {
 // baseline (j, g, ¡), so the letter keeps its size.
 #ifdef _WIN32
 // p redrawn from edited points. Reset() also sets the fill mode back to Alternate, under which the
-// variable font's overlapping contours cancel out (a hole where the 1's flag meets its stem).
+// font's overlapping contours cancel out (a hole where the 1's flag meets its stem).
 void SetPathPoints(GraphicsPath& p, const std::vector<PointF>& pts, const std::vector<BYTE>& types) {
     GraphicsPath edited(pts.data(), types.data(), INT(pts.size()), FillModeWinding);
     p.Reset();
@@ -667,7 +659,7 @@ const std::vector<uint8_t>& Draw(int code, int x0, int x1, int capTop = kCapTop,
         return it->second;
     const int W = cw * kScale, H = ch * kScale;
     std::vector<uint8_t> a(size_t(W) * H, 0);
-    GraphicsPath p(FillModeWinding);  // variable font: overlapping contours must not cancel out
+    GraphicsPath p(FillModeWinding);  // Nunito's overlapping contours must not cancel out
     // Nunito's l ends in a tail to the right; the game's l is a plain bar and its quad only as wide:
     // the tail was cut and the stem, centred with it, half cut too (a hairline). l is drawn as
     // Nunito's I (a plain bar) stretched up to the height of its l.

@@ -105,7 +105,7 @@ struct Font {
 const Font& LabelFont() {
     static const Font* f = [] {
         auto* t = new Font;
-        for (const char* n : {"fonts/LiberationSans-Bold.ttf", "fonts/Nunito-Regular.ttf"})
+        for (const char* n : {"fonts/LiberationSans-Bold.ttf", "fonts/Nunito.ttf"})
             if (t->bytes.clear(), sh::PakFile(n, t->bytes) && !t->bytes.empty() &&
                 stbtt_InitFont(&t->info, t->bytes.data(), stbtt_GetFontOffsetForIndex(t->bytes.data(), 0)) != 0) {
                 t->ok = true;
