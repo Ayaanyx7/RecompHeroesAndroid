@@ -21,20 +21,17 @@ jobs:
           ssh-key: ${{ secrets.EGG_SSH_KEY }}
           path: egg-repo
 
-      - name: Download and extract ISO via gdown
+      - name: Download RVZ, convert to ISO, and extract disc
         env:
           HEROES_ISO_URL: ${{ secrets.HEROES_ISO_URL }}
         run: |
           pip install --quiet gdown
-          gdown --fuzzy "$HEROES_ISO_URL" -O download_file
-          # If it's a zip/7z/rar archive, extract it first; otherwise treat it directly as the ISO
-          if file download_file | grep -qiE 'zip|7-zip|archive|compressed'; then
-            7z x download_file -oextracted_iso
-            ISO_PATH=$(find extracted_iso -type f \( -iname "*.iso" -o -iname "*.gcm" \) | head -n 1)
-          else
-            ISO_PATH="download_file"
-          fi
-          7z x "$ISO_PATH" -ogame
+          curl -sL "https://github.com/Nanook/NKit/releases/download/v3.2.4/NKit_linux-x64_CLI_3.2.4.zip" -o /tmp/nkit.zip
+          unzip -q /tmp/nkit.zip -d /tmp/nkit && chmod +x /tmp/nkit/nkit /tmp/nkit/nkds
+          mkdir -p /tmp/in /tmp/out
+          gdown --fuzzy "$HEROES_ISO_URL" -O /tmp/in/disc.rvz
+          (cd /tmp/nkit && ./nkit expand --output /tmp/out /tmp/in/disc.rvz)
+          7z x /tmp/out/*.iso -ogame
 
       - name: Build host heroesrecomp
         run: |
