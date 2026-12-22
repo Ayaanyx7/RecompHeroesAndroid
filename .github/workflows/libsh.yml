@@ -29,7 +29,7 @@ jobs:
           curl -sL "https://github.com/Nanook/NKit/releases/download/v3.2.4/NKit_linux-x64_CLI_3.2.4.zip" -o /tmp/nkit.zip
           unzip -q /tmp/nkit.zip -d /tmp/nkit && chmod +x /tmp/nkit/nkit /tmp/nkit/nkds
           mkdir -p /tmp/in /tmp/out
-          gdown --fuzzy "$HEROES_ISO_URL" -O /tmp/in/disc.rvz
+          gdown "$HEROES_ISO_URL" -O /tmp/in/disc.rvz
           (cd /tmp/nkit && ./nkit expand --output /tmp/out /tmp/in/disc.rvz)
           7z x /tmp/out/*.iso -ogame
 
