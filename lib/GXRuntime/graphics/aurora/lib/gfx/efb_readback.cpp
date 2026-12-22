@@ -1,11 +1,14 @@
 #include "efb_readback.hpp"
 
+#include "common.hpp"
 #include "../internal.hpp"
 #include "../webgpu/gpu.hpp"
 
 #include <atomic>
 #include <cstring>
 #include <mutex>
+#include <string>
+#include <string_view>
 #include <vector>
 
 namespace aurora::gfx::efb_readback {
@@ -27,7 +30,7 @@ std::vector<uint8_t> g_pixels;
 uint32_t g_readyWidth = 0;
 uint32_t g_readyHeight = 0;
 
-void complete_map(wgpu::MapAsyncStatus status, wgpu::StringView message) {
+void complete_map(wgpu::MapAsyncStatus status, std::string_view message) {
   std::lock_guard lock{g_mutex};
   if (status == wgpu::MapAsyncStatus::Success) {
     const size_t byteSize =
@@ -72,8 +75,7 @@ void after_submit() noexcept {
   if (!g_requested.load(std::memory_order_acquire)) {
     return;
   }
-  // MapAsync may call back at once (AllowSpontaneous) and the callback takes g_mutex: it is
-  // called once the lock is released (calling it under the lock threw resource_deadlock: abort).
+  // MapAsync is called once the lock is released: it may call back at once (AllowSpontaneous).
   wgpu::Buffer mapBuffer;
   uint64_t mapSize = 0;
   {
@@ -152,7 +154,9 @@ void after_submit() noexcept {
   if (mapBuffer) {
     mapBuffer.MapAsync(wgpu::MapMode::Read, 0, mapSize, wgpu::CallbackMode::AllowSpontaneous,
                        [](wgpu::MapAsyncStatus status, wgpu::StringView message) {
-                         complete_map(status, message);
+                         after_callback([status, text = std::string(std::string_view(message))] {
+                           complete_map(status, text);
+                         });
                        });
   }
   g_requested.store(false, std::memory_order_release);

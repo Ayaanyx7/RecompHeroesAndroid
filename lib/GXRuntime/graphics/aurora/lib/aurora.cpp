@@ -239,45 +239,49 @@ void maybe_copy(const wgpu::CommandEncoder& encoder, const webgpu::TextureWithSa
   maybe_copy_tex(encoder, src.texture, src.size.width, src.size.height, src.format, !ui_mode(), true);
 }
 
+// The slot's copy is mapped (or failed: ok false). Outside Dawn's callback (gfx::after_callback).
+void take_slot(Slot& sl, bool ok) {
+  const size_t bytes = size_t(sl.stride) * sl.height;
+  const auto* data = ok ? static_cast<const uint8_t*>(sl.buffer.GetConstMappedRange(0, bytes)) : nullptr;
+  if (data != nullptr) {
+    if (sl.grab != nullptr) {
+      // Tight RGBA8 copy for the on-demand grab.
+      std::vector<uint8_t> rgba(size_t(sl.width) * sl.height * 4u);
+      for (uint32_t y = 0; y < sl.height; ++y) {
+        const uint8_t* s = data + size_t(y) * sl.stride;
+        uint8_t* d = rgba.data() + size_t(y) * sl.width * 4u;
+        for (uint32_t x = 0; x < sl.width; ++x, s += 4, d += 4) {
+          d[0] = sl.bgra ? s[2] : s[0];
+          d[1] = s[1];
+          d[2] = sl.bgra ? s[0] : s[2];
+          d[3] = 255;
+        }
+      }
+      sl.grab(sl.grab_user, sl.width, sl.height, rgba.data());
+      sl.grab = nullptr;
+    }
+    if (sl.burst) {
+      Job job{std::vector<uint8_t>(data, data + bytes), sl.width, sl.height, sl.stride, sl.frame, sl.micros, sl.bgra};
+      {
+        std::lock_guard lk{g_jobMutex};
+        g_jobs.push_back(std::move(job));
+      }
+      g_jobCv.notify_one();
+    }
+  }
+  if (ok)
+    sl.buffer.Unmap();
+  sl.state = 0;
+}
+
 void after_submit() {
   for (Slot& sl : g_slots) {
     if (sl.state.load() != 1)
       continue;
     sl.state = 2;
-    Slot* p = &sl;
     sl.buffer.MapAsync(wgpu::MapMode::Read, 0, uint64_t(sl.stride) * sl.height, wgpu::CallbackMode::AllowSpontaneous,
-                       [p](wgpu::MapAsyncStatus status, wgpu::StringView) {
-                         if (status == wgpu::MapAsyncStatus::Success) {
-                           const auto* data = static_cast<const uint8_t*>(
-                               p->buffer.GetConstMappedRange(0, uint64_t(p->stride) * p->height));
-                           if (p->grab != nullptr) {
-                             // Tight RGBA8 copy for the on-demand grab.
-                             std::vector<uint8_t> rgba(size_t(p->width) * p->height * 4u);
-                             for (uint32_t y = 0; y < p->height; ++y) {
-                               const uint8_t* s = data + size_t(y) * p->stride;
-                               uint8_t* d = rgba.data() + size_t(y) * p->width * 4u;
-                               for (uint32_t x = 0; x < p->width; ++x, s += 4, d += 4) {
-                                 d[0] = p->bgra ? s[2] : s[0];
-                                 d[1] = s[1];
-                                 d[2] = p->bgra ? s[0] : s[2];
-                                 d[3] = 255;
-                               }
-                             }
-                             p->grab(p->grab_user, p->width, p->height, rgba.data());
-                             p->grab = nullptr;
-                           }
-                           if (p->burst) {
-                             Job job{std::vector<uint8_t>(data, data + size_t(p->stride) * p->height), p->width,
-                                     p->height, p->stride, p->frame, p->micros, p->bgra};
-                             {
-                               std::lock_guard lk{g_jobMutex};
-                               g_jobs.push_back(std::move(job));
-                             }
-                             g_jobCv.notify_one();
-                           }
-                           p->buffer.Unmap();
-                         }
-                         p->state = 0;
+                       [p = &sl](wgpu::MapAsyncStatus status, wgpu::StringView) {
+                         gfx::after_callback([p, ok = status == wgpu::MapAsyncStatus::Success] { take_slot(*p, ok); });
                        });
   }
 }

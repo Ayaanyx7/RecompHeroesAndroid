@@ -291,6 +291,10 @@ GeometryMark geometry_mark();
 void keep_geometry(const GeometryMark& mark);
 void render_pass(const wgpu::RenderPassEncoder& pass, uint32_t idx);
 void after_submit() noexcept;
+// For Dawn callbacks that have to read or unmap a buffer: `work` runs once ProcessEvents has returned.
+// Inside a callback Dawn holds that event, and another thread in Queue::Submit holds the device and waits
+// for the event: a call into Dawn from there locks both threads for good (the picture freezes).
+void after_callback(std::function<void()> work);
 // El present que codifica ahora el worker va al hilo de envío (SH_SUBMIT_THREAD, render_worker).
 bool submit_async() noexcept;
 // SH_GPU_TIME=1 (medición): tiempo de GPU por present en el log.

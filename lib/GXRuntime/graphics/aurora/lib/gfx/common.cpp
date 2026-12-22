@@ -381,11 +381,35 @@ static void prune_present_times(PresentClock::time_point now) {
   }
 }
 
+// Never destroyed: Dawn may still call back while the process ends.
+struct AfterCallbacks {
+  std::mutex mutex;
+  std::vector<std::function<void()>> work;
+};
+static AfterCallbacks& after_callbacks() {
+  static auto* s = new AfterCallbacks;
+  return *s;
+}
+
+void after_callback(std::function<void()> work) {
+  auto& a = after_callbacks();
+  std::lock_guard lock{a.mutex};
+  a.work.push_back(std::move(work));
+}
+
 static void process_events() {
   ZoneScopedN("ProcessEvents");
   if (g_instance) {
     g_instance.ProcessEvents();
   }
+  std::vector<std::function<void()>> work;
+  {
+    auto& a = after_callbacks();
+    std::lock_guard lock{a.mutex};
+    work.swap(a.work);
+  }
+  for (const auto& w : work)
+    w();
 }
 
 static void enqueue_process_events() {

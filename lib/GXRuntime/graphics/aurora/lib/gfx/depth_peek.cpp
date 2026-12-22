@@ -2,6 +2,7 @@
 
 #include "../dolphin/vi/vi_internal.hpp"
 #include "../gx/gx.hpp"
+#include "../gfx/common.hpp"
 #include "../gfx/render_worker.hpp"
 #include "../webgpu/gpu.hpp"
 #include "../webgpu/gpu_prof.hpp"
@@ -11,6 +12,7 @@
 #include <chrono>
 #include <mutex>
 #include <string>
+#include <string_view>
 
 #include <magic_enum.hpp>
 #include <tracy/Tracy.hpp>
@@ -285,9 +287,12 @@ Slot* find_available_slot(uint32_t width, uint32_t height) {
   return nullptr;
 }
 
-void complete_slot(size_t slotIdx, wgpu::MapAsyncStatus status, wgpu::StringView message) {
+void complete_slot(size_t slotIdx, wgpu::MapAsyncStatus status, std::string_view message) {
   std::lock_guard lock{g_mutex};
   auto& slot = g_slots[slotIdx];
+  if (!slot.readbackBuffer) {
+    return;  // shut down since
+  }
   if (status == wgpu::MapAsyncStatus::Success) {
     const auto valueCount = static_cast<size_t>(slot.width) * static_cast<size_t>(slot.height);
     const auto* mapped =
@@ -453,7 +458,9 @@ void after_submit() noexcept {
     pending.readbackBuffer.MapAsync(
         wgpu::MapMode::Read, 0, pending.byteSize, wgpu::CallbackMode::AllowSpontaneous,
         [slotIdx = pending.slotIdx](wgpu::MapAsyncStatus status, wgpu::StringView message) {
-          complete_slot(slotIdx, status, message);
+          after_callback([slotIdx, status, text = std::string(std::string_view(message))] {
+            complete_slot(slotIdx, status, text);
+          });
         });
   }
 }
