@@ -119,6 +119,8 @@ All of the game's PowerPC code (`main.dol` plus its 18 REL modules) is translate
 
 ## Controls
 
+<div align="center">
+
 | Game button | Keyboard | Xbox | PlayStation |
 |---|---|---|---|
 | Move | <img src="docs/img/buttons/kb_w.png" height="24" alt="W"> <img src="docs/img/buttons/kb_a.png" height="24" alt="A"> <img src="docs/img/buttons/kb_s.png" height="24" alt="S"> <img src="docs/img/buttons/kb_d.png" height="24" alt="D"> | Left stick | Left stick |
@@ -131,6 +133,8 @@ All of the game's PowerPC code (`main.dol` plus its 18 REL modules) is translate
 | <img src="docs/img/buttons/gc_r.png" height="24" alt="R"> | <img src="docs/img/buttons/kb_r.png" height="24" alt="R"> | <img src="docs/img/buttons/xb_rt.png" height="24" alt="RT"> | <img src="docs/img/buttons/ps_r2.png" height="24" alt="R2"> |
 | Start | <img src="docs/img/buttons/kb_enter.png" height="24" alt="Enter"> | Menu | Options |
 | Full screen | <img src="docs/img/buttons/kb_f11.png" height="24" alt="F11"> or <img src="docs/img/buttons/kb_alt.png" height="24" alt="Alt"> + <img src="docs/img/buttons/kb_enter.png" height="24" alt="Enter"> |  |  |
+
+</div>
 
 Default layout: the GameCube buttons go by position on your controller. Change any of them in **PC Settings > Controls**.
 
