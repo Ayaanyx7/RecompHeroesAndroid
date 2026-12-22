@@ -121,20 +121,21 @@ All of the game's PowerPC code (`main.dol` plus its 18 REL modules) is translate
 
 <div align="center">
 
-| Game button | Keyboard | Xbox | PlayStation |
-|---|---|---|---|
-| Move | <img src="docs/img/buttons/kb_w.png" height="24" alt="W"> <img src="docs/img/buttons/kb_a.png" height="24" alt="A"> <img src="docs/img/buttons/kb_s.png" height="24" alt="S"> <img src="docs/img/buttons/kb_d.png" height="24" alt="D"> | Left stick | Left stick |
-| <img src="docs/img/buttons/gc_a.png" height="24" alt="A"> | <img src="docs/img/buttons/kb_j.png" height="24" alt="J"> | <img src="docs/img/buttons/xb_a.png" height="24" alt="A"> | <img src="docs/img/buttons/ps_cross.png" height="24" alt="Cross"> |
-| <img src="docs/img/buttons/gc_b.png" height="24" alt="B"> | <img src="docs/img/buttons/kb_k.png" height="24" alt="K"> | <img src="docs/img/buttons/xb_x.png" height="24" alt="X"> | <img src="docs/img/buttons/ps_square.png" height="24" alt="Square"> |
-| <img src="docs/img/buttons/gc_x.png" height="24" alt="X"> | <img src="docs/img/buttons/kb_u.png" height="24" alt="U"> | <img src="docs/img/buttons/xb_b.png" height="24" alt="B"> | <img src="docs/img/buttons/ps_circle.png" height="24" alt="Circle"> |
-| <img src="docs/img/buttons/gc_y.png" height="24" alt="Y"> | <img src="docs/img/buttons/kb_i.png" height="24" alt="I"> | <img src="docs/img/buttons/xb_y.png" height="24" alt="Y"> | <img src="docs/img/buttons/ps_triangle.png" height="24" alt="Triangle"> |
-| <img src="docs/img/buttons/gc_z.png" height="24" alt="Z"> | <img src="docs/img/buttons/kb_q.png" height="24" alt="Q"> | <img src="docs/img/buttons/xb_rb.png" height="24" alt="RB"> | <img src="docs/img/buttons/ps_r1.png" height="24" alt="R1"> |
-| <img src="docs/img/buttons/gc_l.png" height="24" alt="L"> | <img src="docs/img/buttons/kb_e.png" height="24" alt="E"> | <img src="docs/img/buttons/xb_lt.png" height="24" alt="LT"> | <img src="docs/img/buttons/ps_l2.png" height="24" alt="L2"> |
-| <img src="docs/img/buttons/gc_r.png" height="24" alt="R"> | <img src="docs/img/buttons/kb_r.png" height="24" alt="R"> | <img src="docs/img/buttons/xb_rt.png" height="24" alt="RT"> | <img src="docs/img/buttons/ps_r2.png" height="24" alt="R2"> |
-| Start | <img src="docs/img/buttons/kb_enter.png" height="24" alt="Enter"> | Menu | Options |
-| Full screen | <img src="docs/img/buttons/kb_f11.png" height="24" alt="F11"> or <img src="docs/img/buttons/kb_alt.png" height="24" alt="Alt"> + <img src="docs/img/buttons/kb_enter.png" height="24" alt="Enter"> |  |  |
+| Keyboard | Xbox | PlayStation | GameCube |
+|:---:|:---:|:---:|:---:|
+| <img src="docs/img/buttons/kb_w.png" height="24" alt="W"> <img src="docs/img/buttons/kb_a.png" height="24" alt="A"> <img src="docs/img/buttons/kb_s.png" height="24" alt="S"> <img src="docs/img/buttons/kb_d.png" height="24" alt="D"> | <img src="docs/img/buttons/xb_ls.png" height="24" alt="Left stick"> | <img src="docs/img/buttons/ps_ls.png" height="24" alt="Left stick"> | <img src="docs/img/buttons/gc_stick.png" height="24" alt="Control stick"> |
+| <img src="docs/img/buttons/kb_j.png" height="24" alt="J"> | <img src="docs/img/buttons/xb_a.png" height="24" alt="A"> | <img src="docs/img/buttons/ps_cross.png" height="24" alt="Cross"> | <img src="docs/img/buttons/gc_a.png" height="24" alt="A"> |
+| <img src="docs/img/buttons/kb_k.png" height="24" alt="K"> | <img src="docs/img/buttons/xb_x.png" height="24" alt="X"> | <img src="docs/img/buttons/ps_square.png" height="24" alt="Square"> | <img src="docs/img/buttons/gc_b.png" height="24" alt="B"> |
+| <img src="docs/img/buttons/kb_u.png" height="24" alt="U"> | <img src="docs/img/buttons/xb_b.png" height="24" alt="B"> | <img src="docs/img/buttons/ps_circle.png" height="24" alt="Circle"> | <img src="docs/img/buttons/gc_x.png" height="24" alt="X"> |
+| <img src="docs/img/buttons/kb_i.png" height="24" alt="I"> | <img src="docs/img/buttons/xb_y.png" height="24" alt="Y"> | <img src="docs/img/buttons/ps_triangle.png" height="24" alt="Triangle"> | <img src="docs/img/buttons/gc_y.png" height="24" alt="Y"> |
+| <img src="docs/img/buttons/kb_q.png" height="24" alt="Q"> | <img src="docs/img/buttons/xb_rb.png" height="24" alt="RB"> | <img src="docs/img/buttons/ps_r1.png" height="24" alt="R1"> | <img src="docs/img/buttons/gc_z.png" height="24" alt="Z"> |
+| <img src="docs/img/buttons/kb_e.png" height="24" alt="E"> | <img src="docs/img/buttons/xb_lt.png" height="24" alt="LT"> | <img src="docs/img/buttons/ps_l2.png" height="24" alt="L2"> | <img src="docs/img/buttons/gc_l.png" height="24" alt="L"> |
+| <img src="docs/img/buttons/kb_r.png" height="24" alt="R"> | <img src="docs/img/buttons/xb_rt.png" height="24" alt="RT"> | <img src="docs/img/buttons/ps_r2.png" height="24" alt="R2"> | <img src="docs/img/buttons/gc_r.png" height="24" alt="R"> |
+| <img src="docs/img/buttons/kb_enter.png" height="24" alt="Enter"> | Menu | Options | START |
 
 </div>
+
+Full screen: <img src="docs/img/buttons/kb_f11.png" height="24" alt="F11"> or <img src="docs/img/buttons/kb_alt.png" height="24" alt="Alt"> + <img src="docs/img/buttons/kb_enter.png" height="24" alt="Enter">.
 
 Default layout: the GameCube buttons go by position on your controller. Change any of them in **PC Settings > Controls**.
 
