@@ -87,6 +87,7 @@ add_library(rcheevos STATIC ${SH_RCHEEVOS_SOURCES} lib/rcheevos/src/rc_client.c 
 target_include_directories(rcheevos PUBLIC lib/rcheevos/include lib/rcheevos/src/rhash PRIVATE lib/rcheevos/src)
 endif()
 
+if(NOT SH_ONLY_LIB)
 # ---- Disc export (user's own disc image -> game/) ----
 add_library(sh_disc STATIC common/disc_export.cpp)
 target_include_directories(sh_disc PUBLIC common)
@@ -96,6 +97,8 @@ if(NOT ANDROID)
 add_executable(shexport tools/shexport.cpp)
 target_link_libraries(shexport PRIVATE sh_disc)
 endif()
+endif()
+
 # ---- HeroesRecomp: static recompiler, Gekko PowerPC -> C++ ----
 add_executable(heroesrecomp
     recomp/main.cpp
