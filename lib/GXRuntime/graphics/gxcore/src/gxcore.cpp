@@ -1880,7 +1880,37 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
         const bool additive =
             bp_valid_[0x41] && (bp_regs_[0x41] & 1u) != 0u && ((bp_regs_[0x41] >> 5) & 7u) == 1u;
         const float oc = 0.5f * (ndc_min + ndc_max), od = std::fabs(oc);
-        if (ndc_min > -touch_edge && ndc_max < touch_edge && !additive && od > 0.3f) {
+        // A bar across the middle made of several pieces (the emerald chase's: middle, both ends, the
+        // filled part, the team's icon and the emerald running along it) stays in one: the middle is
+        // drawn first, and whatever touches it after that keeps the bar's plain 4:3 place.
+        struct CentreBar {
+          std::uint32_t frame;
+          float x0, x1, y0, y1;
+        };
+        static CentreBar s_bar{~0u, 0.f, 0.f, 0.f, 0.f};
+        const bool inside = ndc_min > -touch_edge && ndc_max < touch_edge && !additive;
+        const bool centre_piece = inside && od < 0.05f && ndc_max - ndc_min >= 1.f;
+        bool in_bar = false;
+        if (centre_piece || (inside && s_bar.frame == g_hud_frame && ndc_min < s_bar.x1 && ndc_max > s_bar.x0)) {
+          float y0 = 1e9f, y1 = -1e9f;
+          for (std::uint32_t v = 0; v < plan.vertex_count; ++v) {
+            const float* vx = plan.vertices.data() + static_cast<std::size_t>(v) * kVertexFloats;
+            std::uint32_t row = 0;
+            std::memcpy(&row, vx + 3, sizeof row);
+            if (row > 60u)
+              continue;
+            const float* m1 = c.transformmatrices[row + 1u];
+            const float ny = pr[2] * (m1[0] * vx[0] + m1[1] * vx[1] + m1[2] * vx[2] + m1[3]) + pr[3];
+            y0 = std::min(y0, ny), y1 = std::max(y1, ny);
+          }
+          if (centre_piece && y1 - y0 < 0.3f)
+            s_bar = {g_hud_frame, ndc_min, ndc_max, y0, y1};
+          else
+            in_bar = s_bar.frame == g_hud_frame && y0 < s_bar.y1 && y1 > s_bar.y0;
+        }
+        if (in_bar) {
+          oa = g_perspective_x_scale, ob = 0.f;
+        } else if (inside && od > 0.3f) {
           const float oxs = g_perspective_x_scale;
           const float edge = g_hud_area > 0.f ? std::min(1.f, oxs * g_hud_area * 0.75f) : 1.f;
           const float t = std::min(1.f, (od - 0.3f) / 0.1f), w = t * t * (3.f - 2.f * t);
