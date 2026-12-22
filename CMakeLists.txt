@@ -56,8 +56,10 @@ set(SH_PPC_DIR "" CACHE PATH "HeroesRecomp output directory (ppc/)")
 # ---- Native platform layer: GX renderer (WebGPU -> D3D12/Vulkan), input, audio ----
 set(BUILD_TESTING OFF CACHE BOOL "" FORCE)
 set(AURORA_ENABLE_DVD ON CACHE BOOL "" FORCE)   # pulls in nod (disc image reader)
-set(AURORA_DAWN_PROVIDER package CACHE STRING "" FORCE)
-set(AURORA_NOD_PROVIDER package CACHE STRING "" FORCE)
+if(ANDROID)
+    set(AURORA_DAWN_PROVIDER fetchcontent CACHE STRING "" FORCE)
+    set(AURORA_NOD_PROVIDER fetchcontent CACHE STRING "" FORCE)
+endif()
 set(AURORA_NOD_LINKAGE static CACHE STRING "" FORCE)
 set(AURORA_SDL3_PROVIDER vendor CACHE STRING "" FORCE)
 set(FETCHCONTENT_SOURCE_DIR_SDL "${CMAKE_CURRENT_SOURCE_DIR}/lib/SDL" CACHE PATH "" FORCE)
@@ -65,7 +67,7 @@ set(FETCHCONTENT_SOURCE_DIR_SDL "${CMAKE_CURRENT_SOURCE_DIR}/lib/SDL" CACHE PATH
 # CodeView line info so the sampling profiler can attribute lines.
 if(MSVC)
     add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:/arch:AVX2> $<$<COMPILE_LANGUAGE:C,CXX>:/Z7>)
-else()
+elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
     # Linux (Clang/GCC): AVX2 + FMA like /arch:AVX2, line tables only.
     if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
         set(SH_LINE_INFO -gline-tables-only)
@@ -88,6 +90,7 @@ add_library(sh_disc STATIC common/disc_export.cpp)
 target_include_directories(sh_disc PUBLIC common)
 target_link_libraries(sh_disc PUBLIC aurora::dvd)
 
+if(NOT ANDROID)
 add_executable(shexport tools/shexport.cpp)
 target_link_libraries(shexport PRIVATE sh_disc)
 
@@ -98,8 +101,17 @@ add_executable(heroesrecomp
     recomp/analysis.cpp
     recomp/emitter.cpp)
 target_include_directories(heroesrecomp PRIVATE recomp runtime/include)
+endif()
 
 # ---- The game ----
+set(SH_PREBUILT_PPC "${CMAKE_CURRENT_SOURCE_DIR}/prebuilt/${ANDROID_ABI}/libsh_ppc.a")
+if(ANDROID AND EXISTS "${SH_PREBUILT_PPC}")
+    add_library(sh_ppc STATIC IMPORTED GLOBAL)
+    set_target_properties(sh_ppc PROPERTIES IMPORTED_LOCATION "${SH_PREBUILT_PPC}")
+    set(SH_HAS_PPC TRUE)
+elseif(SH_PPC_DIR AND EXISTS "${SH_PPC_DIR}/ppc_config.h")
+    set(SH_HAS_PPC TRUE)
+
 if(SH_PPC_DIR AND EXISTS "${SH_PPC_DIR}/ppc_config.h")
     file(GLOB SH_PPC_SOURCES CONFIGURE_DEPENDS "${SH_PPC_DIR}/ppc_recomp.*.cpp")
     add_library(sh_ppc STATIC ${SH_PPC_SOURCES} "${SH_PPC_DIR}/ppc_func_mapping.cpp")
@@ -132,7 +144,7 @@ if(SH_PPC_DIR AND EXISTS "${SH_PPC_DIR}/ppc_config.h")
     endif()
 
 endif()
-if(SH_PPC_DIR AND EXISTS "${SH_PPC_DIR}/ppc_config.h" AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/runtime/src/main.cpp")
+if(SH_HAS_PPC AND EXISTS "${SH_PPC_DIR}/ppc_config.h" AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/runtime/src/main.cpp")
     set(SH_RUNTIME_SOURCES
         runtime/src/main.cpp
         runtime/src/memory.cpp
@@ -186,6 +198,9 @@ if(SH_PPC_DIR AND EXISTS "${SH_PPC_DIR}/ppc_config.h" AND EXISTS "${CMAKE_CURREN
         find_package(Threads REQUIRED)
     endif()
     function(sh_game_exe name)
+        if(ANDROID)
+            add_library(main SHARED ${SH_RUNTIME_SOURCES} ${ARGN})
+            target_link_libraries(main PRIVATE -Wl,--whole-archive sh_ppc -Wl,--no-whole-archive android log)
         if(WIN32)
             add_executable(${name} WIN32 ${SH_RUNTIME_SOURCES} ${ARGN})
         else()
@@ -220,9 +235,11 @@ if(SH_PPC_DIR AND EXISTS "${SH_PPC_DIR}/ppc_config.h" AND EXISTS "${CMAKE_CURREN
     sh_game_exe(SonicHeroes)
     # debugHeroes.exe: the same game with its test aids compiled in (SH_DEBUG_TOOLS: e.g. the
     # achievements' made-up list and unlock, SH_RA_FAKE*). Never packaged.
+    if(NOT ANDROID)
     option(SH_DEBUG_TOOLS "Also build debugHeroes (test aids)" ON)
     if(SH_DEBUG_TOOLS)
         sh_game_exe(debugHeroes)
         target_compile_definitions(debugHeroes PRIVATE SH_DEBUG_TOOLS=1)
     endif()
+endif()
 endif()
