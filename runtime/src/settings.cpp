@@ -188,7 +188,7 @@ const char kDefaultIni[] =
     "menu_keep_bgm = false\n"
     "; retroachievements: RetroAchievements: inicia sesion, cuenta logros y muestra avisos\n"
     ";   (false: sin conexion, aunque haya una sesion guardada)\n"
-    "retroachievements = false\n"
+    "retroachievements = true\n"
     "; ach_popup: aviso de logro: 0 completo, 1 reducido, 2 minimalista, 3 desactivado\n"
     "ach_popup = 0\n"
     "; ach_volume: volumen de los sonidos del aviso de logro 0-100 (sobre el de los efectos)\n"

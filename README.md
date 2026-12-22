@@ -87,7 +87,7 @@ All of the game's PowerPC code (`main.dol` plus its 18 REL modules) is translate
 - **Sound:** per-category volumes (music, effects, voices and videos).
 - **Language:** game language (written to the console's SRAM, as the game expects).
 - **Mods:** turn each installed mod on or off. A warning appears when a change needs a restart.
-- **Achievements:** RetroAchievements sign-in and popup options (off by default).
+- **Achievements:** RetroAchievements on or off, popup style and volume.
 
 ### Other tab
 - **Cheats** (off by default): F4 free camera, F12 full Team Blast gauge, F5 instant stage clear, F10 hide HUD, rings always at 999, moon jump, endless flight, and endless boost and time in special stages.
@@ -95,7 +95,7 @@ All of the game's PowerPC code (`main.dol` plus its 18 REL modules) is translate
 - **Fixes** for quirks of the original game, each one optional.
 
 ### RetroAchievements
-- Optional and off by default (casual mode only, no hardcore). Sign in from **Extra > Achievements** to see your achievement list with badges and details.
+- Optional (casual mode only, no hardcore): nothing connects until you sign in from **Extra > Achievements**, and it can be turned off in PC Settings. There you see your achievement list with badges and details.
 - On-screen popup when you earn an achievement: Full, Reduced, Minimal or Off, with its own volume. "Hold Up to view it" works in a stage, after a boss and at the goal.
 - Uses the game's own font from your disc, or the new ArchangelFont (derived from Russo One, OFL) with HD font.
 
