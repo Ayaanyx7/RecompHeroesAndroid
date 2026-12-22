@@ -1,0 +1,114 @@
+name: Setup SDL3 Android Scaffold
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  scaffold-android:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Clone SDL3 (release-3.4.4)
+        run: |
+          git clone --depth 1 --branch release-3.4.4 https://github.com/libsdl-org/SDL/tree/release-3.4.4 /tmp/SDL
+
+      - name: Copy & Clean SDL3 Android Template
+        run: |
+          rm -rf android
+          cp -r /tmp/SDL/android-project android
+          rm -rf android/app/jni/src
+          rm -rf android/app/jni/SDL
+
+      - name: Patch android/app/build.gradle
+        run: |
+          cat << 'EOF' > android/app/build.gradle
+          def buildAsLibrary = project.hasProperty('BUILD_AS_LIBRARY');
+          def buildAsApplication = !buildAsLibrary
+          if (buildAsApplication) {
+              apply plugin: 'com.android.application'
+          } else {
+              apply plugin: 'com.android.library'
+          }
+
+          android {
+              namespace "org.libsdl.app"
+              compileSdk 34
+
+              defaultConfig {
+                  if (buildAsApplication) {
+                      applicationId "com.heroesrecomp.android"
+                  }
+                  minSdk 29
+                  targetSdk 34
+                  versionCode 1
+                  versionName "1.0"
+
+                  ndk {
+                      abiFilters 'arm64-v8a'
+                  }
+
+                  externalNativeBuild {
+                      cmake {
+                          arguments "-DANDROID_STL=c++_shared",
+                                    "-DDAWN_ENABLE_VULKAN=ON",
+                                    "-DDAWN_ENABLE_D3D12=OFF",
+                                    "-DDAWN_ENABLE_DESKTOP_GL=OFF",
+                                    "-DDAWN_ENABLE_OPENGLES=OFF",
+                                    "-DDAWN_USE_GLFW=OFF",
+                                    "-DDAWN_BUILD_SAMPLES=OFF"
+                          cppFlags "-std=c++20 -O2"
+                      }
+                  }
+              }
+
+              buildTypes {
+                  release {
+                      minifyEnabled false
+                      proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+                  }
+              }
+
+              applicationVariants.all { variant ->
+                  tasks["merge${variant.name.capitalize()}Assets"]
+                      .dependsOn("externalNativeBuild${variant.name.capitalize()}")
+              }
+
+              if (!project.hasProperty('EXCLUDE_NATIVE_LIBS')) {
+                  sourceSets.main {
+                      jniLibs.srcDir 'libs'
+                  }
+                  externalNativeBuild {
+                      cmake {
+                          path '../../CMakeLists.txt'
+                          version '3.22.1'
+                      }
+                  }
+              }
+
+              lint {
+                  abortOnError false
+              }
+          }
+
+          dependencies {
+              implementation fileTree(include: ['*.jar'], dir: 'libs')
+          }
+          EOF
+
+      - name: Patch AndroidManifest.xml for Landscape
+        run: |
+          sed -i 's/android:label="@string\/app_name"/android:label="Sonic Heroes" android:screenOrientation="sensorLandscape"/g' android/app/src/main/AndroidManifest.xml
+
+      - name: Commit Android Folder to Repo
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@https://github.com"
+          git add android
+          git commit -m "Add configured SDL3 Android project scaffold"
+          git push
