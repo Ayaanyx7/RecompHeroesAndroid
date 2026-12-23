@@ -57,6 +57,9 @@ jobs:
         working-directory: android
         run: chmod +x gradlew
 
+      - name: Install host protoc
+        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
+        
       - name: Build Debug APK
         working-directory: android
         env:
