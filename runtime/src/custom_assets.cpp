@@ -149,14 +149,13 @@ PakFiles ReadPak(const char* file) {
     std::ifstream in(plat::ResourceDir() / file, std::ios::binary | std::ios::ate);
     if (!in) {
 #ifdef __ANDROID__
-        size_t sz = 0;
-        if (void* ptr = SDL_LoadFile(file, &sz)) {
-            std::vector<uint8_t> buf(static_cast<uint8_t*>(ptr), static_cast<uint8_t*>(ptr) + sz);
-            SDL_free(ptr);
-            if (!ParsePak(buf, files))
-                Log("%s: formato no valido o dañado", file);
-            Log("%s: %zu archivos", file, files.size());
-        }
+    size_t sz = 0;
+    if (void* ptr = SDL_LoadFile(file, &sz)) {
+        std::vector<uint8_t> buf((uint8_t*)ptr, (uint8_t*)ptr + sz);
+        SDL_free(ptr);
+        ParsePak(buf, files);
+        return files;
+    }
 #endif
         return files;
     }
