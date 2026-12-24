@@ -116,6 +116,7 @@ set(SH_PREBUILT_PPC "${CMAKE_CURRENT_SOURCE_DIR}/prebuilt/${ANDROID_ABI}/libsh_p
 if(ANDROID AND EXISTS "${SH_PREBUILT_PPC}")
     add_library(sh_ppc STATIC IMPORTED GLOBAL)
     set_target_properties(sh_ppc PROPERTIES IMPORTED_LOCATION "${SH_PREBUILT_PPC}")
+    target_include_directories(sh_ppc INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/prebuilt/include")
     set(SH_HAS_PPC TRUE)
 elseif(SH_PPC_DIR AND EXISTS "${SH_PPC_DIR}/ppc_config.h")
     set(SH_HAS_PPC TRUE)
