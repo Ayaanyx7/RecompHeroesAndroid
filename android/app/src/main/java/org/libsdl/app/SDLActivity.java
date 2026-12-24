@@ -785,8 +785,6 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
             SDLActivity.onNativeFileDialog(requestCode, filelist, -1);
             mFileDialogState = null;
         }
-    }
-
         if (requestCode == 9001 && resultCode == RESULT_OK && data != null && data.getData() != null) {
             String docId = android.provider.DocumentsContract.getTreeDocumentId(data.getData());
             String[] split = docId.split(":");
@@ -799,6 +797,7 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
             recreate();
             return;
         }
+    }
 
     // Called by JNI from SDL.
     public static void manualBackButton() {
