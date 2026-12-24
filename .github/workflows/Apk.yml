@@ -65,8 +65,9 @@ jobs:
         run: |
           pip install --quiet zstandard pillow
           mkdir -p android/app/src/main/assets
-          python3 tools/make_pak.py assets/pak android/app/src/main/assets/SonicHeroes.pak
-          python3 tools/make_pak.py assets/launcher android/app/src/main/assets/Launcher.pak
+          python3 tools/make_pak.py android/app/src/main/assets/SonicHeroes.pak assets/pak
+          python3 tools/make_pak.py android/app/src/main/assets/Launcher.pak assets/launcher
+
 
       - name: Build Debug APK
         working-directory: android
