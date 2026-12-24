@@ -31,7 +31,9 @@ extern "C" {
 #else
 #include <SDL3/SDL_hints.h>
 #include <SDL3/SDL_init.h>
+#ifndef __ANDROID__
 #include <execinfo.h>
+#endif
 #include <signal.h>
 #include <strings.h>
 #include <unistd.h>
@@ -177,12 +179,14 @@ bool ResolveGuest(void*, u32 address, u32 size, DolGuestAddressSpace space, DolG
 // Call stack of the current thread into the log (abort / terminate: no exception record).
 #ifndef _WIN32
 void LogStack() {
+#ifndef __ANDROID__
     void* frames[48];
     const int n = backtrace(frames, 48);
     char** names = backtrace_symbols(frames, n);
     for (int i = 1; i < n; i++)
         Log("  #%d %s", i - 1, names ? names[i] : "?");
     std::free(names);
+#endif
 }
 #else
 void LogStack() {
