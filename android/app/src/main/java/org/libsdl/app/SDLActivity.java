@@ -317,8 +317,7 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
      * @return arguments for the native application.
      */
     protected String[] getArguments() {
-        String dir = getSharedPreferences("heroes_prefs", MODE_PRIVATE).getString("data_dir", "");
-        return dir.isEmpty() ? new String[0] : new String[] { dir };
+        return new String[0];
     }
 
     public static void initialize() {
@@ -351,18 +350,6 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
         Log.v(TAG, "onCreate()");
         super.onCreate(savedInstanceState);
 
-        if (android.os.Build.VERSION.SDK_INT >= 30 && !android.os.Environment.isExternalStorageManager()) {
-            Intent intent = new Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
-            intent.setData(Uri.parse("package:" + getPackageName()));
-            startActivity(intent);
-            return;
-        }
-        String savedDir = getSharedPreferences("heroes_prefs", MODE_PRIVATE).getString("data_dir", "");
-        if (savedDir.isEmpty()) {
-            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
-            startActivityForResult(intent, 9001);
-            return;
-        }
 
         /* Control activity re-creation */
         if (mSDLMainFinished || mActivityCreated) {
@@ -553,13 +540,6 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
     protected void onResume() {
         Log.v(TAG, "onResume()");
         super.onResume();
-
-        if (!mActivityCreated) {
-            if (android.os.Build.VERSION.SDK_INT < 30 || android.os.Environment.isExternalStorageManager()) {
-                recreate();
-            }
-            return;
-        }
 
         if (mHIDDeviceManager != null) {
             mHIDDeviceManager.setFrozen(false);
@@ -784,18 +764,6 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
             // TODO: Detect the file MIME type and pass the filter value accordingly.
             SDLActivity.onNativeFileDialog(requestCode, filelist, -1);
             mFileDialogState = null;
-        }
-        if (requestCode == 9001 && resultCode == RESULT_OK && data != null && data.getData() != null) {
-            String docId = android.provider.DocumentsContract.getTreeDocumentId(data.getData());
-            String[] split = docId.split(":");
-            String base = "primary".equalsIgnoreCase(split[0])
-                ? android.os.Environment.getExternalStorageDirectory().getAbsolutePath()
-                : "/storage/" + split[0];
-            String fullPath = split.length > 1 ? base + "/" + split[1] : base;
-            getSharedPreferences("heroes_prefs", MODE_PRIVATE).edit().putString("data_dir", fullPath).apply();
-            mActivityCreated = false;
-            recreate();
-            return;
         }
     }
 
@@ -2259,4 +2227,3 @@ class SDLClipboardHandler implements
         SDLActivity.onNativeClipboardChanged();
     }
 }
-
