@@ -33,7 +33,6 @@ android {
                           "-DDAWN_ENABLE_OPENGLES=OFF",
                           "-DDAWN_USE_GLFW=OFF",
                           "-DDAWN_BUILD_SAMPLES=OFF"
-                          "-DPROTOC_EXECUTABLE=/usr/bin/protoc"
                 cppFlags "-std=c++20 -O2"
             }
         }
