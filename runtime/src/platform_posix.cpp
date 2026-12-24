@@ -3,6 +3,9 @@
 
 #include <SDL3/SDL_messagebox.h>
 
+#ifdef __ANDROID__
+#include <sys/syscall.h>
+#endif
 #include <iconv.h>
 #include <pthread.h>
 #include <sys/resource.h>
@@ -43,7 +46,11 @@ uint8_t* ReserveGuest(uint32_t ram) {
     if (p == MAP_FAILED)
         return nullptr;
     auto* base = (uint8_t*)p;
+#ifdef __ANDROID__
+    const int fd = static_cast<int>(syscall(__NR_memfd_create, "sh_guest_ram", MFD_CLOEXEC));
+#else
     const int fd = memfd_create("sh_guest_ram", MFD_CLOEXEC);
+#endif
     bool ok = fd >= 0 && ftruncate(fd, ram) == 0;
     for (const uint64_t view : {0x80000000ull, 0xC0000000ull})
         ok = ok && mmap(base + view, ram, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, fd, 0) != MAP_FAILED;
