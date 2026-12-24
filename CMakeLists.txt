@@ -60,7 +60,6 @@ set(AURORA_ENABLE_DVD ON CACHE BOOL "" FORCE)   # pulls in nod (disc image reade
 if(ANDROID)
     set(AURORA_DAWN_PROVIDER package CACHE STRING "" FORCE)
     set(AURORA_NOD_PROVIDER vendor CACHE STRING "" FORCE)
-    endif()
 endif()
 set(AURORA_NOD_LINKAGE static CACHE STRING "" FORCE)
 set(AURORA_SDL3_PROVIDER vendor CACHE STRING "" FORCE)
