@@ -111,16 +111,16 @@ jobs:
             -DSH_PPC_DIR="$PWD/ppc"
           cmake --build build-android-lib --target sh_ppc -j$(nproc)
 
-      - name: Commit libsh_ppc.a to private repo
+      - name: Commit libsh_ppc.a and headers to private repo
         run: |
-          "$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" --strip-debug build-android-lib/libsh_ppc.a
-          mkdir -p egg-repo/prebuilt/arm64-v8a
-          cp build-android-lib/libsh_ppc.a egg-repo/prebuilt/arm64-v8a/libsh_ppc.a
+          mkdir -p egg-repo/prebuilt/arm64-v8a egg-repo/prebuilt/include
+          cp build-android-lib/libsh_ppc.a egg-repo/prebuilt/arm64-v8a/
+          cp ppc/*.h egg-repo/prebuilt/include/
           cd egg-repo
           git lfs install
           git lfs track "*.a"
           git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add .gitattributes prebuilt/arm64-v8a/libsh_ppc.a
-          git commit -m "chore: update prebuilt arm64-v8a libsh_ppc.a" || echo "No changes to commit"
+          git config user.email "github-actions[bot]@https://github.com"
+          git add .gitattributes prebuilt/
+          git commit -m "chore: update prebuilt lib and headers" || true
           git push
