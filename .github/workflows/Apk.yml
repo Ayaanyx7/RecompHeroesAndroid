@@ -59,7 +59,6 @@ jobs:
 
       - name: Install host protoc & Rust Android target
         run: |
-          sudo apt-get update && sudo apt-get install -y protobuf-compiler
           rustup target add aarch64-linux-android
         
       - name: Build Debug APK
