@@ -79,6 +79,9 @@ elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
                         "$<$<COMPILE_LANGUAGE:C,CXX>:${SH_LINE_INFO}>")
 endif()
 add_subdirectory(lib/GXRuntime EXCLUDE_FROM_ALL)
+if(TARGET aurora_core AND TARGET zstd::libzstd)
+    target_link_libraries(aurora_core PRIVATE zstd::libzstd)
+endif()
 
 # ---- RetroAchievements client (rcheevos v12.5.0, MIT; lib/rcheevos/VENDORED.txt) ----
 file(GLOB SH_RCHEEVOS_SOURCES lib/rcheevos/src/rcheevos/*.c lib/rcheevos/src/rapi/*.c)
