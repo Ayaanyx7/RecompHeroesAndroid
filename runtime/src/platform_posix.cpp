@@ -8,7 +8,9 @@
 #include <sys/resource.h>
 #include <sys/mman.h>
 #include <time.h>
+#ifndef __ANDROID__
 #include <ucontext.h>
+#endif
 #include <unistd.h>
 #include <cerrno>
 #if defined(__has_feature)
@@ -51,6 +53,63 @@ uint8_t* ReserveGuest(uint32_t ram) {
 }
 
 // ---- Fibers: ucontext on an mmap'd stack with a guard page below it.
+#ifdef __ANDROID__
+namespace {
+struct Fiber {
+    std::mutex m;
+    std::condition_variable cv;
+    bool run = false;
+    bool stop = false;
+};
+thread_local Fiber* cur_fiber = nullptr;
+}  // namespace
+
+void* FiberFromThread() {
+    auto* f = new Fiber();
+    f->run = true;
+    cur_fiber = f;
+    return f;
+}
+
+void* FiberCreate(size_t, void (*fn)(void*), void* arg) {
+    auto* f = new Fiber();
+    std::thread([f, fn, arg] {
+        std::unique_lock lk(f->m);
+        f->cv.wait(lk, [f] { return f->run || f->stop; });
+        if (f->stop) {
+            delete f;
+            return;
+        }
+        lk.unlock();
+        fn(arg);
+        std::abort();
+    }).detach();
+    return f;
+}
+
+void FiberSwitch(void* target) {
+    auto* prev = cur_fiber;
+    auto* next = static_cast<Fiber*>(target);
+    cur_fiber = next;
+    {
+        std::lock_guard lk(next->m);
+        next->run = true;
+    }
+    next->cv.notify_one();
+    std::unique_lock lk(prev->m);
+    prev->run = false;
+    prev->cv.wait(lk, [prev] { return prev->run; });
+}
+
+void FiberDelete(void* target) {
+    auto* f = static_cast<Fiber*>(target);
+    {
+        std::lock_guard lk(f->m);
+        f->stop = true;
+    }
+    f->cv.notify_one();
+}
+#else
 namespace {
 struct Fiber {
     ucontext_t ctx{};
@@ -128,6 +187,7 @@ void FiberDelete(void* fiber) {
 #endif
     delete f;
 }
+#endif
 
 // ---- Clock and idle.
 uint64_t Ticks() {
