@@ -911,10 +911,14 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
 
   {
     wgpu::Limits supportedLimits{};
+    wgpu::CompatibilityModeLimits supportedCompatLimits{};
+    supportedLimits.nextInChain = &supportedCompatLimits;
     g_adapter.GetLimits(&supportedLimits);
+    supportedLimits.nextInChain = nullptr;
+
     wgpu::CompatibilityModeLimits compatibilityModeLimits{wgpu::CompatibilityModeLimits::Init{
-        .maxStorageBuffersInVertexStage = 2,
-        .maxStorageBuffersInFragmentStage = 2,
+        .maxStorageBuffersInVertexStage = std::min(2u, supportedCompatLimits.maxStorageBuffersInVertexStage),
+        .maxStorageBuffersInFragmentStage = std::min(2u, supportedCompatLimits.maxStorageBuffersInFragmentStage),
     }};
     const wgpu::Limits requiredLimits{
         .nextInChain = &compatibilityModeLimits,
@@ -927,7 +931,7 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
                                                                             : supportedLimits.maxTextureDimension3D,
         .maxTextureArrayLayers = supportedLimits.maxTextureArrayLayers == 0 ? WGPU_LIMIT_U32_UNDEFINED
                                                                             : supportedLimits.maxTextureArrayLayers,
-        .maxStorageBuffersPerShaderStage = 2,
+        .maxStorageBuffersPerShaderStage = std::min(2u, supportedLimits.maxStorageBuffersPerShaderStage),
         .minUniformBufferOffsetAlignment =
             supportedLimits.minUniformBufferOffsetAlignment < 64 ? 64 : supportedLimits.minUniformBufferOffsetAlignment,
         .minStorageBufferOffsetAlignment =
