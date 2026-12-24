@@ -61,11 +61,12 @@ jobs:
         run: |
           rustup target add aarch64-linux-android
 
-      - name: Build SonicHeroes.pak into APK assets
+      - name: Build .pak files into APK assets
         run: |
           pip install --quiet zstandard pillow
           mkdir -p android/app/src/main/assets
           python3 tools/make_pak.py assets/pak android/app/src/main/assets/SonicHeroes.pak
+          python3 tools/make_pak.py assets/launcher android/app/src/main/assets/Launcher.pak
 
       - name: Build Debug APK
         working-directory: android
