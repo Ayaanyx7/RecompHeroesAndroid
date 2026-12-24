@@ -60,7 +60,13 @@ jobs:
       - name: Install host protoc & Rust Android target
         run: |
           rustup target add aarch64-linux-android
-        
+
+      - name: Build SonicHeroes.pak into APK assets
+        run: |
+          pip install --quiet zstandard pillow
+          mkdir -p android/app/src/main/assets
+          python3 tools/make_pak.py assets/pak android/app/src/main/assets/SonicHeroes.pak
+
       - name: Build Debug APK
         working-directory: android
         env:
