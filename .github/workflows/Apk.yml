@@ -21,11 +21,11 @@ jobs:
           ssh-key: ${{ secrets.EGG_SSH_KEY }}
           path: egg-repo
 
-      - name: Copy prebuilt libsh_ppc.a
+      - name: Copy prebuilt libsh_ppc.a and headers
         run: |
-          mkdir -p prebuilt/arm64-v8a
-          cp egg-repo/prebuilt/arm64-v8a/libsh_ppc.a prebuilt/arm64-v8a/libsh_ppc.a
-          ls -lh prebuilt/arm64-v8a/libsh_ppc.a
+          mkdir -p prebuilt/arm64-v8a prebuilt/include
+          cp egg-repo/prebuilt/arm64-v8a/libsh_ppc.a prebuilt/arm64-v8a/
+          cp egg-repo/prebuilt/include/*.h prebuilt/include/
 
       - name: Clone SDL3 (release-3.4.4)
         run: |
