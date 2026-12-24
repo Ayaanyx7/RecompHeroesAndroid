@@ -243,12 +243,21 @@ void SleepMs(unsigned ms) { std::this_thread::sleep_for(std::chrono::millisecond
 void TimerResolution1ms() {}
 unsigned long ThreadId() { return (unsigned long)gettid(); }
 
+namespace {
+std::vector<std::string> g_args;
+}
+
 // ---- Files and environment.
 std::filesystem::path ResourceDir() {
+#ifdef __ANDROID__
+    if (g_args.size() > 1 && !g_args[1].empty())
+        return std::filesystem::path(g_args[1]);
+#endif
     std::error_code ec;
     const auto exe = std::filesystem::read_symlink("/proc/self/exe", ec);
     return ec ? std::filesystem::current_path() : exe.parent_path();
 }
+
 // Started by RecompLauncher: RECOMPLAUNCHER set, or a launcher install (see LauncherGameDir).
 bool FromRecompLauncher() {
     const char* v = std::getenv("RECOMPLAUNCHER");
@@ -288,6 +297,10 @@ std::filesystem::path LauncherGameDir() {
     return dir;
 }
 std::filesystem::path ExeDir() {
+#ifdef __ANDROID__
+    if (g_args.size() > 1 && !g_args[1].empty())
+        return std::filesystem::path(g_args[1]);
+#endif
     if (auto d = LauncherGameDir(); !d.empty())
         return d;
     // AppImage: the runtime mounts the image read-only and sets APPIMAGE to the .AppImage file.
@@ -298,6 +311,7 @@ std::filesystem::path ExeDir() {
     }
     return ResourceDir();
 }
+
 std::filesystem::path UserDataDir() {
     if (auto d = LauncherGameDir(); !d.empty())
         return d / "cache" / "shaders";  // custom_assets' CacheDir is cache/generated beside it
@@ -364,9 +378,6 @@ std::filesystem::path FstName(const std::string& name) {
     return std::filesystem::path(out);
 }
 
-namespace {
-std::vector<std::string> g_args;
-}
 const std::vector<std::string>& Args() { return g_args; }
 void SetArgs(int argc, char** argv) {
     g_args.clear();
