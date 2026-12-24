@@ -67,8 +67,26 @@ struct Fiber {
     std::condition_variable cv;
     bool run = false;
     bool stop = false;
+    void (*entry)(void*) = nullptr;
+    void* arg = nullptr;
 };
+// The fiber that this host thread is. Set once per thread.
 thread_local Fiber* cur_fiber = nullptr;
+
+void* FiberThread(void* p) {
+    auto* f = static_cast<Fiber*>(p);
+    cur_fiber = f;
+    {
+        std::unique_lock lk(f->m);
+        f->cv.wait(lk, [f] { return f->run || f->stop; });
+    }
+    if (f->stop) {
+        delete f;
+        return nullptr;
+    }
+    f->entry(f->arg);
+    std::abort();
+}
 }  // namespace
 
 void* FiberFromThread() {
@@ -78,42 +96,46 @@ void* FiberFromThread() {
     return f;
 }
 
-void* FiberCreate(size_t, void (*fn)(void*), void* arg) {
+void* FiberCreate(size_t stack_size, void (*fn)(void*), void* arg) {
     auto* f = new Fiber();
-    std::thread([f, fn, arg] {
-        std::unique_lock lk(f->m);
-        f->cv.wait(lk, [f] { return f->run || f->stop; });
-        if (f->stop) {
-            delete f;
-            return;
-        }
-        lk.unlock();
-        fn(arg);
-        std::abort();
-    }).detach();
+    f->entry = fn;
+    f->arg = arg;
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+    pthread_attr_setstacksize(&attr, stack_size);
+    pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+    pthread_t thread;
+    const int err = pthread_create(&thread, &attr, FiberThread, f);
+    pthread_attr_destroy(&attr);
+    if (err != 0) {
+        delete f;
+        return nullptr;
+    }
     return f;
 }
 
 void FiberSwitch(void* target) {
-    auto* prev = cur_fiber;
+    Fiber* self = cur_fiber;
     auto* next = static_cast<Fiber*>(target);
-    cur_fiber = next;
+    if (next == self)
+        return;
+    {
+        std::lock_guard lk(self->m);
+        self->run = false;  // before waking next, which may switch straight back
+    }
     {
         std::lock_guard lk(next->m);
         next->run = true;
+        next->cv.notify_one();
     }
-    next->cv.notify_one();
-    std::unique_lock lk(prev->m);
-    prev->run = false;
-    prev->cv.wait(lk, [prev] { return prev->run; });
+    std::unique_lock lk(self->m);
+    self->cv.wait(lk, [self] { return self->run; });
 }
 
 void FiberDelete(void* target) {
     auto* f = static_cast<Fiber*>(target);
-    {
-        std::lock_guard lk(f->m);
-        f->stop = true;
-    }
+    std::lock_guard lk(f->m);
+    f->stop = true;
     f->cv.notify_one();
 }
 #else
