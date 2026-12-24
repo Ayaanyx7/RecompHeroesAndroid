@@ -67,6 +67,8 @@
 
          An example Java class can be found in README-android.md
     -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+    
     <application android:label="Sonic Heroes" android:screenOrientation="sensorLandscape"
         android:icon="@mipmap/ic_launcher"
         android:allowBackup="true"
