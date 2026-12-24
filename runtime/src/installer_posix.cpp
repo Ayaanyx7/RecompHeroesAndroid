@@ -379,6 +379,11 @@ struct Launcher {
     }
 
     void Browse() {
+#ifdef __ANDROID__
+        image = FallbackImage();
+        SetDiscStatus();
+        return;
+#endif
         if (dialog_open)
             return;
         static const SDL_DialogFileFilter kFilters[] = {
