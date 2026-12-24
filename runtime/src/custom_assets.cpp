@@ -145,17 +145,28 @@ void EnsureGdiplus() {
 // SonicHeroes.pak (assets/pak/) and Launcher.pak (assets/launcher/): obfuscated, zstd-compressed
 // files (format in pak.cpp, built by tools/make_pak.py).
 PakFiles ReadPak(const char* file) {
-        PakFiles files;
-        std::ifstream in(plat::ResourceDir() / file, std::ios::binary | std::ios::ate);
-        if (!in)
-            return files;
-        std::vector<uint8_t> all(size_t(in.tellg()));
-        in.seekg(0);
-        in.read(reinterpret_cast<char*>(all.data()), std::streamsize(all.size()));
-        if (!ParsePak(all, files))
-            Log("%s: formato no valido o dañado", file);
-        Log("%s: %zu archivos", file, files.size());
+    PakFiles files;
+    std::ifstream in(plat::ResourceDir() / file, std::ios::binary | std::ios::ate);
+    if (!in) {
+#ifdef __ANDROID__
+        size_t sz = 0;
+        if (void* ptr = SDL_LoadFile(file, &sz)) {
+            std::vector<uint8_t> buf(static_cast<uint8_t*>(ptr), static_cast<uint8_t*>(ptr) + sz);
+            SDL_free(ptr);
+            if (!ParsePak(buf, files))
+                Log("%s: formato no valido o dañado", file);
+            Log("%s: %zu archivos", file, files.size());
+        }
+#endif
         return files;
+    }
+    std::vector<uint8_t> all(size_t(in.tellg()));
+    in.seekg(0);
+    in.read(reinterpret_cast<char*>(all.data()), std::streamsize(all.size()));
+    if (!ParsePak(all, files))
+        Log("%s: formato no valido o dañado", file);
+    Log("%s: %zu archivos", file, files.size());
+    return files;
 }
 
 const PakFiles& Pak() {
