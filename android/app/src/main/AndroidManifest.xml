@@ -43,7 +43,7 @@
     <application
         android:appCategory="game"
         android:label="Sonic Heroes"
-        android:icon="@mipmap/ic_launcher"
+        android:icon="@drawable/icon"
         android:allowBackup="true"
         android:theme="@style/AppTheme"
         android:requestLegacyExternalStorage="true"
