@@ -41,6 +41,7 @@ android {
     buildTypes {
         release {
             signingConfig signingConfigs.debug  // installable without a private keystore
+            externalNativeBuild { cmake { arguments "-DCMAKE_BUILD_TYPE=Release" } }
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

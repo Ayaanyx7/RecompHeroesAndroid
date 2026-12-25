@@ -258,6 +258,7 @@ void SiLatchPads() {
         PADSetMenuScheme(menu ? 0xFu | (front ? PAD_MENU_ENTER_START : 0u) : pause ? PAD_MENU_ADD_KEYS : 0u);
         dol_platform_pad_read(pads);
 #ifdef __ANDROID__
+        ApplyTouchResolution();
         if (const TouchPad t = ReadTouchPad(); t.buttons || t.x || t.y || t.cx || t.cy || pads[0].error != 0) {
             pads[0].error = 0;  // the touch screen is always a connected player 1
             pads[0].button |= t.buttons;

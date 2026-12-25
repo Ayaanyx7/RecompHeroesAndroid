@@ -6,3 +6,4 @@ struct TouchPad {
     int8_t x, y, cx, cy;
 };
 TouchPad ReadTouchPad();
+void ApplyTouchResolution();  // game thread
