@@ -5,6 +5,9 @@
 #include <cstdlib>
 #include <string>
 #include <chrono>
+#ifdef __ANDROID__
+#include "touch_android.h"
+#endif
 #include "runtime.h"
 #include <dolphin/pad.h>
 
@@ -254,6 +257,16 @@ void SiLatchPads() {
         PADSetMenuButtonStyle(g_settings.button_style);  // Back on West with the GameCube layout
         PADSetMenuScheme(menu ? 0xFu | (front ? PAD_MENU_ENTER_START : 0u) : pause ? PAD_MENU_ADD_KEYS : 0u);
         dol_platform_pad_read(pads);
+#ifdef __ANDROID__
+        if (const TouchPad t = ReadTouchPad(); t.buttons || t.x || t.y || t.cx || t.cy || pads[0].error != 0) {
+            pads[0].error = 0;  // the touch screen is always a connected player 1
+            pads[0].button |= t.buttons;
+            if (t.x || t.y) pads[0].stick_x = t.x, pads[0].stick_y = t.y;
+            if (t.cx || t.cy) pads[0].substick_x = t.cx, pads[0].substick_y = t.cy;
+            if (t.buttons & 0x40) pads[0].trigger_left = 255;
+            if (t.buttons & 0x20) pads[0].trigger_right = 255;
+        }
+#endif
         connected = ConnectedMask(pads);
         for (uint32_t ch = 0; ch < 4; ch++)
             g_host_pad_buttons[ch].store(pads[ch].button, std::memory_order_relaxed);
