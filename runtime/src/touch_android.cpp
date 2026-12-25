@@ -40,10 +40,10 @@ extern "C" JNIEXPORT void JNICALL Java_org_libsdl_app_TouchControls_nativeSetRes
 void ApplyTouchResolution() {
     const int lines = g_request.exchange(-1);
     if (lines < 0) {
-        g_lines = static_cast<int>(g_settings.internal_scale * 480.f + 0.5f);
+        g_lines = static_cast<int>(sh::g_settings.internal_scale * 480.f + 0.5f);
         return;
     }
-    g_settings.internal_scale = lines / 480.f;  // multiple of 480 lines, width follows the screen
-    VISetFrameBufferScale(g_settings.internal_scale);
-    SettingsSave();
+    sh::g_settings.internal_scale = lines / 480.f;  // multiple of 480 lines, width follows the screen
+    VISetFrameBufferScale(sh::g_settings.internal_scale);
+    sh::SettingsSave();
 }
