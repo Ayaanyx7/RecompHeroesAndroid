@@ -79,5 +79,5 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: HeroesRecomp-Android-Release
+          name: HeroesRecomp-Android-Debug
           path: android/app/build/outputs/apk/release/*.apk
