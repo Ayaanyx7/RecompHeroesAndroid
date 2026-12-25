@@ -48,6 +48,9 @@ public class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
     // Pinch events
     private final ScaleGestureDetector scaleGestureDetector;
 
+    // Implemented in Aurora's window.cpp
+    private static native void auroraNativeSetSurfaceReady(boolean ready);
+
     // Startup
     protected SDLSurface(Context context) {
         super(context);
@@ -103,6 +106,7 @@ public class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
     @Override
     public void surfaceDestroyed(SurfaceHolder holder) {
         Log.v("SDL", "surfaceDestroyed()");
+        auroraNativeSetSurfaceReady(false);
 
         // Transition to pause, if needed
         SDLActivity.mNextNativeState = SDLActivity.NativeState.PAUSED;
@@ -189,6 +193,7 @@ public class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
 
         /* If the surface has been previously destroyed by onNativeSurfaceDestroyed, recreate it here */
         SDLActivity.onNativeSurfaceChanged();
+        auroraNativeSetSurfaceReady(true);
 
         /* Surface is ready */
         mIsSurfaceReady = true;
