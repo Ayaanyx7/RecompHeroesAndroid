@@ -160,9 +160,6 @@ Next to the executable:
 
 Shader caches and achievement badges go to `%APPDATA%\HeroesRecomp\` (Linux: `~/.local/share/HeroesRecomp/`). Since 0.9.83 the AppData folder is `HeroesRecomp` instead of `Sonic Heroes`: on first launch the old `Sonic Heroes` folder is moved there automatically (if it cannot be moved, the old one is used).
 
-### The first time I enter a menu or stage it pauses for a moment.
-Graphics pipelines are compiled the first time they are needed. The last frame is held while that happens, and later runs load them from the cache.
-
 ### Why don't some mods work?
 Mods that replace `main.dol` or `.rel` files, or Gecko codes that insert assembly, change machine code. That code is recompiled ahead of time, so these mods cannot apply. The log says which ones were skipped.
 
