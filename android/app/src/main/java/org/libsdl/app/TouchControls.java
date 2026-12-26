@@ -16,8 +16,8 @@ public class TouchControls extends View {
     private static native int nativeGetResolution();
     private static native void nativeSetResolution(int lines);
 
-    private static final int[] LINES = {0, 1024, 768, 720, 576, 480};
-    private static final String[] LINE_NAMES = {"Native", "1024p", "768p", "720p", "576p", "480p"};
+    private static final int[] LINES = {0, 1024, 768, 720, 576, 480, 240, 180, 144, 120};
+    private static final String[] LINE_NAMES = {"Native", "1024p", "768p", "720p", "576p", "480p", "240p", "180p", "144p", "120p"};
     private static final float[] SIZES = {0.85f, 1f, 1.15f};
     private static final String[] SIZE_NAMES = {"Small", "Normal", "Large"};
     private static final float[] OPACITIES = {0.4f, 0.7f, 1f};
