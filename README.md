@@ -14,6 +14,9 @@
       <img src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" alt="Get it on RecompLauncher" height="48">
     </picture>
   </a>
+  <a href="https://recompa.app/port/sonic-heroes-recomp/">
+    <img src="https://recompa.app/badge-en.svg" alt="Available on Recompa" height="48">
+  </a>
 </p>
 
 <p align="center">
