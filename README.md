@@ -166,13 +166,6 @@ Mods that replace `main.dol` or `.rel` files, or Gecko codes that insert assembl
 ### How do I report a bug?
 Open an issue. Say where and when it happened, and attach `SonicHeroes.log`. If there is also a `renderer_errors.log` next to the executable, attach it too: it has the graphics errors that `SonicHeroes.log` does not.
 
-## Known Issues
-
-- Stage results screen in `16:9`: a thin seam can show where the two halves of a panel meet.
-- HUD problems on `16:9`: some HUD elements are misplaced or stretched. Working on those actively.
-- Graphics pipeline caches while playing, causing stutters and fps drops.
-- Check the issue tracker before reporting a new bug.
-
 ## Building
 
 ### Prerequisites
