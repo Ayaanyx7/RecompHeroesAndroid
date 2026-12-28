@@ -41,6 +41,11 @@
 
 namespace sh::plat {
 
+std::string Utf8(const std::filesystem::path& p) {
+    const auto u8 = p.u8string();
+    return std::string(reinterpret_cast<const char*>(u8.data()), u8.size());
+}
+
 // One memfd mapped twice over the reservation.
 uint8_t* ReserveGuest(uint32_t ram) {
     void* p = mmap(nullptr, 0x100000000ull, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
