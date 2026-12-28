@@ -124,7 +124,7 @@ Cuando el específico termina (paralelo, semilla), se usa el específico (más b
 - `--precompile` incluye los ubers (el cargador llama a `prepare_uber_pipeline` por fila): 435 vs 394 pipelines,
   1,8 s, dawn_cache 4,4 vs 2,1 MB. Arranque tras precompile igual con y sin uber (primer frame ~460 ms, ya
   existía: hitch de arranque aparte).
-- Test: `scratchpad/ubertest.ps1 -Mode force|none|hybrid` (copia exes, Seaside frío, errores, perf).
+- Test: modos force, none e hybrid en Seaside Hill con la caché fría (errores y rendimiento).
   Diff de capturas: `tools/burst_diff.py dirA dirB --every N --window K --out dir`.
 - Observado aparte: Seaside Hill sube ~6 texturas nuevas/frame (tex=821KB) incluso sin uber -> investigar.
 

@@ -14,7 +14,8 @@
   ],
   "start": {
     "program": ["SonicHeroes.exe", "SonicHeroes-x86_64.AppImage", "SonicHeroes"],
-    "args": ["--disc", "{input:game}"]
+    "args": ["--disc", "{input:game}"],
+    "opens": "game"
   },
   "config": [
     {
@@ -193,7 +194,15 @@
     { "id": "mods", "label": "Open Mods Folder", "help": "Dolphin texture packs and disc file mods.", "open": "mods" }
   ],
   "system": {
-    "windows": { "version": "10", "graphics": { "d3d12": "12" } },
-    "linux": { "glibc": "2.39", "graphics": { "vulkan": "1.1" } }
+    "windows": {
+      "version": "10",
+      "graphics": { "d3d12": "12" },
+      "minimum": { "os": "Windows 10 / 11, 64-bit", "gpu": "Direct3D 12 capable" }
+    },
+    "linux": { "glibc": "2.39", "graphics": { "vulkan": "1.1" } },
+    "minimum": {
+      "cpu": "Any 64-bit (x86-64)",
+      "storage": "~1.5 GB (exported game data plus the executable)"
+    }
   }
 }

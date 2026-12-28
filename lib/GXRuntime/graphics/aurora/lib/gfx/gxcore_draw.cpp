@@ -4,6 +4,7 @@
 #include "gxcore_draw.hpp"
 #include "pipeline_cache.hpp"
 #include "texture_replacement.hpp"
+#include "pack_stream.hpp"
 
 #include "../webgpu/gpu.hpp"
 #include "../gx/gx.hpp" // UseReversedZ + set_logical_viewport (substrate glue)
@@ -327,7 +328,11 @@ struct AddrSlot {
   std::vector<TextureKey> keys;  // oldest first
   static size_t keep(uint32_t bytes) { return bytes <= 16384u ? 24u : 4u; }
   void push(const TextureKey& k) {
-    if (keys.size() >= keep(k.size)) {
+    // Already here when its entry left the cache some other way (a texture pack lets go of a stage's images, the HD
+    // font reuses an atlas). A second copy per load filled the list, and the texture then evicted itself every frame.
+    if (const auto dup = std::find(keys.begin(), keys.end(), k); dup != keys.end()) {
+      keys.erase(dup);
+    } else if (keys.size() >= keep(k.size)) {
       if (const auto it = g_textureCache.find(keys.front()); it != g_textureCache.end()) {
         TextureHandle old = std::move(it->second);
         g_textureCache.erase(it);
@@ -339,6 +344,47 @@ struct AddrSlot {
   }
 };
 absl::flat_hash_map<uint32_t, AddrSlot> g_textureAddrKey;
+
+// Cached game textures waiting for their texture pack file (its registration id).
+absl::flat_hash_map<uint64_t, std::vector<TextureKey>> g_packWaiting;
+
+void clear_texture_cache() {
+  for (HdAtlasSlot& s : g_hdAtlas)
+    s = {};
+  g_texPool.clear();
+  g_textureCache.clear();
+  g_textureAddrKey.clear();
+  g_packWaiting.clear();
+}
+
+// Once per game frame: the pack textures that have arrived take the place of the game's, and those
+// dropped to save video memory leave the cache (loaded again if they are drawn again).
+void update_pack_textures() {
+  static std::vector<pack_stream::Finished> s_ready;
+  static std::vector<TextureHandle> s_evicted;
+  s_ready.clear();
+  s_evicted.clear();
+  pack_stream::frame(g_texSeq, s_ready, s_evicted);
+  for (auto& [id, handle] : s_ready) {
+    const auto waiting = g_packWaiting.find(id);
+    if (waiting == g_packWaiting.end())
+      continue;
+    if (handle)
+      for (const TextureKey& key : waiting->second)
+        if (const auto it = g_textureCache.find(key); it != g_textureCache.end()) {
+          TextureHandle own = std::move(it->second);
+          it->second = handle;
+          retire_texture(std::move(own));
+          ++gxc::g_pack_texture_hits;
+        }
+    g_packWaiting.erase(waiting);
+  }
+  if (!s_evicted.empty()) {
+    const absl::flat_hash_set<TextureHandle> evicted(s_evicted.begin(), s_evicted.end());
+    absl::erase_if(g_textureCache, [&](const auto& entry) { return evicted.contains(entry.second); });
+    s_evicted.clear();
+  }
+}
 TextureCacheStats g_textureCacheStats;
 
 // EFB copy-to-texture destinations (63/S16): dest guest address -> resolved EFB
@@ -907,11 +953,7 @@ void render(const DrawData& data, const wgpu::RenderPassEncoder& pass) {
 }
 
 void reset_texture_cache() {
-  for (HdAtlasSlot& s : g_hdAtlas)
-    s = {};
-  g_texPool.clear();
-  g_textureCache.clear();
-  g_textureAddrKey.clear();
+  clear_texture_cache();
   g_efbCopyTextures.clear();
   g_textureCacheStats = {};
 }
@@ -1093,6 +1135,49 @@ void geom_new_frame() {
         g.map.erase(it++);
       else
         ++it;
+    }
+  }
+}
+
+// Subtitle letters with the HD sheet bound (kSubtitleRow): the game's quads cut the accents, the round
+// tops and the last column. Each quad grows, in place and at the same scale, to the whole cell of
+// the HD sheet up, down and to the right, and its V moves to that sheet's taller rows.
+void grow_subtitle_quads(gxc::DrawPlan& plan) {
+  constexpr size_t F = gxc::kVertexFloats, U = 6, V = 7;  // raw texcoord 0
+  constexpr float kUp = 1.f / 256.f, kRow = 26.f, kRight = 2.5f;
+  const size_t n = plan.vertices.size() / F, step = n % 4u == 0u ? 4u : n;
+  for (size_t g = 0; g + step <= n && step >= 3u; g += step) {
+    float* q = &plan.vertices[g * F];
+    float u0 = 1e9f, u1 = -1e9f, v0 = 1e9f, v1 = -1e9f;
+    for (size_t i = 0; i < step; ++i)
+      u0 = std::min(u0, q[i * F + U]), u1 = std::max(u1, q[i * F + U]), v0 = std::min(v0, q[i * F + V]),
+      v1 = std::max(v1, q[i * F + V]);
+    if (u1 - u0 < kUp || v1 - v0 < kUp)
+      continue;
+    // Position per unit of U and V, from the corners.
+    const float *c00 = nullptr, *c10 = nullptr, *c01 = nullptr;
+    for (size_t i = 0; i < step; ++i) {
+      const float* p = q + i * F;
+      const bool r = p[U] > (u0 + u1) * 0.5f, b = p[V] > (v0 + v1) * 0.5f;
+      (r ? (b ? c00 : c10) : (b ? c01 : c00)) = r && b ? c00 : p;
+    }
+    if (c00 == nullptr || c10 == nullptr || c01 == nullptr)
+      continue;
+    float du[3], dv[3];
+    for (int k = 0; k < 3; ++k)
+      du[k] = (c10[k] - c00[k]) / (u1 - u0), dv[k] = (c01[k] - c00[k]) / (v1 - v0);
+    const float row = std::floor((v0 + v1) * 0.5f * 256.f / kRow);
+    const float top = (row * kRow - float(gxc::kSubtitleTop) + 0.5f) / 256.f;
+    const float bottom = (row * kRow + float(gxc::kSubtitleRow - gxc::kSubtitleTop) - 0.5f) / 256.f;
+    for (size_t i = 0; i < step; ++i) {
+      float* p = q + i * F;
+      const float nu = p[U] > (u0 + u1) * 0.5f ? p[U] + kRight / 256.f : p[U];
+      const float nv = p[V] > (v0 + v1) * 0.5f ? bottom : top;
+      for (int k = 0; k < 3; ++k)
+        p[k] += du[k] * (nu - p[U]) + dv[k] * (nv - p[V]);
+      p[U] = nu;
+      p[V] = (row * float(gxc::kSubtitleRow) + float(gxc::kSubtitleTop) + nv * 256.f - row * kRow) * 4.f /
+             float(gxc::kSubtitleSheetH);
     }
   }
 }
@@ -1554,16 +1639,13 @@ static bool submit_draw_plan_impl(const gxc::DrawPlan& plan) {
         tsize = total;
     }
     const uint32_t size = std::min(tsize, available);
-    // Replacement set changed (e.g. button style): drop every cached decode.
-    static unsigned s_replace_gen = 0;
-    const unsigned generation = gxc::g_texture_replace_generation.load();
+    // Replacement set changed (e.g. button style, a texture pack on or off): drop every cached decode.
+    static uint64_t s_replace_gen = 0;
+    const uint64_t generation =
+        uint64_t(texture_replacement::generation()) << 32 | gxc::g_texture_replace_generation.load();
     if (s_replace_gen != generation) {
       s_replace_gen = generation;
-      for (HdAtlasSlot& s : g_hdAtlas)
-        s = {};
-      g_texPool.clear();
-      g_textureCache.clear();
-      g_textureAddrKey.clear();
+      clear_texture_cache();
     }
     // Hash the actual source texels (+ TLUT for CI) so a content change under an
     // unchanged guest identity is a distinct cache entry — see TextureKey.
@@ -1580,6 +1662,7 @@ static bool submit_draw_plan_impl(const gxc::DrawPlan& plan) {
     if (g_texHashFrame != s_seqFrame) {
       s_seqFrame = g_texHashFrame;
       ++g_texSeq;
+      update_pack_textures();
     }
     uint64_t content_hash;
     bool from_prehash = false;  // hashed ahead on the present thread: the texels may have changed since
@@ -1636,7 +1719,8 @@ static bool submit_draw_plan_impl(const gxc::DrawPlan& plan) {
     const auto prompt_key = [](uint64_t hash) -> uint64_t {
       return gxc::g_prompt_key ? gxc::g_prompt_key(hash, g_texHashFrame) : 0;
     };
-    content_hash ^= salt ^ prompt_key(texel_hash);
+    uint64_t prompt = prompt_key(texel_hash);  // 0: not a button prompt
+    content_hash ^= salt ^ prompt;
     // Only the palette entries the format can index: the menus load 256-entry TLUTs for C4
     // textures, and the 480 bytes past their 16 colours hold game data rewritten every frame
     // (OPTIONS / CHALLENGE screens re-decoded ~11 textures per frame, ~30 fps on slower PCs).
@@ -1661,7 +1745,8 @@ static bool submit_draw_plan_impl(const gxc::DrawPlan& plan) {
       if (now_hash != texel_hash) {
         memo.hash = now_hash;
         texel_hash = now_hash;
-        uint64_t h = now_hash ^ salt ^ prompt_key(now_hash);
+        prompt = prompt_key(now_hash);
+        uint64_t h = now_hash ^ salt ^ prompt;
         if (ci && has_tlut && tlut_data != nullptr) {
           const uint32_t max_entries = format == 8u ? 16u : format == 9u ? 256u : 16384u;
           h = XXH3_64bits_withSeed(
@@ -1671,10 +1756,12 @@ static bool submit_draw_plan_impl(const gxc::DrawPlan& plan) {
         it = g_textureCache.find(key);
       }
     }
+    if (plan.ui_2d)
+      gxc::note_ui_prompt(address, prompt != 0 ? texel_hash : 0);
     if (it != g_textureCache.end()) {
       ++g_textureCacheStats.hits;
       if (it->second)
-        it->second->lastUse = g_texSeq;
+        it->second->lastUse.store(g_texSeq, std::memory_order_relaxed);
       return it->second;
     }
     // New content for this identity: evict any prior entry cached at the same
@@ -1701,34 +1788,41 @@ static bool submit_draw_plan_impl(const gxc::DrawPlan& plan) {
     const uint64_t upload_fails0 = texture_upload_failures();
     ++g_texPerfCount;
     std::vector<uint8_t> decoded;
-    uint32_t level_offset = 0;
-    for (uint32_t l = 0; l < level_count; ++l) {
-      const uint32_t lw = std::max(width >> l, 1u), lh = std::max(height >> l, 1u);
-      const uint32_t lsize = l == 0 ? std::min(gx_level_size(format, width, height), size)
-                                    : level_bytes[l];
-      std::vector<uint8_t> level;
-      if (gxc::is_ci_format(format)) {
-        if (has_tlut && tlut_data != nullptr)
-          level = gxc::decode_ci(format, lw, lh, bytes + level_offset, lsize,
-                                 tlut_format, tlut_entries,
-                                 static_cast<const uint8_t*>(tlut_data),
-                                 tlut_available);
-      } else {
-        level = gxc::decode_texture(format, lw, lh, bytes + level_offset, lsize);
+    uint32_t level_offset = 0, next_level = 0;
+    const auto decode_levels = [&](uint32_t end) {
+      for (; next_level < std::min(end, level_count); ++next_level) {
+        const uint32_t l = next_level;
+        const uint32_t lw = std::max(width >> l, 1u), lh = std::max(height >> l, 1u);
+        const uint32_t lsize = l == 0 ? std::min(gx_level_size(format, width, height), size)
+                                      : level_bytes[l];
+        std::vector<uint8_t> level;
+        if (gxc::is_ci_format(format)) {
+          if (has_tlut && tlut_data != nullptr)
+            level = gxc::decode_ci(format, lw, lh, bytes + level_offset, lsize,
+                                   tlut_format, tlut_entries,
+                                   static_cast<const uint8_t*>(tlut_data),
+                                   tlut_available);
+        } else {
+          level = gxc::decode_texture(format, lw, lh, bytes + level_offset, lsize);
+        }
+        if (level.empty()) {
+          if (l == 0)
+            decoded.clear();
+          level_count = l;
+          break;
+        }
+        decoded.insert(decoded.end(), level.begin(), level.end());
+        level_offset += lsize;
       }
-      if (level.empty()) {
-        if (l == 0)
-          decoded.clear();
-        level_count = l;
-        break;
-      }
-      decoded.insert(decoded.end(), level.begin(), level.end());
-      level_offset += lsize;
-    }
+    };
+    // Only the first level: it says whether the texture gets art of ours, and the rest is not needed when a
+    // texture pack has it.
+    decode_levels(1u);
     const auto perf_t1 = PerfClock::now();
     g_texPerfMs[0] += std::chrono::duration<double, std::milli>(perf_t1 - perf_t0).count();
     auto perf_t2 = perf_t1;
     bool gen_done = false;  // mips of our own (AF extras)
+    uint64_t pack_pending = 0;  // texture pack file on its way: this decode is drawn meanwhile
     TextureHandle handle;
     if (!decoded.empty()) {
       if ((width == 512u || width == 1024u) && height == 512u && format == 6u)  // FMV frame
@@ -1736,6 +1830,7 @@ static bool submit_draw_plan_impl(const gxc::DrawPlan& plan) {
       // Debug: SH_TEX_DUMP=<dir> writes every distinct decoded texture (level 0) as TGA.
       static const char* s_dump_dir = std::getenv("SH_TEX_DUMP");
       if (s_dump_dir != nullptr) {
+        decode_levels(level_count);
         static absl::flat_hash_map<uint64_t, bool> s_dumped;
         if (s_dumped.emplace(content_hash ^ (uint64_t(address) * 0x9E3779B97F4A7C15ull), true).second) {
           char path[512];
@@ -1770,12 +1865,6 @@ static bool submit_draw_plan_impl(const gxc::DrawPlan& plan) {
       uint32_t up_w = width, up_h = height;
       bool own_replacement = false;  // our button art wins over texture packs
       std::vector<uint8_t>* hd_font_buf = nullptr;  // swapped back after the upload
-      if (gxc::g_texture_draw_scale != nullptr)
-      {
-        float shift_x = 0.f;
-        const float scale = gxc::g_texture_draw_scale(texel_hash, &shift_x);
-        gxc::set_ui_draw_scale(address, scale, shift_x);
-      }
       // HD font: the game's text atlas redrawn at 4x with our font (wins over texture packs). Any
       // level count: the subtitle shadow samples the same sheet with a mipmapped filter (the sheet
       // itself has one level), and must get the HD letters too.
@@ -1786,13 +1875,14 @@ static bool submit_draw_plan_impl(const gxc::DrawPlan& plan) {
         // ~5 ms of allocation, zeroing and page faults, and the hook only redraws what changed in it.
         static std::vector<uint8_t> s_hd_font[2];  // 512 atlas / 256 subtitle sheet
         std::vector<uint8_t>& hd = s_hd_font[width == 512u ? 0 : 1];
-        hd.resize(size_t(width) * height * 64u);
+        const uint32_t hdH = width == 256u ? uint32_t(gxc::kSubtitleSheetH) : height * 4u;
+        hd.resize(size_t(width) * 4u * hdH * 4u);
         gxc::g_hd_font_atlas(decoded.data(), width, height, hd.data());
         decoded.swap(hd);
         hd_font_buf = &hd;
         own_replacement = true;
         up_w = width * 4u;
-        up_h = height * 4u;
+        up_h = hdH;
         level_count = 1;
       } else if (gxc::g_texture_replace != nullptr) {
         std::vector<uint8_t> repl;
@@ -1804,32 +1894,29 @@ static bool submit_draw_plan_impl(const gxc::DrawPlan& plan) {
           up_w = rw;
           up_h = rh;
           level_count = 1;  // UI art: single level
-        } else if (smooth && level_count == 1u) {
+        }
+      }
+      // Texture packs (mods/, Dolphin "tex1_" names): keyed by the guest texels as Dolphin does.
+      texture_replacement::PackTexture pack;
+      if (!own_replacement && texture_replacement::has_source_replacements())
+        pack = texture_replacement::find_replacement_raw(
+            width, height, format, bytes, std::min(gx_level_size(format, width, height), size),
+            tlut_data, has_tlut ? std::min<uint32_t>(tlut_available, tlut_entries * 2u) : 0u);
+      pack_pending = pack.pendingId;
+      if (!pack.handle && !own_replacement) {
+        decode_levels(level_count);
+        if (smooth && level_count == 1u) {
           decoded = gxc::upscale_ui_4x(decoded.data(), width, height);
           up_w = width * 4u;
           up_h = height * 4u;
         } else if (bleed && level_count == 1u) {
           gxc::bleed_transparent(decoded, width, height, 2);
         }
-      } else if (smooth && level_count == 1u) {
-        decoded = gxc::upscale_ui_4x(decoded.data(), width, height);
-        up_w = width * 4u;
-        up_h = height * 4u;
-      } else if (bleed && level_count == 1u) {
-        gxc::bleed_transparent(decoded, width, height, 2);
       }
       perf_t2 = PerfClock::now();
       g_texPerfMs[1] += std::chrono::duration<double, std::milli>(perf_t2 - perf_t1).count();
-      // Texture packs (mods/, Dolphin "tex1_" names): keyed by the guest texels as Dolphin does.
-      std::optional<TextureHandle> pack;
-      bool pack_family_miss = false;
-      if (!own_replacement && texture_replacement::has_source_replacements())
-        pack = texture_replacement::find_replacement_raw(
-            width, height, format, bytes, std::min(gx_level_size(format, width, height), size),
-            tlut_data, has_tlut ? std::min<uint32_t>(tlut_available, tlut_entries * 2u) : 0u,
-            &pack_family_miss);
-      if (pack.has_value() && *pack) {
-        handle = *pack;
+      if (pack.handle) {
+        handle = std::move(pack.handle);
         ++gxc::g_pack_texture_hits;
         // Debug: SH_PACK_LOG=1 lists the guest textures a texture pack replaced (pack_hits.txt), with
         // the Dolphin hash of the pack file name.
@@ -1841,7 +1928,7 @@ static bool submit_draw_plan_impl(const gxc::DrawPlan& plan) {
                        handle->size.width, handle->size.height, handle->mipCount),
               std::fflush(s_pack_log);
       } else {
-        if (pack_family_miss && up_w == width && up_h == height &&
+        if (pack.familyMiss && up_w == width && up_h == height &&
             decoded.size() >= size_t(width) * height * 4u) {
           // The pack has this texture's siblings but not it (dialog texts baked in the pack's
           // language; ours is another one): smooth 4x (level 0) with the pack's HD letters.
@@ -1944,8 +2031,10 @@ static bool submit_draw_plan_impl(const gxc::DrawPlan& plan) {
       return TextureHandle{};
     }
     if (handle)
-      handle->lastUse = g_texSeq;
+      handle->lastUse.store(g_texSeq, std::memory_order_relaxed);
     g_textureCache.emplace(key, handle);
+    if (pack_pending != 0u)
+      g_packWaiting[pack_pending].push_back(key);
     g_textureAddrKey[addr_slot].push(key);  // evicts that address's oldest content past its limit
     return handle;
   };
@@ -1984,6 +2073,7 @@ static bool submit_draw_plan_impl(const gxc::DrawPlan& plan) {
   std::array<wgpu::Sampler, 8> uberSamp;
 
   BindGroupRef textureBindGroup = 0;
+  bool subtitleSheet = false;  // the HD subtitle sheet is bound: grow_subtitle_quads
   if (plan.pipeline.shader.textured != 0) {
     // GX TX_SETMODE0 -> WebGPU sampler (wrap 0 clamp / 1 repeat / 2 mirror;
     // mag bit 4 linear; min 0-2 nearest, 4-6 linear).
@@ -2111,6 +2201,9 @@ static bool submit_draw_plan_impl(const gxc::DrawPlan& plan) {
         if (s_modes != nullptr)
           log_modes(plan.tex_address, plan.tex_width, plan.tex_height, plan.tex_format, plan.tex_mode0,
                     plan.tex_mode1, bound);
+        if (bound && plan.tex_width == 256u && plan.tex_height == 256u && plan.tex_format == 9u &&
+            bound->size.height == uint32_t(gxc::kSubtitleSheetH))
+          subtitleSheet = true;
         if (bound) {
           const auto sampler = make_sampler(
               plan.tex_uv_unit && lin ? plan.tex_mode0 & ~0xFu : plan.tex_mode0, plan.tex_mode1,
@@ -2186,7 +2279,12 @@ static bool submit_draw_plan_impl(const gxc::DrawPlan& plan) {
 
   Range vertRange{}, idxRange{};
   bool geomCached = false;
-  if (!geom_place(plan, vertRange, idxRange, geomCached))
+  static thread_local gxc::DrawPlan s_grown;
+  if (subtitleSheet) {
+    s_grown = plan;
+    grow_subtitle_quads(s_grown);
+  }
+  if (!geom_place(subtitleSheet ? s_grown : plan, vertRange, idxRange, geomCached))
     return false;
   // Consecutive draws of one model mostly share their constants: reuse the last
   // uploaded range when the bytes match (per frame; ranges are frame-local).

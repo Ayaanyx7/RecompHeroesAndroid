@@ -31,6 +31,7 @@
 #include <sanitizer/tsan_interface.h>
 #endif
 
+#include <algorithm>
 #include <chrono>
 #include <condition_variable>
 #include <cstdlib>
@@ -413,5 +414,6 @@ void ErrorBox(const char* title, const char* message) {
 }
 void DebugOut(const char*) {}
 void ExitNow(int code) { _exit(code); }
+void BlockShiftShortcuts(bool) {}
 
 }  // namespace sh::plat

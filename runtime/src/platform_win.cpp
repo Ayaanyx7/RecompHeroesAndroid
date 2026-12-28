@@ -9,6 +9,7 @@
 #include <shellapi.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstdlib>
 #include <iterator>
 
@@ -229,6 +230,12 @@ bool HasEnv(const char* name) { return GetEnvironmentVariableA(name, nullptr, 0)
 std::filesystem::path PathFromUtf8(const std::string& s) {
     return std::filesystem::path(std::u8string(s.begin(), s.end()));
 }
+std::string Utf8(const std::filesystem::path& p) {
+    const std::wstring& w = p.native();
+    std::string s((size_t)WideCharToMultiByte(CP_UTF8, 0, w.data(), (int)w.size(), nullptr, 0, nullptr, nullptr), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, w.data(), (int)w.size(), s.data(), (int)s.size(), nullptr, nullptr);
+    return s;
+}
 std::filesystem::path FstName(const std::string& name) {
     const int n = MultiByteToWideChar(932, 0, name.data(), (int)name.size(), nullptr, 0);
     std::wstring w(n > 0 ? n : 0, L' ');
@@ -264,6 +271,36 @@ void DebugOut(const char* line) {
     OutputDebugStringA(line);
     OutputDebugStringA("\n");
 }
-void ExitNow(int code) { ExitProcess((UINT)code); }
+void ExitNow(int code) {
+    BlockShiftShortcuts(false);
+    ExitProcess((UINT)code);
+}
+
+// Only a shortcut that is on, of a feature that is not in use, is touched and given back. Not saved in the user's
+// profile: signing out of Windows restores it whatever happens.
+void BlockShiftShortcuts(bool block) {
+    static STICKYKEYS s_sticky{sizeof(STICKYKEYS)};
+    static FILTERKEYS s_filter{sizeof(FILTERKEYS)};
+    static std::atomic<bool> s_sticky_off{false}, s_filter_off{false};
+    if (!block) {
+        if (s_sticky_off.exchange(false))
+            SystemParametersInfoW(SPI_SETSTICKYKEYS, sizeof s_sticky, &s_sticky, 0);
+        if (s_filter_off.exchange(false))
+            SystemParametersInfoW(SPI_SETFILTERKEYS, sizeof s_filter, &s_filter, 0);
+        return;
+    }
+    if (!s_sticky_off && SystemParametersInfoW(SPI_GETSTICKYKEYS, sizeof s_sticky, &s_sticky, 0) &&
+        (s_sticky.dwFlags & (SKF_STICKYKEYSON | SKF_HOTKEYACTIVE)) == SKF_HOTKEYACTIVE) {
+        STICKYKEYS off = s_sticky;
+        off.dwFlags &= ~(SKF_HOTKEYACTIVE | SKF_CONFIRMHOTKEY);
+        s_sticky_off = SystemParametersInfoW(SPI_SETSTICKYKEYS, sizeof off, &off, 0) != 0;
+    }
+    if (!s_filter_off && SystemParametersInfoW(SPI_GETFILTERKEYS, sizeof s_filter, &s_filter, 0) &&
+        (s_filter.dwFlags & (FKF_FILTERKEYSON | FKF_HOTKEYACTIVE)) == FKF_HOTKEYACTIVE) {
+        FILTERKEYS off = s_filter;
+        off.dwFlags &= ~(FKF_HOTKEYACTIVE | FKF_CONFIRMHOTKEY);
+        s_filter_off = SystemParametersInfoW(SPI_SETFILTERKEYS, sizeof off, &off, 0) != 0;
+    }
+}
 
 }  // namespace sh::plat

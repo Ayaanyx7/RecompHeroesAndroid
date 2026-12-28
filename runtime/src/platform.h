@@ -67,6 +67,16 @@ bool SyncFile(FILE* f);
 bool HasEnv(const char* name);
 std::filesystem::path PathFromUtf8(const std::string& s);
 std::filesystem::path FstName(const std::string& shift_jis);  // disc (Shift-JIS) name -> file name
+// A file's name or path as UTF-8 text, to compare or show it. It never fails: a name in another encoding (a mod unpacked on
+// Linux) is read as Shift-JIS, the disc's; what still cannot be read becomes U+FFFD. path::string() and wstring() throw.
+std::string Utf8(const std::filesystem::path& p);
+inline std::string LowerUtf8(const std::filesystem::path& p) {  // A-Z in lower case
+    std::string s = Utf8(p);
+    for (char& c : s)
+        if (c >= 'A' && c <= 'Z')
+            c = char(c + 32);
+    return s;
+}
 const std::vector<std::string>& Args();  // command line, UTF-8, argv[0] included
 void SetArgs(int argc, char** argv);      // POSIX: from main()
 
@@ -74,5 +84,9 @@ void SetArgs(int argc, char** argv);      // POSIX: from main()
 void ErrorBox(const char* title, const char* message);
 void DebugOut(const char* line);
 [[noreturn]] void ExitNow(int code);
+
+// Windows' Sticky Keys and Filter Keys shortcuts (Shift five times, right Shift held): off while playing, and back
+// as they were without the focus and on the way out. Nothing on POSIX. Notas: docs/notas_codigo.md#pc_controls
+void BlockShiftShortcuts(bool block);
 
 }  // namespace sh::plat

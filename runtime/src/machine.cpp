@@ -14,6 +14,7 @@ namespace gxruntime::gxcore { extern std::uint64_t g_total_draws, g_total_vertic
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <mutex>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -44,6 +45,9 @@ struct ActiveRel {
     bool stale = false;  // unlinked, but its code still sits in guest memory
 };
 std::vector<ActiveRel> g_active_rels;
+// Only the game's thread changes the list (and reads it without this in LookupRel); the PC menu, on the render
+// thread, asks which modules are loaded.
+std::mutex g_active_rels_lock;
 
 // Native replacements of REL functions reached only through indirect calls (vtables), by their
 // recompiled address (0x9000xxxx): no recompiler [wrap] needed. Set at init, before the game runs.
@@ -194,13 +198,16 @@ void RelLinked(uint32_t header, uint32_t bss) {
         uint32_t count = 0;
         while (m->funcs[count].func)
             count++;
-        std::erase_if(g_active_rels, [&](const ActiveRel& r) { return r.header == header || r.module->id == id; });
         const uint32_t text = g_rel_sec[id][m->text_section];
-        std::erase_if(g_active_rels, [&](const ActiveRel& r) {
-            return r.header == header ||
-                   (r.stale && r.text_base < text + m->text_size && text < r.text_base + r.module->text_size);
-        });
-        g_active_rels.push_back({header, text, m, count});
+        {
+            std::lock_guard lock(g_active_rels_lock);
+            std::erase_if(g_active_rels, [&](const ActiveRel& r) { return r.header == header || r.module->id == id; });
+            std::erase_if(g_active_rels, [&](const ActiveRel& r) {
+                return r.header == header ||
+                       (r.stale && r.text_base < text + m->text_size && text < r.text_base + r.module->text_size);
+            });
+            g_active_rels.push_back({header, text, m, count});
+        }
         Log("OSLink: %s (id %u) code at %08X, bss %08X", m->name, id, g_rel_sec[id][m->text_section], bss);
         PerfRel("link", m->name);
         ApplyHudMode();
@@ -212,12 +219,15 @@ void RelLinked(uint32_t header, uint32_t bss) {
 }
 
 void RelUnlinked(uint32_t header) {
-    for (ActiveRel& r : g_active_rels)
-        if (r.header == header && !r.stale) {
-            r.stale = true;
-            Log("OSUnlink: %s", r.module->name);
-            PerfRel("unlink", r.module->name);
-        }
+    {
+        std::lock_guard lock(g_active_rels_lock);
+        for (ActiveRel& r : g_active_rels)
+            if (r.header == header && !r.stale) {
+                r.stale = true;
+                Log("OSUnlink: %s", r.module->name);
+                PerfRel("unlink", r.module->name);
+            }
+    }
     ApplyHudMode();
     ApplyFrameRate();
 }
@@ -225,13 +235,29 @@ void RelUnlinked(uint32_t header) {
 // A level is running while one of the stageNND modules is linked; menus, team select, videos and
 // the title only use the DOL, advertiseD and movieD.
 bool StageLoaded() {
+    std::lock_guard lock(g_active_rels_lock);
     for (const ActiveRel& r : g_active_rels)
         if (!r.stale && std::strncmp(r.module->name, "stage", 5) == 0)
             return true;
     return false;
 }
 
+// A level, or its loading screen: the game shows it as soon as it asks for the module, and a slow disk (or the
+// antivirus scan) can take seconds to give it. MODESWITCH mode 2 (Action) with ACTION mode 1 (load) is only that.
+bool StageOrLoading() {
+    if (StageLoaded())
+        return true;
+    const uint32_t ms = Read32(0x8042C180u);
+    return IsGuestRam(ms, 0x3Cu) && Read32(ms + 0x38u) == 2u && Read32(0x8029C31Cu) == 1u;
+}
+
+bool StagePlaying() {
+    constexpr uint32_t kActionMode = 0x8029C31Cu, kActionPause = 0x8029C330u;  // ACTION: 5 play; pausing allowed
+    return StageLoaded() && Read32(kActionMode) == 5u && Read32(kActionPause) != 0u;
+}
+
 bool RelLoaded(const char* name) {
+    std::lock_guard lock(g_active_rels_lock);
     for (const ActiveRel& r : g_active_rels)
         if (!r.stale && std::strcmp(r.module->name, name) == 0)
             return true;
@@ -239,6 +265,7 @@ bool RelLoaded(const char* name) {
 }
 
 bool MovieLoaded() {
+    std::lock_guard lock(g_active_rels_lock);
     for (const ActiveRel& r : g_active_rels)
         if (!r.stale && std::strncmp(r.module->name, "movie", 5) == 0)
             return true;
@@ -248,12 +275,17 @@ bool MovieLoaded() {
 // HUD at the window edges (16:9) only inside levels: menus draw their layouts with the same
 // flat-plane HUD technique and would be pulled apart.
 void ApplyHudMode() {
-    gxruntime::gxcore::g_stage_active = StageLoaded();
+    gxruntime::gxcore::g_stage_active = StageOrLoading();
+    ApplyFrameRate();
     // Goal sequence and results screen (ACTION 0x8029C310 mode 12, MODESWITCH mode 2 = Action):
     // the whole layout stays 4:3, centred, so its panels never split towards the window edges.
     const uint32_t ms = Read32(0x8042C180u);
     const uint32_t action = Read32(0x8029C31Cu);
-    const bool results = ms != 0u && Read32(ms + 0x38u) == 2u && action >= 12u && action <= 0x11u;
+    bool results = ms != 0u && Read32(ms + 0x38u) == 2u && action >= 12u && action <= 0x11u;
+#ifdef SH_DEBUG_TOOLS
+    static const bool s_frozen = std::getenv("SH_DBG_FREEZE") != nullptr;  // cheats.cpp: mode 0x11 is the stage there
+    results &= !s_frozen;
+#endif
     // Split screen (2P: MODESWITCH +0x1E set): each viewport's HUD is built for its 4:3 half and
     // falls apart when anchored to the window edges: plain 4:3 there whatever the HUD mode.
     const bool split = sh::IsGuestRam(ms, 0x20u) && ppc_ld8(g_base, ms + 0x1Eu) != 0u;
@@ -282,6 +314,7 @@ bool RelBuiltForOtherDol(const char* name) {
 void ApplyRingLod() {
     constexpr uint32_t kGameRange = 0x46AFC800u;  // 22500.0f
     constexpr uint32_t kNoLod = 0x7F7FFFFFu;      // FLT_MAX: no finite distance is larger
+    std::lock_guard lock(g_active_rels_lock);
     for (const ActiveRel& r : g_active_rels) {
         if (r.stale || std::strncmp(r.module->name, "stage", 5) != 0)
             continue;

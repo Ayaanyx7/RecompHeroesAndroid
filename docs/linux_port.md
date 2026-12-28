@@ -16,7 +16,7 @@ Resultado: `~/shbuild/bin/SonicHeroes` (Dawn enlazado estático). Junto al binar
 `SonicHeroes.pak`, `initial_pipeline_cache.db`.
 
 ## Hecho
-- CMake: rama Clang/GCC (`-mavx2 -mfma`, solo tablas de línea; sh_ppc `-w`), libs Windows solo en WIN32,
+- CMake: rama Clang/GCC (`-mavx2 -mfma` solo con `SH_COMPAT_ISA=OFF`, solo tablas de línea; sh_ppc `-w`), libs Windows solo en WIN32,
   Linux `Threads` + `dl`, rpath `$ORIGIN`, sin `app.rc`.
 - GXRuntime/aurora compilan en Linux (arreglos: `gx_fseek` en dvd.c, `<cmath>` en gxcore.cpp; hilo del
   juego con pila 16 MB por pthread en `aurora_gx_thread.cpp`).

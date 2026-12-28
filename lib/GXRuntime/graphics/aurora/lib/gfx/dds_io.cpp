@@ -1,10 +1,12 @@
 #include "dds_io.hpp"
 
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 
+#include "../webgpu/gpu.hpp"
 #include "texture.hpp"
 
 namespace aurora::gfx::dds {
@@ -79,24 +81,50 @@ bool write_binary_file(const std::filesystem::path& path, ArrayRef<uint8_t> data
   return static_cast<bool>(out);
 }
 
+// A file read in whole pieces, straight into the destination (no stream buffer in between).
+struct InputFile {
+  std::FILE* file = nullptr;
+  uint64_t size = 0;
+
+  explicit InputFile(const std::filesystem::path& path) noexcept {
+#ifdef _WIN32
+    file = _wfopen(path.c_str(), L"rb");
+#else
+    file = std::fopen(path.c_str(), "rb");
+#endif
+    if (file == nullptr) {
+      return;
+    }
+    std::setvbuf(file, nullptr, _IONBF, 0);
+    std::error_code ec;
+    size = std::filesystem::file_size(path, ec);
+    if (ec) {
+      size = 0;
+    }
+  }
+  ~InputFile() {
+    if (file != nullptr) {
+      std::fclose(file);
+    }
+  }
+  InputFile(const InputFile&) = delete;
+  InputFile& operator=(const InputFile&) = delete;
+
+  bool read(void* data, size_t bytes) const noexcept { return std::fread(data, 1, bytes, file) == bytes; }
+};
+
 std::optional<ByteBuffer> read_binary_file(const std::filesystem::path& path) noexcept {
-  std::ifstream file(path, std::ios::binary | std::ios::ate);
-  if (!file) {
+  const InputFile file{path};
+  if (file.size == 0) {
     return std::nullopt;
   }
-
-  const auto size = static_cast<size_t>(file.tellg());
-  if (size == 0) {
+  ByteBuffer bytes{static_cast<size_t>(file.size)};
+  if (bytes.data() == nullptr) {
     return std::nullopt;
   }
-
-  ByteBuffer bytes{size};
-  file.seekg(0, std::ios::beg);
-  file.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-  if (!file) {
+  if (!file.read(bytes.data(), bytes.size())) {
     return std::nullopt;
   }
-
   return bytes;
 }
 
@@ -263,7 +291,16 @@ std::optional<ParsedDDSLayout> resolve_dds_layout(ArrayRef<uint8_t> bytes, const
   return std::nullopt;
 }
 
-std::optional<ConvertedTexture> parse_dds_bytes(ArrayRef<uint8_t> bytes) noexcept {
+struct DDSImage {
+  ParsedDDSLayout layout;
+  uint32_t width = 0;
+  uint32_t height = 0;
+  uint32_t mips = 1;
+  uint64_t size = 0;
+};
+
+// `bytes`: the start of the file (all its headers); `fileSize`: the whole of it.
+static std::optional<DDSImage> parse_dds_headers(ArrayRef<uint8_t> bytes, uint64_t fileSize) noexcept {
   if (bytes.size() < sizeof(uint32_t) + sizeof(DDSHeader)) {
     return std::nullopt;
   }
@@ -278,8 +315,8 @@ std::optional<ConvertedTexture> parse_dds_bytes(ArrayRef<uint8_t> bytes) noexcep
     return std::nullopt;
   }
 
-  const auto parsedLayout = resolve_dds_layout(bytes, *header);
-  if (!parsedLayout.has_value()) {
+  const auto layout = resolve_dds_layout(bytes, *header);
+  if (!layout.has_value()) {
     return std::nullopt;
   }
 
@@ -288,28 +325,60 @@ std::optional<ConvertedTexture> parse_dds_bytes(ArrayRef<uint8_t> bytes) noexcep
     return std::nullopt;
   }
 
-  const auto expectedSize = calc_texture_size(parsedLayout->format, header->width, header->height, *mipCount);
-  if (expectedSize == 0 || parsedLayout->dataOffset + expectedSize > bytes.size()) {
+  const auto size = calc_texture_size(layout->format, header->width, header->height, *mipCount);
+  if (size == 0 || layout->dataOffset + size > fileSize) {
     return std::nullopt;
   }
+  return DDSImage{*layout, header->width, header->height, *mipCount, size};
+}
 
-  ByteBuffer data{expectedSize};
-  std::memcpy(data.data(), bytes.data() + parsedLayout->dataOffset, expectedSize);
+std::optional<ConvertedTexture> parse_dds_bytes(ArrayRef<uint8_t> bytes) noexcept {
+  const auto image = parse_dds_headers(bytes, bytes.size());
+  if (!image.has_value()) {
+    return std::nullopt;
+  }
+  ByteBuffer data{static_cast<size_t>(image->size)};
+  if (data.data() == nullptr) {
+    return std::nullopt;
+  }
+  std::memcpy(data.data(), bytes.data() + image->layout.dataOffset, data.size());
   return ConvertedTexture{
-      .format = parsedLayout->format,
-      .width = header->width,
-      .height = header->height,
-      .mips = *mipCount,
+      .format = image->layout.format,
+      .width = image->width,
+      .height = image->height,
+      .mips = image->mips,
       .data = std::move(data),
   };
 }
 
 std::optional<ConvertedTexture> load_dds_file(const std::filesystem::path& path) noexcept {
-  const auto bytes = read_binary_file(path);
-  if (!bytes.has_value()) {
+  const InputFile file{path};
+  alignas(uint32_t) uint8_t headers[sizeof(uint32_t) + sizeof(DDSHeader) + sizeof(DDSHeaderDX10)];
+  const size_t headerBytes = static_cast<size_t>(std::min<uint64_t>(sizeof headers, file.size));
+  if (headerBytes == 0 || !file.read(headers, headerBytes)) {
     return std::nullopt;
   }
-  return parse_dds_bytes(*bytes);
+  const auto image = parse_dds_headers({headers, headerBytes}, file.size);
+  if (!image.has_value() || image->layout.dataOffset > headerBytes ||
+      std::max(image->width, image->height) > webgpu::g_maxTextureSize) {
+    return std::nullopt;
+  }
+  ByteBuffer data{static_cast<size_t>(image->size)};
+  if (data.data() == nullptr) {  // no memory
+    return std::nullopt;
+  }
+  const size_t have = std::min<size_t>(headerBytes - image->layout.dataOffset, data.size());
+  std::memcpy(data.data(), headers + image->layout.dataOffset, have);
+  if (!file.read(data.data() + have, data.size() - have)) {
+    return std::nullopt;
+  }
+  return ConvertedTexture{
+      .format = image->layout.format,
+      .width = image->width,
+      .height = image->height,
+      .mips = image->mips,
+      .data = std::move(data),
+  };
 }
 
 ByteBuffer encode_rgba8_dds(uint32_t width, uint32_t height, ArrayRef<uint8_t> pixels) {

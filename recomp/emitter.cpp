@@ -1,5 +1,7 @@
 #include "emitter.hpp"
 
+#include <map>
+#include <algorithm>
 #include <cstdarg>
 #include <cstdio>
 
@@ -65,6 +67,69 @@ std::string Mask(uint32_t mb, uint32_t me) {
 }
 
 }  // namespace
+
+// Float registers known to hold a single at this instruction: bit n = f[n], bit 32 + n = ps1[n].
+uint64_t g_singles = 0;
+
+// The registers known to hold a single after this instruction. Anything not listed is not known.
+uint64_t SinglesAfter(uint32_t raw, uint64_t in) {
+    const uint32_t op = OPCD(raw), d = RD(raw), a = RA(raw), b = RB(raw), c = RC(raw);
+    const uint64_t f = 1ull << d, ps = f << 32;
+    auto has = [&](uint32_t r) { return ((in >> r) & 1) != 0; };
+    auto set = [&](uint64_t mask, bool single) { return single ? in | mask : in & ~mask; };
+    switch (op) {
+    case 48: case 49: case 56: case 57: case 59: return in | f | ps;  // lfs, psq_l, single arithmetic
+    case 50: case 51: return in & ~f;                                 // lfd
+    case 16: case 18: case 19: return (raw & 1) ? 0 : in;             // calls: the callee may change any
+    case 17: return 0;
+    case 31:
+        if (XO10(raw) == 535 || XO10(raw) == 567) return in | f | ps;  // lfsx
+        if (XO10(raw) == 599 || XO10(raw) == 631) return in & ~f;      // lfdx
+        return in;
+    case 63:
+        if (XO5(raw) == 23) return set(f, has(b) && has(c));  // fsel
+        switch (XO10(raw)) {
+        case 0: case 32: return in;                                 // compares
+        case 40: case 72: case 136: case 264: return set(f, has(b));  // fneg, fmr, fnabs, fabs
+        }
+        return in & ~f;
+    case 4: {
+        const uint32_t xo6 = (raw >> 1) & 0x3F;
+        if (xo6 == 6 || xo6 == 38) return in | f | ps;  // psq_lx
+        if (xo6 == 7 || xo6 == 39) return in;
+        switch (XO5(raw)) {
+        case 10: case 11: case 12: case 13: case 14: case 15: case 18: case 20: case 21:
+        case 24: case 25: case 26: case 28: case 29: case 30: case 31: return in | f | ps;
+        case 23:
+            in = set(f, has(b) && has(c));
+            return set(ps, has(b + 32) && has(c + 32));
+        }
+        switch (XO10(raw)) {
+        case 0: case 32: case 64: case 96: case 1014: return in;
+        case 40: case 72: case 136: case 264: {
+            const bool p1 = has(b + 32);
+            in = set(f, has(b));
+            return set(ps, p1);
+        }
+        case 528: case 560: case 592: case 624: return in | f | ps;  // ps_merge
+        }
+        return in & ~(f | ps);
+    }
+    }
+    (void)a;
+    return in;
+}
+
+// a * c + b rounded once. The product of two singles is exact in a double: no check needed at run time.
+bool IsSingle(const std::string& reg) {
+    unsigned n = 0;
+    if (std::sscanf(reg.c_str(), "ctx.f[%u]", &n) == 1) return ((g_singles >> n) & 1) != 0;
+    if (std::sscanf(reg.c_str(), "ctx.ps1[%u]", &n) == 1) return ((g_singles >> (32 + n)) & 1) != 0;
+    return false;
+}
+std::string FmaCall(const std::string& a, const std::string& c, const std::string& b) {
+    return (IsSingle(a) && IsSingle(c) ? "ppc_fma_s(" : "ppc_fma(") + a + ", " + c + ", " + b + ")";
+}
 
 std::string FuncName(uint32_t address) { return Fmt("sub_%08X", address); }
 
@@ -431,10 +496,10 @@ bool Emitter::EmitInstruction(const Function& f, uint32_t pc, uint32_t raw, std:
         case 21: single_result(fa + " + " + fb); return true;
         case 24: single_result("ppc_fres(" + fb + ")"); return true;
         case 25: single_result(fa + " * " + fc); return true;
-        case 28: single_result("std::fma(" + fa + ", " + fc + ", -" + fb + ")"); return true;
-        case 29: single_result("std::fma(" + fa + ", " + fc + ", " + fb + ")"); return true;
-        case 30: single_result("-std::fma(" + fa + ", " + fc + ", -" + fb + ")"); return true;
-        case 31: single_result("-std::fma(" + fa + ", " + fc + ", " + fb + ")"); return true;
+        case 28: single_result(FmaCall(fa, fc, "-" + fb)); return true;
+        case 29: single_result(FmaCall(fa, fc, fb)); return true;
+        case 30: single_result("-" + FmaCall(fa, fc, "-" + fb)); return true;
+        case 31: single_result("-" + FmaCall(fa, fc, fb)); return true;
         }
         return false;
     }
@@ -451,10 +516,10 @@ bool Emitter::EmitInstruction(const Function& f, uint32_t pc, uint32_t raw, std:
         case 23: dres("ppc_fsel(" + fa + ", " + fc + ", " + fb + ")"); return true;
         case 25: dres(fa + " * " + fc); return true;
         case 26: dres("ppc_frsqrte(" + fb + ")"); return true;
-        case 28: dres("std::fma(" + fa + ", " + fc + ", -" + fb + ")"); return true;
-        case 29: dres("std::fma(" + fa + ", " + fc + ", " + fb + ")"); return true;
-        case 30: dres("-std::fma(" + fa + ", " + fc + ", -" + fb + ")"); return true;
-        case 31: dres("-std::fma(" + fa + ", " + fc + ", " + fb + ")"); return true;
+        case 28: dres(FmaCall(fa, fc, "-" + fb)); return true;
+        case 29: dres(FmaCall(fa, fc, fb)); return true;
+        case 30: dres("-" + FmaCall(fa, fc, "-" + fb)); return true;
+        case 31: dres("-" + FmaCall(fa, fc, fb)); return true;
         }
         switch (XO10(raw)) {
         case 0:
@@ -507,8 +572,8 @@ bool Emitter::EmitInstruction(const Function& f, uint32_t pc, uint32_t raw, std:
         case 11: ps_result(c0, a0 + " + " + b1); return true;                            // ps_sum1
         case 12: ps_result(a0 + " * " + c0, a1 + " * " + c0); return true;               // ps_muls0
         case 13: ps_result(a0 + " * " + c1, a1 + " * " + c1); return true;               // ps_muls1
-        case 14: ps_result("std::fma(" + a0 + ", " + c0 + ", " + b0 + ")", "std::fma(" + a1 + ", " + c0 + ", " + b1 + ")"); return true;
-        case 15: ps_result("std::fma(" + a0 + ", " + c1 + ", " + b0 + ")", "std::fma(" + a1 + ", " + c1 + ", " + b1 + ")"); return true;
+        case 14: ps_result(FmaCall(a0, c0, b0), FmaCall(a1, c0, b1)); return true;
+        case 15: ps_result(FmaCall(a0, c1, b0), FmaCall(a1, c1, b1)); return true;
         case 18: ps_result(a0 + " / " + b0, a1 + " / " + b1); return true;
         case 20: ps_result(a0 + " - " + b0, a1 + " - " + b1); return true;
         case 21: ps_result(a0 + " + " + b0, a1 + " + " + b1); return true;
@@ -516,10 +581,10 @@ bool Emitter::EmitInstruction(const Function& f, uint32_t pc, uint32_t raw, std:
         case 24: ps_result("ppc_fres(" + b0 + ")", "ppc_fres(" + b1 + ")"); return true;
         case 25: ps_result(a0 + " * " + c0, a1 + " * " + c1); return true;
         case 26: ps_result("ppc_frsqrte(" + b0 + ")", "ppc_frsqrte(" + b1 + ")"); return true;
-        case 28: ps_result("std::fma(" + a0 + ", " + c0 + ", -" + b0 + ")", "std::fma(" + a1 + ", " + c1 + ", -" + b1 + ")"); return true;
-        case 29: ps_result("std::fma(" + a0 + ", " + c0 + ", " + b0 + ")", "std::fma(" + a1 + ", " + c1 + ", " + b1 + ")"); return true;
-        case 30: ps_result("-std::fma(" + a0 + ", " + c0 + ", -" + b0 + ")", "-std::fma(" + a1 + ", " + c1 + ", -" + b1 + ")"); return true;
-        case 31: ps_result("-std::fma(" + a0 + ", " + c0 + ", " + b0 + ")", "-std::fma(" + a1 + ", " + c1 + ", " + b1 + ")"); return true;
+        case 28: ps_result(FmaCall(a0, c0, "-" + b0), FmaCall(a1, c1, "-" + b1)); return true;
+        case 29: ps_result(FmaCall(a0, c0, b0), FmaCall(a1, c1, b1)); return true;
+        case 30: ps_result("-" + FmaCall(a0, c0, "-" + b0), "-" + FmaCall(a1, c1, "-" + b1)); return true;
+        case 31: ps_result("-" + FmaCall(a0, c0, b0), "-" + FmaCall(a1, c1, b1)); return true;
         }
         const uint32_t xo6 = (raw >> 1) & 0x3F;
         if (xo6 == 6 || xo6 == 7 || xo6 == 38 || xo6 == 39) {
@@ -801,11 +866,59 @@ std::string Emitter::EmitFunction(const Function& f) {
 
     bool ends_in_transfer = false;
     const uint32_t emit_end = f.emit_end ? f.emit_end : f.end;
+    // Which registers hold a single at each label: what every way in agrees on (a jump table: nothing known).
+    auto patched = [&](uint32_t pc) {
+        return std::any_of(config_.patches.begin(), config_.patches.end(), [&](const auto& p) { return p.first == pc; });
+    };
+    std::map<uint32_t, uint64_t> at_label;
+    bool table = false;
     for (uint32_t pc = f.start; pc < emit_end; pc += 4) {
         uint32_t raw = 0;
         dol_.Read32(pc, &raw);
-        if (f.labels.count(pc))
+        table |= OPCD(raw) == 19 && XO10(raw) == 528 && !(raw & 1);
+    }
+    for (uint32_t l : f.labels)
+        at_label[l] = table ? 0 : ~0ull;
+    for (bool again = true; again;) {
+        again = false;
+        uint64_t now = 0;
+        auto meet = [&](uint32_t target) {
+            const auto it = at_label.find(target);
+            if (it != at_label.end() && (it->second & now) != it->second) {
+                it->second &= now;
+                again = true;
+            }
+        };
+        for (uint32_t pc = f.start; pc < emit_end; pc += 4) {
+            uint32_t raw = 0;
+            dol_.Read32(pc, &raw);
+            if (at_label.count(pc)) {
+                meet(pc);
+                now = at_label[pc];
+            }
+            if (patched(pc)) {
+                now = 0;
+                for (auto& [l, v] : at_label)
+                    if (v) v = 0, again = true;
+                continue;
+            }
+            const uint32_t op = OPCD(raw);
+            if ((op == 16 || op == 18) && !(raw & 1)) {
+                const int32_t off = op == 16 ? int16_t(raw & 0xFFFC) : int32_t((raw & 0x03FFFFFC) << 6) >> 6;
+                meet((raw & 2) ? uint32_t(off) : pc + uint32_t(off));
+            }
+            const bool leaves = (op == 18 && !(raw & 1)) || ((op == 16 || op == 19) && (RD(raw) & 0x14) == 0x14 && !(raw & 1));
+            now = leaves ? ~0ull : SinglesAfter(raw, now);  // nothing falls through a jump
+        }
+    }
+    g_singles = 0;
+    for (uint32_t pc = f.start; pc < emit_end; pc += 4) {
+        uint32_t raw = 0;
+        dol_.Read32(pc, &raw);
+        if (f.labels.count(pc)) {
             o += Fmt("loc_%08X:\n", pc);
+            g_singles = at_label[pc];
+        }
         int patch = -1;
         for (size_t i = 0; i < config_.patches.size(); ++i)
             if (config_.patches[i].first == pc)
@@ -824,6 +937,7 @@ std::string Emitter::EmitFunction(const Function& f) {
         }
         if (patch >= 0)
             o += "\t}\n";
+        g_singles = patch >= 0 ? 0 : SinglesAfter(raw, g_singles);
         // Unconditional transfers that never fall through.
         const uint32_t op = OPCD(raw);
         const bool uncond_b = op == 18 && !(raw & 1);

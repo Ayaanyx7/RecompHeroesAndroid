@@ -46,12 +46,16 @@ extern "C" struct AuroraRecompMenu {
   bool* menus_4x3;            // 16:9: menus (outside levels) in 4:3 with side bars; video_format = videos
   int* hud_layout;            // HUD mode 0 4:3, 1 16:10, 2 16:9 (replaces the hud_wide choice); null = hud_wide
   bool* two_player_60;        // Otros: 2P split screen at 60 FPS; null = hidden
-  char* controls_pad;         // Controles: controller remap "id=name|..." (512 bytes), empty = defaults; null = hidden
+  char* controls_pad;         // Controles: controller remap "id=name|..." (1024 bytes), empty = defaults; null = hidden
   char* controls_keys;        // Controles: keyboard remap, same form
+  char* controls_mouse;       // Controles: mouse buttons and wheel, "id=wheelup|...", same form
+  char* controls_mouse_pc;    // the same in the PC release's types (mouse)
   int* deadzone_left;         // Controles: left stick dead zone, percent 0..50 (radial), -1 = original; null = hidden
   int* deadzone_right;        // Controles: right (C) stick dead zone, same
   bool* invert_camera_x;      // Controles: camera (right / C stick and its keys) left-right inverted; null = hidden
   bool* invert_camera_y;      // Controles: camera up-down inverted
+  int* mouse;                 // Controles: PAD_PC_MOUSE_*; null = hidden
+  int* mouse_sensitivity;     // Controles: percent, 10..300
   bool* main_menu_exit;       // Otros: EXIT card in the game's main menu (runtime main_menu_exit.cpp)
   bool* hold_b_skip_cutscene;  // Otros: holding Back skips in-stage cutscenes (cutscene_skip.cpp)
   bool* pause_modern;          // Otros: pause menu, A chooses, START / Back close it (pause_options.cpp)
@@ -60,18 +64,24 @@ extern "C" struct AuroraRecompMenu {
   bool* menu_keep_bgm;  // Otros: music in Options and Save Files, as the PC release (runtime menu_bgm.cpp)
   bool* nitpick_team_blast_gate;  // Otros: formation gates do nothing during a Team Blast (no softlock)
   bool* chao_voices;              // Otros: the special stage Chao ship voices are audible
+  bool* jp_mouths;  // Otros > JP Disc settings (runtime japanese.cpp): mouths of the scenes drawn by the game
+  bool* jp_logo;    // title logo
+  bool* jp_voices;  // short voices
   bool* cheat_f4;   // Otros > Trucos (debugHeroes): F4 free camera
   bool* cheat_f12;  // F12 full Team Blast
   bool* cheat_f5;   // F5 instant win
   bool* cheat_f10;  // F10 hide HUD
+  int* metal_shine;   // Otros > Arreglos: metal and glass reflections, 0 off, 1 full, 2 half (runtime metal_shine.cpp)
   bool* full_speed_moveset;  // Otros > Modificadores: Amy and Espio full Speed moveset (runtime moveset.cpp)
   bool* pal60_speed;  // Otros > Modificadores: PAL EUR 60 Hz behaviour, gameplay 120 %, menus normal (runtime hle.cpp)
   int* rumble_strength;  // Controles: rumble strength, percent (0 = off)
   bool* cheat_rings999;  // Otros > Trucos: always 999 rings
+  bool* cheat_maxlevel;  // the player's characters always at level 3
   bool* cheat_moonjump;  // moon jump (A held in the air)
   bool* cheat_flyinf;    // endless flight
   bool* cheat_spboost;   // endless boost in the special stages
   bool* cheat_sptime;    // the special stages' clock does not run
+  bool* cheat_keepkey;   // a hit or a lost life does not take the Special Stage key away
   bool* steady_speed;    // Otros: 1P below 60 FPS keeps the game's speed (runtime hle.cpp)
   bool* retroachievements;  // Logros: RetroAchievements on (runtime retroachievements.cpp); null = the tab hidden
   int* ach_popup;           // Logros: unlock popup 0 full, 1 reduced, 2 minimal, 3 none
@@ -152,6 +162,14 @@ extern "C" struct AuroraAchItem {
   char when[32];     // unlock date on this memory card (else the account's), local time
   int32_t has_shot;  // a screenshot of the unlock exists
   float rarity;      // % of the set's players who have it (casual), < 0 unknown
+};
+// What each value of a setting looks like (Opciones PC > Triangle). Render thread.
+extern "C" struct AuroraPreviewApi {
+  int (*values)(const char* key, int* out, int max);  // values with a picture or clip, ascending; -1: not known yet
+  // The value's picture now (a clip: its current frame, the same in every value). fresh: new pixels since the last call.
+  // False: still loading. A null image: it cannot be read.
+  bool (*frame)(const char* key, int value, AuroraMenuImage* out, bool* fresh);
+  void (*close)();
 };
 extern "C" struct AuroraAchApi {
   void (*status)(AuroraAchStatus* out);

@@ -67,6 +67,9 @@ static wgpu::Adapter g_adapter;
 wgpu::Instance g_instance;
 wgpu::AdapterInfo g_adapterInfo;
 static wgpu::SurfaceCapabilities g_surfaceCapabilities;
+uint32_t g_maxTextureSize = 8192;
+uint64_t g_deviceMemoryBytes = 0;
+bool g_deviceMemoryShared = false;
 bool g_hasCoreFeatures = false;
 bool g_bcTexturesSupported = false;
 bool g_astcTexturesSupported = false;
@@ -890,6 +893,17 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
     }
   }
   g_adapter.GetInfo(&g_adapterInfo);
+  g_deviceMemoryBytes = 0;
+  g_deviceMemoryShared = g_adapterInfo.adapterType != wgpu::AdapterType::DiscreteGPU;
+  if (g_adapter.HasFeature(wgpu::FeatureName::AdapterPropertiesMemoryHeaps)) {
+    wgpu::AdapterPropertiesMemoryHeaps heaps;
+    wgpu::AdapterInfo info;
+    info.nextInChain = &heaps;
+    if (g_adapter.GetInfo(&info) == wgpu::Status::Success)
+      for (size_t i = 0; i < heaps.heapCount; ++i)
+        if ((heaps.heapInfo[i].properties & wgpu::HeapProperty::DeviceLocal) != wgpu::HeapProperty::None)
+          g_deviceMemoryBytes = std::max(g_deviceMemoryBytes, heaps.heapInfo[i].size);
+  }
   auto adapterName = g_adapterInfo.device;
   if (adapterName.IsUndefined()) {
     adapterName = wgpu::StringView("Unknown");

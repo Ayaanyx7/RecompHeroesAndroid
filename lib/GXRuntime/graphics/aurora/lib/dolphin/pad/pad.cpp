@@ -2,6 +2,7 @@
 #include "../../device.hpp"
 #include "../../internal.hpp"
 #include "../../fs_helper.hpp"
+#include "pc_controls.hpp"
 #include <dolphin/pad.h>
 #include <dolphin/si.h>
 #include <SDL3/SDL_mouse.h>
@@ -315,6 +316,9 @@ void fixed_up_store(u32 port, bool held) {
 // Esc / Backspace per port: held on the last read, and pressed since PADTakeMenuBack.
 std::array<bool, PAD_CHANMAX> g_backHeld{};
 std::atomic<u32> g_backPressed{0};
+// PADSetEscPauses, and per port: Esc held on the last read, and held since it was pressed there (START).
+std::atomic<bool> g_escPauses{false};
+std::array<bool, PAD_CHANMAX> g_escHeld{}, g_escStart{};
 // PADSetMenuButtonStyle: the Botones setting (0 auto, 1 GameCube, 2 Xbox, 3 PlayStation); the menus'
 // Back is West with the GameCube layout, East with the others (menu_buttons).
 std::atomic<int> g_menuStyle{0};
@@ -962,6 +966,8 @@ u32 PADRead(PADStatus* status) {
   g_suppressHeldOnRead = false;
   const bool schemeChanged = g_menuSchemeChanged.exchange(false, std::memory_order_relaxed);
 
+  aurora::pc_controls::begin_read();
+  auto mouseContext = aurora::pc_controls::Context::Idle;
   uint32_t rumbleSupport = 0;
   for (uint32_t i = 0; i < PAD_CHANMAX; ++i) {
     memset(&status[i], 0, sizeof(PADStatus));
@@ -973,7 +979,7 @@ u32 PADRead(PADStatus* status) {
     if (controller == nullptr && !g_keyboardBindings[i].m_mappingsSet && !g_virtualPadActive[i]) {
       status[i].err = PAD_ERR_NO_CONTROLLER;
       fixed_up_store(i, false);
-      g_backHeld[i] = false;
+      g_backHeld[i] = g_escHeld[i] = g_escStart[i] = false;
       g_lastReadButtons[i] = 0;
       g_lastReadTriggers[i] = 0;
       g_suppressedButtons[i] = 0;
@@ -996,14 +1002,21 @@ u32 PADRead(PADStatus* status) {
       return g_keyboardBindings[i].m_mappingsSet && sc < numKeys && kbState[sc];
     };
     const bool back = key(SDL_SCANCODE_ESCAPE) || key(SDL_SCANCODE_BACKSPACE);
-    if (back && !g_backHeld[i] && !g_blockPAD)
+    // Esc pauses the stage being played. Only a press that starts there: the one that closes the pause (or skips
+    // a cutscene) is still held when the play goes on, and the one that pauses must not close it.
+    const bool esc = key(SDL_SCANCODE_ESCAPE);
+    if (esc && !g_escHeld[i] && !g_blockPAD && g_escPauses.load(std::memory_order_relaxed))
+      g_escStart[i] = true;
+    g_escHeld[i] = esc;
+    g_escStart[i] = g_escStart[i] && esc;
+    if (back && !g_backHeld[i] && !g_blockPAD && !g_escStart[i])
       g_backPressed.fetch_or(1u << i, std::memory_order_relaxed);
     g_backHeld[i] = back;
-    // Keys that are not the player's here: Enter is START (below), and in the pause menu Esc / Backspace close it
-    // and nothing else (one mapped to START would open it again).
+    // Keys that are not the player's here: Enter is START and Esc pauses (below), and in the pause menu Esc /
+    // Backspace close it and nothing else (one mapped to START would open it again).
     const auto fixed_key = [&](const auto sc) {
-      return is_enter(sc) ||
-             ((scheme & PAD_MENU_ADD_KEYS) != 0u && (sc == SDL_SCANCODE_ESCAPE || sc == SDL_SCANCODE_BACKSPACE));
+      return is_enter(sc) || sc == SDL_SCANCODE_ESCAPE ||
+             ((scheme & PAD_MENU_ADD_KEYS) != 0u && sc == SDL_SCANCODE_BACKSPACE);
     };
     if (g_keyboardBindings[i].m_mappingsSet && menu) {
       menu_keyboard(status[i], kbState, numKeys, (scheme & PAD_MENU_ENTER_START) != 0u);
@@ -1073,9 +1086,11 @@ u32 PADRead(PADStatus* status) {
       status[i].substickY = static_cast<s8>(std::clamp(static_cast<int>(status[i].substickY) + ry, -127, 127));
       status[i].triggerLeft = static_cast<u8>(std::min(static_cast<int>(status[i].triggerLeft) + tl, 255));
       status[i].triggerRight = static_cast<u8>(std::min(static_cast<int>(status[i].triggerRight) + tr, 255));
+    }
+    if (g_keyboardBindings[i].m_mappingsSet && !menu) {
       // Enter is always START on the keyboard (pause in the stages, whatever Controles says).
       if ((SDL_SCANCODE_RETURN < numKeys && kbState[SDL_SCANCODE_RETURN]) ||
-          (SDL_SCANCODE_KP_ENTER < numKeys && kbState[SDL_SCANCODE_KP_ENTER]))
+          (SDL_SCANCODE_KP_ENTER < numKeys && kbState[SDL_SCANCODE_KP_ENTER]) || g_escStart[i])
         status[i].button |= PAD_BUTTON_START;
       if ((scheme & PAD_MENU_ADD_KEYS) != 0u) {
         if (key(SDL_SCANCODE_UP) || key(SDL_SCANCODE_W))
@@ -1083,6 +1098,18 @@ u32 PADRead(PADStatus* status) {
         if (key(SDL_SCANCODE_DOWN) || key(SDL_SCANCODE_S))
           status[i].button |= PAD_BUTTON_DOWN;
       }
+    }
+    if (g_keyboardBindings[i].m_mappingsSet) {
+      using aurora::pc_controls::Context;
+      const bool paused = (scheme & PAD_MENU_ADD_KEYS) != 0u;
+      mouseContext = g_blockPAD || paused                    ? Context::Idle
+                     : !menu                                 ? Context::Stage
+                     : (scheme & PAD_MENU_ENTER_START) != 0u ? Context::Menus
+                                                             : Context::Idle;
+      if (!menu)
+        aurora::pc_controls::add_bindings(status[i], mouseContext, kbState, numKeys, paused);
+      else if (mouseContext == Context::Menus)
+        aurora::pc_controls::add_menu_mouse(status[i]);
     }
 
     if (controller) {
@@ -1259,6 +1286,7 @@ u32 PADRead(PADStatus* status) {
       }
     }
   }
+  aurora::pc_controls::end_read(mouseContext);
   return rumbleSupport;
 }
 
@@ -2051,6 +2079,8 @@ const PADButtonMapping* PADGetMenuButtonMappingsForId(const u32 sdlJoystickId, u
     *buttonCount = PAD_BUTTON_COUNT;
   return menu_buttons(pad, SDL_GetGamepadProduct(pad)).data();
 }
+
+void PADSetEscPauses(const BOOL on) { g_escPauses.store(on != FALSE, std::memory_order_relaxed); }
 
 BOOL PADTakeMenuBack(const u32 port) {
   const u32 bit = port < PAD_CHANMAX ? 1u << port : 0u;

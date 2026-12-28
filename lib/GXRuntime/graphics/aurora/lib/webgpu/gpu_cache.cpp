@@ -3,6 +3,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <system_error>
 #include <filesystem>
 #include <vector>
 
@@ -39,6 +40,39 @@ static std::filesystem::path cache_path() {
   return std::filesystem::path{reinterpret_cast<const char8_t*>(g_config.cachePath)} / "dawn_cache.db";
 }
 
+// The file itself is damaged (a power cut, a bad disk), not a passing error. Call right after the failed one:
+// the rollback of its transaction clears the code.
+static bool cache_damaged;
+static void note_damage() {
+  const int err = db != nullptr ? sqlite3_errcode(db) & 0xFF : SQLITE_OK;  // the failed call's primary code
+  cache_damaged = cache_damaged || err == SQLITE_CORRUPT || err == SQLITE_NOTADB;
+}
+
+// Only a cache: a damaged one is started again, once per run (as pipeline_cache.cpp does), instead of
+// failing to look up and to store on every launch from now on. Call with no transaction open.
+static bool restart_damaged() {
+  static bool s_done = false;
+  if (!cache_damaged || s_done) {
+    return false;
+  }
+  s_done = true;
+  cache_damaged = false;
+  Log.warn("dawn cache damaged: started again");
+  sqlite3_finalize(load_stmt);
+  load_stmt = nullptr;
+  sqlite3_finalize(store_stmt);
+  store_stmt = nullptr;
+  sqlite3_close(db);
+  db = nullptr;
+  cache_broken = false;
+  cache_keys_used.clear();
+  std::error_code ec;
+  const auto path = cache_path();
+  for (const char* tail : {"", "-wal", "-shm", "-journal"})
+    std::filesystem::remove(std::filesystem::path{path}.concat(tail), ec);
+  return true;
+}
+
 static void init_abort() {
   cache_broken = true;
   sqlite3_close(db);
@@ -47,6 +81,7 @@ static void init_abort() {
 
 static int check(int ret) {
   if (ret != SQLITE_OK) {
+    note_damage();
     Log.error("SQLite operation failed: {}", sqlite3_errmsg(db));
   }
 
@@ -56,12 +91,14 @@ static int check(int ret) {
 static bool ensure_schema_up_to_date() {
   sqlite::Transaction tx(db, Log, true);
   if (!tx) {
+    note_damage();
     Log.error("Failed to open schema check transaction", sqlite3_errmsg(db));
     return false;
   }
 
   auto ret = sqlite::exec(db, "CREATE TABLE IF NOT EXISTS aurora_schema(value INTEGER);");
   if (ret != SQLITE_OK) {
+    note_damage();
     Log.error("Failed to create schema table: {}", sqlite3_errmsg(db));
     return false;
   }
@@ -70,6 +107,7 @@ static bool ensure_schema_up_to_date() {
   auto cmd = fmt::format("SELECT * FROM aurora_schema WHERE value = {}", CACHE_SCHEMA);
   ret = sqlite::exec(db, cmd.c_str(), [&match](int, char**, char**) { match = true; }, nullptr);
   if (ret != SQLITE_OK) {
+    note_damage();
     Log.error("Failed to check schema table: {}", sqlite3_errmsg(db));
     return false;
   }
@@ -91,6 +129,7 @@ INSERT INTO aurora_schema VALUES ({});)",
       CACHE_SCHEMA);
   ret = sqlite::exec(db, cmd.c_str());
   if (ret != SQLITE_OK) {
+    note_damage();
     Log.error("Failed to update schema: {}", sqlite3_errmsg(db));
     return false;
   }
@@ -113,6 +152,7 @@ static bool cache_init_core() {
   // WAL mode + NORMAL = no need for disk syncs, consistent but not durable is fine.
   ret = sqlite::exec(db, "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;");
   if (ret != SQLITE_OK) {
+    note_damage();
     Log.error("Failed to set pragmas: {}", sqlite3_errmsg(db));
     return false;
   }
@@ -125,6 +165,7 @@ static bool cache_init_core() {
   ret = sqlite3_prepare_v3(db, "SELECT value, size, compressed FROM cache WHERE key = ?", -1, SQLITE_PREPARE_PERSISTENT,
                            &load_stmt, nullptr);
   if (ret != SQLITE_OK) {
+    note_damage();
     Log.error("Failed to prepare statement: {}", sqlite3_errmsg(db));
     return false;
   }
@@ -132,6 +173,7 @@ static bool cache_init_core() {
   ret = sqlite3_prepare_v3(db, "REPLACE INTO cache (key, value, size, compressed) VALUES (?, ?, ?, ?)", -1,
                            SQLITE_PREPARE_PERSISTENT, &store_stmt, nullptr);
   if (ret != SQLITE_OK) {
+    note_damage();
     Log.error("Failed to prepare statement: {}", sqlite3_errmsg(db));
     return false;
   }
@@ -152,6 +194,7 @@ static std::optional<uint64_t> select_uint64(const char* sql) {
   if (ret == SQLITE_ROW) {
     result = static_cast<uint64_t>(sqlite3_column_int64(stmt, 0));
   } else if (ret != SQLITE_DONE) {
+    note_damage();
     Log.error("Failed to execute statement '{}': {}", sql, sqlite3_errmsg(db));
   }
 
@@ -209,7 +252,7 @@ static bool cache_init() {
     return true;
   }
 
-  if (!cache_init_core()) {
+  if (!cache_init_core() && !(restart_damaged() && cache_init_core())) {
     Log.error("SQLite DB init failed");
     init_abort();
     return false;
@@ -220,15 +263,14 @@ static bool cache_init() {
   return true;
 }
 
-size_t load_from_cache(void const* key, size_t keySize, void* value, size_t valueSize, void*) {
-  std::lock_guard lock(cache_mutex);
-
+static size_t load_locked(void const* key, size_t keySize, void* value, size_t valueSize) {
   if (!cache_init()) {
     return 0;
   }
 
   sqlite::Transaction tx(db, Log);
   if (!tx) {
+    note_damage();
     Log.error("Failed to open load transaction");
     return 0;
   }
@@ -279,7 +321,9 @@ size_t load_from_cache(void const* key, size_t keySize, void* value, size_t valu
     // Miss
     foundSize = 0;
   } else {
+    note_damage();
     Log.error("Looking up cache key failed: {}", sqlite3_errmsg(db));
+    sqlite3_reset(load_stmt);
     return 0;
   }
 
@@ -292,15 +336,14 @@ size_t load_from_cache(void const* key, size_t keySize, void* value, size_t valu
   return foundSize;
 }
 
-void store_to_cache(void const* key, size_t keySize, void const* value, size_t valueSize, void*) {
-  std::lock_guard lock(cache_mutex);
-
+static void store_locked(void const* key, size_t keySize, void const* value, size_t valueSize) {
   if (!cache_init()) {
     return;
   }
 
   sqlite::Transaction tx(db, Log, true);
   if (!tx) {
+    note_damage();
     Log.error("Failed to open store transaction");
     return;
   }
@@ -342,7 +385,9 @@ void store_to_cache(void const* key, size_t keySize, void const* value, size_t v
   const auto ret = sqlite3_step(store_stmt);
   if (ret != SQLITE_DONE) {
     // Error or something
+    note_damage();
     Log.error("Failed to insert row: {}", sqlite3_errmsg(db));
+    sqlite3_reset(store_stmt);
     return;
   }
 
@@ -354,8 +399,7 @@ void store_to_cache(void const* key, size_t keySize, void const* value, size_t v
   cache_keys_used.push_back(keyHash);
 }
 
-void cache_prune() {
-  std::lock_guard lock(cache_mutex);
+static void prune_locked() {
   if (!cache_init()) {
     return;
   }
@@ -369,6 +413,7 @@ void cache_prune() {
   {
     sqlite::Transaction tx(db, Log, true);
     if (!tx) {
+      note_damage();
       Log.error("Failed to open dawn cache prune transaction");
       return;
     }
@@ -389,6 +434,7 @@ void cache_prune() {
                                   "  SELECT 1 FROM cache_keys_used WHERE cache_keys_used.key = cache.key"
                                   ")");
     if (ret != SQLITE_OK) {
+      note_damage();
       Log.error("Failed to prune dawn cache rows: {}", sqlite3_errmsg(db));
       return;
     }
@@ -407,6 +453,7 @@ void cache_prune() {
   // VACUUM if we removed at least 25% of the rows
   if (totalRows != 0 && static_cast<uint64_t>(deletedRows) * 100ull >= totalRows * VacuumPrunePercentThreshold) {
     if (const auto ret = sqlite::exec(db, "VACUUM;"); ret != SQLITE_OK) {
+      note_damage();
       Log.warn("Failed to vacuum dawn cache after pruning: {}", sqlite3_errmsg(db));
       return;
     }
@@ -415,6 +462,25 @@ void cache_prune() {
   if (const auto ret = sqlite::exec(db, "PRAGMA wal_checkpoint(TRUNCATE);"); ret != SQLITE_OK) {
     Log.warn("Failed to checkpoint dawn cache WAL: {}", sqlite3_errmsg(db));
   }
+}
+
+size_t load_from_cache(void const* key, size_t keySize, void* value, size_t valueSize, void*) {
+  std::lock_guard lock(cache_mutex);
+  const size_t found = load_locked(key, keySize, value, valueSize);
+  restart_damaged();
+  return found;
+}
+
+void store_to_cache(void const* key, size_t keySize, void const* value, size_t valueSize, void*) {
+  std::lock_guard lock(cache_mutex);
+  store_locked(key, keySize, value, valueSize);
+  restart_damaged();
+}
+
+void cache_prune() {
+  std::lock_guard lock(cache_mutex);
+  prune_locked();
+  restart_damaged();
 }
 
 void cache_shutdown() {

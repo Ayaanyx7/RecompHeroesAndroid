@@ -243,6 +243,7 @@ bool StartApply(const std::filesystem::path& dir, const std::filesystem::path& p
     const std::string p = std::to_string(pid);
     f << "@echo off\r\nchcp 65001 >nul\r\n"
       << ":w\r\ntasklist /fi \"PID eq " << p << "\" /nh | find \"" << p << "\" >nul && (timeout /t 1 /nobreak >nul & goto w)\r\n"
+      << "rd /s /q " << Q(dir / "previews") << " 2>nul\r\n"  // setting_previews.cpp: none of the old ones may stay
       << "tar -xf " << Q(pkg) << " -C " << Q(dir) << "\r\n"
       << "if not errorlevel 1 del " << Q(pkg) << "\r\n"
       << "start \"\" " << Q(dir / (std::string(exe) + ".exe")) << "\r\n"
@@ -266,7 +267,7 @@ bool StartApply(const std::filesystem::path& dir, const std::filesystem::path& p
     } else {
         // --strip-components=1: up to 0.9.3 the tar held a SonicHeroes/ folder, from 0.9.4 on its files
         // are at the top under ./ (tools/package-linux.sh); both lose just that first part.
-        sh += "tar -xzf " + Q(pkg) + " -C " + Q(dir) + " --strip-components=1 && rm -f " + Q(pkg) + "; exec " + Q(dir / exe);
+        sh += "rm -rf " + Q(dir / "previews") + "; tar -xzf " + Q(pkg) + " -C " + Q(dir) + " --strip-components=1 && rm -f " + Q(pkg) + "; exec " + Q(dir / exe);
     }
     const pid_t child = fork();
     if (child < 0) return false;

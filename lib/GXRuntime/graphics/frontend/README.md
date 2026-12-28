@@ -311,7 +311,7 @@ The Aurora backend maps that callback into `aurora::gx::recomp` without making
 standalone Aurora depend on GXRuntime headers. This is the bootstrap shape of
 the future GXRuntime-owned Aurora fork/subtree boundary.
 
-## Development rule for future agents
+## Development rule
 
 When a new graphics bug appears, first ask which module above should own it. If
 the answer is "more native metadata in Strikers HLE," stop and design the

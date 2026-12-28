@@ -9,7 +9,7 @@
 //   2. A deterministic debugging/differential harness. Capture one gameplay
 //      snapshot, then every `--restore` run starts from the IDENTICAL state, so
 //      the recomp evolves identically (pure computation) and can be driven by an
-//      agent with no controller, no menu navigation, and no nondeterminism.
+//      automated test with no controller, no menu navigation, and no nondeterminism.
 //
 // A snapshot captures the resumable CPU register state (the POD prefix of
 // CPUState, excluding host function pointers / the ram pointer) plus a set of

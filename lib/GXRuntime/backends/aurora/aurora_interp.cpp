@@ -67,6 +67,7 @@ struct Pose {
 struct Entry {
     bool copy = false;
     bool blend = false;  // eligible for blending (3D, regular pass)
+    bool apart = false;  // drawn by another camera, into a texture (shadow maps): the stage camera's motion is not its
     int prev = -1;       // paired draw of the previous frame
     // Unpaired, but a paired draw of this frame has the same matrices (level pieces whose vertex
     // count changes from frame to frame): that draw's partner, whose matrices it blends (#70).
@@ -99,6 +100,9 @@ struct Entry {
     // reads. 0: none.
     std::uint64_t fp16 = 0, fp48 = 0;
     Pose pose{};             // its position matrix rows and projection[3][3] (record_plan)
+    // How far it moved in the world since the copy it paired with (pair_frames, copies of a tagged object only).
+    float step[3] = {};
+    bool stepped = false;
     gxc::DrawPlan plan;
     gxc::EfbCopyCommand cmd{};
     aurora::gfx::gxcore::Capture* cap = nullptr;  // its draw commands, for the in-between presents
@@ -116,6 +120,7 @@ struct Entry {
     bool same_prev = false;  // plans_same_state with the draw recorded just before (record_plan, data still hot)
     bool smoved = false;     // sampled positions moved since its partner, same layout (pair_frames; for morphs)
     std::uint32_t bm = 0, fm = 0;  // blend_mask against blend_src / mfix (draw_first, heads)
+    std::uint64_t tx = 0;          // how its texture matrices blend, a byte per texgen (tex_modes; draw_first, heads)
 };
 
 // Texels copied when the frame was recorded (see snap_textures).
@@ -156,6 +161,7 @@ struct Frame {
     // drawn (interp v2 F0, dol_aurora_interp_camera); cam_ok false when the game had none.
     float cam[3][4] = {};
     bool cam_ok = false;
+    bool cam_play = false;  // the player had it (FrameCamera)
     // assign_ids ran on these n draws of the frame recorded at this time.
     std::size_t ids_n = ~std::size_t(0);
     Clock::time_point ids_at{};
@@ -379,33 +385,7 @@ bool flipped(const FlipInfo& a, const gxc::DrawPlan& b) {
     return std::fabs(a.p33 - b.constants.projection[3][3]) > 0.5f;
 }
 
-// A jump of the position between the two frames' matrices.
-bool moved_far(const gxc::DrawPlan& a, const gxc::DrawPlan& b) {
-    float ta[3], tb[3];
-    translation(a, ta);
-    translation(b, tb);
-    // A jump moves the object far for its distance from the camera. Turning the camera sweeps far
-    // objects by hundreds of units in view space per frame (distance x angle): an absolute limit
-    // took every camera turn (stick, loops, scripted camera paths) for a cut and dropped to 60.
-    // Now it must also be over half the distance (about 29 degrees of turn in one game frame).
-    const float d2 = dist2(ta, tb);
-    const float far2 = std::max(ta[0] * ta[0] + ta[1] * ta[1] + ta[2] * ta[2], tb[0] * tb[0] + tb[1] * tb[1] + tb[2] * tb[2]);
-    return d2 > g_snap_dist * g_snap_dist && d2 > 0.25f * far2;
-}
-
-// Still where it was (within a tenth of its distance from the camera).
-bool in_place(const gxc::DrawPlan& a, const gxc::DrawPlan& b) {
-    float ta[3], tb[3];
-    translation(a, ta);
-    translation(b, tb);
-    const float far2 = std::max(ta[0] * ta[0] + ta[1] * ta[1] + ta[2] * ta[2], tb[0] * tb[0] + tb[1] * tb[1] + tb[2] * tb[2]);
-    return dist2(ta, tb) <= 0.01f * far2;
-}
-
-// A jump between the two frames' matrices: draw it without blending.
-bool jumped(const gxc::DrawPlan& a, const gxc::DrawPlan& b) { return moved_far(a, b) || flipped(a, b); }
-
-// The same tests on recorded poses (pair_frames: no reads into the plans).
+// The tests on recorded poses (pair_frames: no reads into the plans).
 void pose_of(const gxc::DrawPlan& p, Pose& o) {
     std::memcpy(o.m, p.constants.posnormalmatrix, sizeof o.m);
     o.p33 = p.constants.projection[3][3];
@@ -443,32 +423,47 @@ bool flipped(const Pose& a, const Pose& b) {
     return flipped(f, b);
 }
 
+// A jump of the position between the two frames' matrices.
 bool moved_far(const Pose& a, const Pose& b) {
     float ta[3], tb[3];
     translation(a, ta);
     translation(b, tb);
+    // A jump moves the object far for its distance from the camera. Turning the camera sweeps far
+    // objects by hundreds of units in view space per frame (distance x angle): an absolute limit
+    // took every camera turn (stick, loops, scripted camera paths) for a cut and dropped to 60.
+    // Now it must also be over half the distance (about 29 degrees of turn in one game frame).
     const float d2 = dist2(ta, tb);
     const float far2 = std::max(ta[0] * ta[0] + ta[1] * ta[1] + ta[2] * ta[2], tb[0] * tb[0] + tb[1] * tb[1] + tb[2] * tb[2]);
     return d2 > g_snap_dist * g_snap_dist && d2 > 0.25f * far2;
 }
 
+// A jump between the two frames' matrices: draw it without blending.
 bool jumped(const Pose& a, const Pose& b) { return moved_far(a, b) || flipped(a, b); }
+
+// Still where it was (within a tenth of its distance from the camera).
+bool in_place(const Pose& a, const Pose& b) {
+    float ta[3], tb[3];
+    translation(a, ta);
+    translation(b, tb);
+    const float far2 = std::max(ta[0] * ta[0] + ta[1] * ta[1] + ta[2] * ta[2], tb[0] * tb[0] + tb[1] * tb[1] + tb[2] * tb[2]);
+    return dist2(ta, tb) <= 0.01f * far2;
+}
 
 // A turn under ~150 degrees in place, nothing else (no move, no mirror, same projection).
 // SH_INTERP_NLERP=0: off (turns over 90 degrees snap, as before).
-bool soft_turn(const Entry& a, const Entry& b) {
+bool soft_turn(const Pose& a, const Pose& b) {
     static const bool s_on = [] { const char* v = std::getenv("SH_INTERP_NLERP"); return v == nullptr || *v != '0'; }();
-    if (!s_on || moved_far(a.pose, b.pose) || std::fabs(a.pose.p33 - b.pose.p33) > 0.5f || !in_place(a.plan, b.plan))
+    if (!s_on || moved_far(a, b) || std::fabs(a.p33 - b.p33) > 0.5f || !in_place(a, b))
         return false;
     const auto det = [](const float (*m)[4]) {
         return m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) +
                m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
     };
-    if (det(a.pose.m) * det(b.pose.m) <= 0.f)  // mirrored
+    if (det(a.m) * det(b.m) <= 0.f)  // mirrored
         return false;
     for (int r = 0; r < 3; ++r) {
-        const float* ra = a.pose.m[r];
-        const float* rb = b.pose.m[r];
+        const float* ra = a.m[r];
+        const float* rb = b.m[r];
         const float la = ra[0] * ra[0] + ra[1] * ra[1] + ra[2] * ra[2];
         const float lb = rb[0] * rb[0] + rb[1] * rb[1] + rb[2] * rb[2];
         if (la > 1e-12f && lb > 1e-12f && ra[0] * rb[0] + ra[1] * rb[1] + ra[2] * rb[2] <= -0.85f * std::sqrt(la * lb))
@@ -616,6 +611,7 @@ bool affine_close(const Affine& x, const Affine& y, float far = 0.f) {
 Affine g_cam{};
 Affine g_cam_inv{};  // D^-1: a static object's matrix in the previous frame from its latest one
 bool g_cam_ok = false;
+bool g_cam_exact = false;  // from the game's own camera, not voted
 int g_cam_votes = 0;  // agreeing samples of the last estimate (SH_INTERP_JLOG)
 std::uint64_t g_cam_n = 0;  // frames with a camera estimate (interp.log)
 
@@ -623,15 +619,16 @@ std::uint64_t g_cam_n = 0;  // frames with a camera estimate (interp.log)
 // flag. A frame paired ahead keeps its own until its promote (the shown frame still blends with its).
 struct PairState {
     Affine cam, cam_inv;
-    bool cam_ok;
+    bool cam_ok, cam_exact;
     int cam_votes;
     bool snap;
 };
-PairState pair_state() { return {g_cam, g_cam_inv, g_cam_ok, g_cam_votes, g_snap_frame}; }
+PairState pair_state() { return {g_cam, g_cam_inv, g_cam_ok, g_cam_exact, g_cam_votes, g_snap_frame}; }
 void set_pair_state(const PairState& s) {
     g_cam = s.cam;
     g_cam_inv = s.cam_inv;
     g_cam_ok = s.cam_ok;
+    g_cam_exact = s.cam_exact;
     g_cam_votes = s.cam_votes;
     g_snap_frame = s.snap;
 }
@@ -730,6 +727,7 @@ FrameCamera g_cam_frame{};  // render thread
 void take_camera(Frame& f) {
     std::memcpy(f.cam, g_cam_frame.m, sizeof f.cam);
     f.cam_ok = g_cam_frame.ok;
+    f.cam_play = g_cam_frame.play;
     g_cam_frame.ok = false;
 }
 
@@ -739,11 +737,15 @@ bool camera_delta(const float (*c0)[4], const float (*c1)[4], const float sgn[3]
     Affine inv1;
     if (!affine_inverse(c1, inv1))
         return false;
-    Affine a;
-    affine_mul(inv1.m, *reinterpret_cast<const Affine*>(c0), a);
-    for (int r = 0; r < 3; ++r)
-        for (int k = 0; k < 4; ++k)
-            d.m[r][k] = a.m[r][k] * sgn[r] * (k < 3 ? sgn[k] : 1.f);
+    // The camera's step first: thousands of units from the origin, the two positions multiplied apart
+    // lose what is left of their difference to the float's rounding.
+    const float step[3] = {c0[0][3] - c1[0][3], c0[1][3] - c1[1][3], c0[2][3] - c1[2][3]};
+    for (int r = 0; r < 3; ++r) {
+        const float* i = inv1.m[r];
+        for (int k = 0; k < 3; ++k)
+            d.m[r][k] = (i[0] * c0[0][k] + i[1] * c0[1][k] + i[2] * c0[2][k]) * sgn[r] * sgn[k];
+        d.m[r][3] = (i[0] * step[0] + i[1] * step[1] + i[2] * step[2]) * sgn[r];
+    }
     return true;
 }
 
@@ -755,8 +757,92 @@ float affine_diff(const Affine& x, const Affine& y) {
     return m;
 }
 
+// The camera between the two frames as one steady rigid motion (a turn about an axis and a slide along it):
+// about the character when it orbits, about itself when it only turns, a straight line when it only moves.
+// Notas: docs/notas_codigo.md#aurora_interp-camera-turn
+struct Screw {
+    double w[3], u[3], angle;  // turn vector (radians) and slide
+};
+Screw screw_of(const Affine& a) {
+    Screw s{};
+    const auto& m = a.m;
+    const double v[3] = {m[2][1] - m[1][2], m[0][2] - m[2][0], m[1][0] - m[0][1]};  // 2 sin * axis
+    const double sn = 0.5 * std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+    const double cs = 0.5 * (double(m[0][0]) + m[1][1] + m[2][2] - 1.0);
+    s.angle = std::atan2(sn, cs);
+    const double k = sn > 1e-9 ? 0.5 * s.angle / sn : 0.5;
+    for (int i = 0; i < 3; ++i)
+        s.w[i] = k * v[i];
+    // u = J(w)^-1 t = t - w x t / 2 + c w x (w x t)
+    const double th2 = s.angle * s.angle;
+    const double c = s.angle > 1e-3 ? (1.0 - 0.5 * s.angle * std::sin(s.angle) / (1.0 - std::cos(s.angle))) / th2 : 1.0 / 12.0;
+    const double t[3] = {m[0][3], m[1][3], m[2][3]};
+    const double* w = s.w;
+    const double x[3] = {w[1] * t[2] - w[2] * t[1], w[2] * t[0] - w[0] * t[2], w[0] * t[1] - w[1] * t[0]};
+    const double y[3] = {w[1] * x[2] - w[2] * x[1], w[2] * x[0] - w[0] * x[2], w[0] * x[1] - w[1] * x[0]};
+    for (int i = 0; i < 3; ++i)
+        s.u[i] = t[i] - 0.5 * x[i] + c * y[i];
+    return s;
+}
+// The motion's first k (0 none, 1 all of it).
+void screw_at(const Screw& s, double k, Affine& o) {
+    const double w[3] = {k * s.w[0], k * s.w[1], k * s.w[2]}, u[3] = {k * s.u[0], k * s.u[1], k * s.u[2]};
+    const double th = k * s.angle, th2 = th * th;
+    const bool small = th < 1e-3;
+    const double a = small ? 1.0 - th2 / 6.0 : std::sin(th) / th;
+    const double b = small ? 0.5 - th2 / 24.0 : (1.0 - std::cos(th)) / th2;
+    const double c = small ? 1.0 / 6.0 - th2 / 120.0 : (1.0 - a) / th2;
+    const double x[3][3] = {{0, -w[2], w[1]}, {w[2], 0, -w[0]}, {-w[1], w[0], 0}};
+    for (int r = 0; r < 3; ++r) {
+        double t = 0;
+        for (int i = 0; i < 3; ++i) {
+            const double x2 = w[r] * w[i] - (r == i ? th2 : 0.0), id = r == i ? 1.0 : 0.0;
+            o.m[r][i] = static_cast<float>(id + a * x[r][i] + b * x2);
+            t += (id + b * x[r][i] + c * x2) * u[i];
+        }
+        o.m[r][3] = static_cast<float>(t);
+    }
+}
+
+// SH_INTERP_TURN=0: the draws blend in view space, each on its own, as before (A/B tests).
+bool camera_turns() {
+    static const bool on = [] { const char* v = std::getenv("SH_INTERP_TURN"); return v == nullptr || *v != '0'; }();
+    return on;
+}
+
+// The player's camera going on around what it looks at, however fast (the mouse): both frames look at the
+// same point from about the same distance. A cut to another shot does not.
+bool camera_orbits() {
+    if (!g_cam_exact || !camera_turns() || !g_prev->cam_play || !g_cur->cam_play)
+        return false;
+    constexpr float kMaxTurn = 2.1f;     // radians in one game frame (120 degrees)
+    constexpr float kMaxDrift = 40.f;    // units the point moves in a frame, the fastest runs included
+    constexpr float kMaxDistance = 600.f;
+    if (screw_of(g_cam).angle > kMaxTurn)
+        return false;
+    const auto& m = g_cam.m;
+    const float t[3] = {m[0][3], m[1][3], m[2][3]};
+    const float v[3] = {-m[0][2], -m[1][2], 1.f - m[2][2]};  // (D - I) forward: the drift per unit of distance
+    const float vv = v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
+    const float s = vv > 1e-8f ? std::clamp(-(t[0] * v[0] + t[1] * v[1] + t[2] * v[2]) / vv, 0.f, kMaxDistance) : 0.f;
+    float d2 = 0.f;
+    for (int i = 0; i < 3; ++i)
+        d2 += (t[i] + s * v[i]) * (t[i] + s * v[i]);
+    return d2 <= kMaxDrift * kMaxDrift;
+}
+
+// A previous pose as it would stand now had it not moved: the camera's motion applied.
+Pose carried(const Pose& p) {
+    Pose o;
+    Affine a;
+    affine_mul(g_cam.m, *reinterpret_cast<const Affine*>(p.m), a);
+    std::memcpy(o.m, a.m, sizeof o.m);
+    o.p33 = p.p33;
+    return o;
+}
+
 void estimate_camera(const KeyIndex& by_key) {
-    g_cam_ok = false;
+    g_cam_ok = g_cam_exact = false;
     static const bool s_off = std::getenv("SH_INTERP_NOCAM") != nullptr;
     if (s_off || !g_prev->valid)
         return;
@@ -829,7 +915,7 @@ void estimate_camera(const KeyIndex& by_key) {
         Affine d;
         if (camera_delta(g_prev->cam, g_cur->cam, kSign, d)) {
             g_cam = d;
-            g_cam_ok = affine_inverse(g_cam.m, g_cam_inv);
+            g_cam_ok = g_cam_exact = affine_inverse(g_cam.m, g_cam_inv);
             g_cam_votes = 999;
             ++g_cam_n;
             return;
@@ -848,7 +934,7 @@ void estimate_camera(const KeyIndex& by_key) {
     const std::size_t stride = std::max<std::size_t>(1, g_cur->n / 256);
     for (std::size_t i = 0; i < g_cur->n && cand.size() < 48; i += stride) {
         const Entry& e = g_cur->e[i];
-        if (e.copy || !e.blend || count.find(e.key).size() != 1)
+        if (e.copy || !e.blend || e.apart || count.find(e.key).size() != 1)
             continue;
         const KeyIndex::Span it = by_key.find(e.key);
         if (it.size() != 1)
@@ -918,6 +1004,7 @@ void assign_ids(Frame& f) {
         Entry& e = f.e[i];
         e.oid = 0;
         e.ord = 0;
+        e.stepped = false;
         if (e.copy || !e.blend || e.plan.obj_atomic == 0u)
             continue;
         e.oid = (std::uint64_t(e.plan.obj_atomic) << 32) | e.plan.obj_inst;
@@ -936,16 +1023,23 @@ void pair_frames() {
     estimate_camera(by_key);
     static const bool s_nofix = std::getenv("SH_INTERP_NOFIX") != nullptr;  // A/B tests: old pairing
     std::uint64_t eligible = 0, paired = 0, jumps = 0;
+    // With the exact camera a jump is what the camera does not explain. In the camera's own space a fast
+    // turn (over ~29 degrees in a game frame, the mouse) threw the whole level far: some pieces were drawn
+    // at their latest place, the rest blended. cuts: jumps in the camera's space, as a cut shows.
+    const bool turns = g_cam_exact && camera_turns();
+    std::uint64_t cuts = 0;
     // Where a previous draw would be now if it stood still (the camera's motion applied).
     // Worked out once per previous draw (the scans below visit each many times, and the plans lie
     // far apart in memory).
     // Its vertex fingerprint and matrix rows too, packed (s_fp, s_flip).
     static std::vector<float> s_pt;
     static std::vector<std::uint64_t> s_fp;
-    static std::vector<FlipInfo> s_flip;
+    static std::vector<FlipInfo> s_flip, s_flip_cam;  // s_flip_cam: with the camera's motion (turns)
     s_pt.resize(3 * g_prev->n);
     s_fp.resize(g_prev->n);
     s_flip.resize(g_prev->n);
+    s_flip_cam.resize(turns ? g_prev->n : 0);
+    const auto turned_over = [&](int j, const Pose& p) { return flipped(s_flip[j], p) && (!turns || flipped(s_flip_cam[j], p)); };
     for (std::size_t j = 0; j < g_prev->n; ++j) {
         float* tj = &s_pt[3 * j];
         const Entry& q = g_prev->e[j];
@@ -953,8 +1047,10 @@ void pair_frames() {
             continue;
         s_fp[j] = q.fp16;
         flip_info(q.pose, s_flip[j]);
+        if (turns)
+            flip_info(q.apart ? q.pose : carried(q.pose), s_flip_cam[j]);
         translation(q.pose, tj);
-        if (g_cam_ok) {
+        if (g_cam_ok && !q.apart) {
             const float x = tj[0], y = tj[1], z = tj[2];
             for (int r = 0; r < 3; ++r)
                 tj[r] = g_cam.m[r][0] * x + g_cam.m[r][1] * y + g_cam.m[r][2] * z + g_cam.m[r][3];
@@ -971,6 +1067,7 @@ void pair_frames() {
     // hundreds of units away: a piece flying across the screen in the in-between images (#70).
     static std::vector<int> pick;
     pick.assign(g_cur->n, -1);
+    constexpr float kSeqSlack = 2.f;  // units a draw in sequence may be farther than the nearest one and still win
     // Tagged draws (the game said which object they are): each takes the previous draw of its object
     // (same oid and ord), or none (absent then: a blinking ring, a new object). Never another copy of
     // its mesh, and no untagged draw takes theirs. Same instance with another mesh (a laser segment's
@@ -1016,8 +1113,13 @@ void pair_frames() {
         }
         // An object's draws of one mesh (oid and key): its copies when there are several, in either frame
         // (an atomic drawn more than once without an instance: a shared model placed from a local vector).
-        // Their order is no identity (one copy culled or blinking shifts the rest): the nearest one.
-        // Chained per group in draw order (s_grp_next), counted per frame (n_prev / n_cur).
+        // Their order is no identity (one copy culled or blinking shifts the rest): the nearest one. With as
+        // many copies as before, the one in the same place of the order when about as near (kSeqSlack, as
+        // for untagged draws below) and none stands exactly there (a still row, one end leaving the picture as
+        // the other comes in): layers 0.1 units apart (a digit and its shadow in the enemies' life balloon)
+        // coming at the camera took each other's place and swapped depth in the in-between images.
+        // Chained per group in draw order (s_grp_next), counted per frame (n_prev / n_cur). Their place in the
+        // group counted from its end (s_prev_at / s_cur_at): ord counts the object's other meshes too.
         static IdTable prev_grp, cur_grp;
         static std::vector<int> s_grp_next;
         prev_grp.reset(g_prev->n);
@@ -1027,6 +1129,11 @@ void pair_frames() {
         static std::vector<std::uint32_t> n_prev, n_cur;
         n_prev.assign(prev_grp.k.size(), 0);
         n_cur.assign(cur_grp.k.size(), 0);
+        static std::vector<int> s_cur_next;  // the same chain over this frame's draws
+        s_cur_next.assign(g_cur->n, -1);
+        static std::vector<std::uint32_t> s_prev_at, s_cur_at;
+        s_prev_at.resize(g_prev->n);
+        s_cur_at.resize(g_cur->n);
         for (std::size_t j = g_prev->n; j-- > 0;) {
             const Entry& q = g_prev->e[j];
             if (q.oid == 0)
@@ -1036,15 +1143,295 @@ void pair_frames() {
             s_grp_next[j] = prev_grp.k[h] != 0 ? static_cast<int>(prev_grp.v[h]) : -1;
             prev_grp.k[h] = gk;
             prev_grp.v[h] = static_cast<std::uint32_t>(j);
-            ++n_prev[h];
+            s_prev_at[j] = n_prev[h]++;
         }
-        for (std::size_t i = 0; i < g_cur->n; ++i)
+        for (std::size_t i = g_cur->n; i-- > 0;)
             if (const Entry& e = g_cur->e[i]; e.oid != 0) {
                 const std::uint64_t gk = grp_key(e);
                 const std::size_t h = cur_grp.slot(gk);
+                s_cur_next[i] = cur_grp.k[h] != 0 ? static_cast<int>(cur_grp.v[h]) : -1;
                 cur_grp.k[h] = gk;
-                ++n_cur[h];
+                cur_grp.v[h] = static_cast<std::uint32_t>(i);
+                s_cur_at[i] = n_cur[h]++;
             }
+        // How a small group moved. When each copy is where its own last step takes it, twice as near as to any
+        // other's, their order names them (two riders passing by each other swapped pieces for a frame or two).
+        // The nearest copy is looked for where the previous ones would be standing still in the world; copies
+        // carried by a character (the jets of Shadow's two shoes) move each frame about what separates them, and
+        // each took the other's place: a jet crossed to the other foot in the in-between images. As many copies as
+        // before, none still, and no two grew apart or closer by over half of what separates them (layers of one
+        // thing, under kSeqSlack apart, aside), or turning too fast for that: their order names them.
+        // A moving row that lost one end and won the other looks the same; how each copy was moving tells them
+        // apart (Entry::step): when the others' places plus their last step fit twice as well, and they moved less
+        // that way, the nearest to those (kWayMoved). Without the second condition a row paired one place off once
+        // kept its wrong step, which made the next frame fit one place off again, for good. With no step known
+        // yet, one standing where another one stood (within a tenth of its own step) is enough. Otherwise, the
+        // nearest one, seen from the camera if they follow it.
+        enum Way : std::uint8_t { kWayNone, kWayStill, kWayOrder, kWayMoved, kWayCamera };
+        static std::vector<std::uint8_t> s_way;
+        s_way.assign(prev_grp.k.size(), kWayNone);
+        const auto moving_on = [&](int j, float tj[3]) {  // where it would be after one more step like its last
+            predicted(j, tj);
+            const Entry& q = g_prev->e[j];
+            if (!q.stepped)
+                return;
+            for (int r = 0; r < 3; ++r)
+                tj[r] += g_cam_ok && !q.apart ? g_cam.m[r][0] * q.step[0] + g_cam.m[r][1] * q.step[1] + g_cam.m[r][2] * q.step[2]
+                                              : q.step[r];
+        };
+        // Pairs settled for the whole group before its draws choose one by one (s_early): in draw order, a copy
+        // passing by a still one took its partner, and the one coming in at the head of a row, the next one's.
+        constexpr int kAlone = -2;  // no partner at all
+        static std::vector<int> s_early;
+        s_early.assign(g_cur->n, -1);
+        const auto settle = [&](int i, int j) {
+            s_early[i] = j;
+            used[j] = 1;
+        };
+        const auto settle_still = [&](std::size_t hp, std::size_t hc) {  // each standing exactly where one stood
+            const int head = static_cast<int>(prev_grp.v[hp]);
+            int from = head;  // still rows keep their order: the next one is most likely the next one's
+            bool any = false;
+            int missed = 0;   // many in a row stand nowhere: the group moves, no need to try them all
+            for (int i = static_cast<int>(cur_grp.v[hc]); i >= 0; i = s_cur_next[i]) {
+                float t[3], tj[3];
+                translation(g_cur->e[i].pose, t);
+                const auto stands = [&](int j) {
+                    predicted(j, tj);
+                    return !used[j] && dist2(t, tj) <= 1e-4f;
+                };
+                int j = from;
+                while (j >= 0 && !stands(j))
+                    j = s_grp_next[j];
+                if (j < 0)
+                    for (j = head; j != from && !stands(j);)
+                        j = s_grp_next[j];
+                if (j < 0 || (j == from && !stands(j))) {
+                    if (++missed > 32)
+                        break;
+                    continue;
+                }
+                missed = 0;
+                settle(i, j);
+                any = true;
+                from = s_grp_next[j] >= 0 ? s_grp_next[j] : head;
+            }
+            return any;
+        };
+        constexpr std::uint32_t kSmall = 64;
+        // The rest settled, one that came in must not take the partner of one that went out somewhere else: it
+        // crossed from there in the in-between images. None left could have come: not by its own last step, nor
+        // starting off within the gap to the nearest other one.
+        const auto settle_alone = [&](std::size_t hp, std::size_t hc) {
+            constexpr float kStart = 40.f;  // units in a frame, the fastest runs included (camera_orbits)
+            if (n_prev[hp] > kSmall || n_cur[hc] > kSmall)
+                return;
+            for (int i = static_cast<int>(cur_grp.v[hc]); i >= 0; i = s_cur_next[i]) {
+                if (s_early[i] >= 0)
+                    continue;
+                float t[3], to[3];
+                translation(g_cur->e[i].pose, t);
+                float gap2 = kStart * kStart;
+                for (int q = static_cast<int>(cur_grp.v[hc]); q >= 0; q = s_cur_next[q]) {
+                    translation(g_cur->e[q].pose, to);
+                    if (const float d = dist2(t, to); d > kSeqSlack * kSeqSlack)
+                        gap2 = std::min(gap2, d);
+                }
+                bool alone = true;
+                for (int j = static_cast<int>(prev_grp.v[hp]); j >= 0 && alone; j = s_grp_next[j]) {
+                    if (used[j])
+                        continue;
+                    const Entry& q = g_prev->e[j];
+                    moving_on(j, to);
+                    const float d2 = dist2(t, to);
+                    const float reach = 2.f * std::hypot(q.step[0], q.step[1], q.step[2]) + kSeqSlack;
+                    alone = q.stepped && d2 > gap2 && d2 > reach * reach;
+                }
+                if (alone)
+                    s_early[i] = kAlone;
+            }
+        };
+        const auto group_way = [&](std::size_t hp, std::size_t hc) -> Way {
+            const std::uint32_t np = n_prev[hp], nc = n_cur[hc];
+            if (np > kSmall || nc > kSmall)
+                return kWayStill;
+            // still in the world, still for the camera, one more step on, now
+            float was[kSmall][3], seen[kSmall][3], next[kSmall][3], now[kSmall][3];
+            int pj[kSmall], ci[kSmall];
+            std::uint32_t p = 0, c = 0, known = 0;
+            for (int j = static_cast<int>(prev_grp.v[hp]); j >= 0; j = s_grp_next[j], ++p) {
+                predicted(j, was[p]);
+                translation(g_prev->e[j].pose, seen[p]);
+                moving_on(j, next[p]);
+                known += g_prev->e[j].stepped ? 1u : 0u;
+                pj[p] = j;
+            }
+            for (int i = static_cast<int>(cur_grp.v[hc]); i >= 0; i = s_cur_next[i], ++c) {
+                translation(g_cur->e[i].pose, now[c]);
+                ci[c] = i;
+            }
+            const auto nearest = [](const float (&at)[3], const float (&from)[kSmall][3], std::uint32_t n) {
+                std::uint32_t b = 0;
+                for (std::uint32_t q = 1; q < n; ++q)
+                    if (dist2(at, from[q]) < dist2(at, from[b]))
+                        b = q;
+                return b;
+            };
+            const auto nearest2 = [&](const float (&at)[3], const float (&from)[kSmall][3]) {
+                float d = dist2(at, from[0]);
+                for (std::uint32_t q = 1; q < p; ++q)
+                    d = std::min(d, dist2(at, from[q]));
+                return d;
+            };
+            // Those that are each other's nearest, one more step on.
+            const auto settle_near = [&] {
+                for (std::uint32_t k = 0; k < c; ++k) {
+                    if (s_early[ci[k]] >= 0)
+                        continue;
+                    const std::uint32_t q = nearest(now[k], next, p);
+                    if (!used[pj[q]] && nearest(next[q], now, c) == k)
+                        settle(ci[k], pj[q]);
+                }
+                settle_alone(hp, hc);
+            };
+            const bool steps = p == c && 2 * known >= c;
+            // Drawn twice at one place (a second layer): either one is the other's partner just as well.
+            const auto same_place = [&](std::uint32_t k, std::uint32_t q) {
+                return dist2(was[k], was[q]) <= 1e-4f && dist2(next[k], next[q]) <= 1e-4f;
+            };
+            bool own_way = p == c && known == c;
+            for (std::uint32_t k = 0; k < c && own_way; ++k) {
+                const float o = dist2(now[k], next[k]);
+                for (std::uint32_t q = 0; q < p && own_way; ++q)
+                    own_way = q == k || o <= 0.25f * dist2(now[k], next[q]) || same_place(k, q);
+            }
+            if (own_way)
+                return kWayOrder;
+            std::uint32_t standing = 0;  // exactly where another one stood
+            float by_world = 0.f, by_camera = 0.f, by_next = 0.f, near2[kSmall], to_seen[kSmall], to_next[kSmall];
+            float worst_world = 0.f, worst_camera = 0.f, worst_next = 0.f;
+            for (std::uint32_t k = 0; k < c; ++k) {
+                near2[k] = nearest2(now[k], was);
+                if (near2[k] <= 1e-4f) {
+                    if (!steps || dist2(now[k], was[k]) <= 1e-4f)
+                        return kWayStill;
+                    ++standing;
+                }
+                const auto add = [](float& sum, float& worst, float d2) {
+                    const float d = std::sqrt(d2);
+                    sum += d;
+                    worst = std::max(worst, d);
+                };
+                add(by_world, worst_world, near2[k]);
+                add(by_camera, worst_camera, to_seen[k] = nearest2(now[k], seen));
+                add(by_next, worst_next, to_next[k] = nearest2(now[k], next));
+            }
+            // A still row, one out at one end and one in at the other, one frame after another as the camera goes by.
+            if (c > 2 && 2 * standing >= c)
+                return kWayStill;
+            const bool still = standing != 0;
+            bool named = p == c;
+            float step[kSmall][3];
+            for (std::uint32_t k = 0; k < c && named; ++k) {
+                for (int r = 0; r < 3; ++r)
+                    step[k][r] = now[k][r] - was[k][r];
+                for (std::uint32_t q = 0; q < k && named; ++q)
+                    if (const float apart2 = std::min(dist2(now[k], now[q]), dist2(was[k], was[q])); apart2 > kSeqSlack * kSeqSlack)
+                        named = dist2(step[k], step[q]) <= 0.25f * apart2;
+            }
+            if (named && steps && c < 3)  // one fit alone proves no row: two copies starting off suddenly look like it
+                return still ? kWayStill : kWayOrder;
+            if (named && steps) {
+                float own = 0.f, other = 0.f, own_max = 0.f, other_max = -1.f;
+                std::uint32_t to[kSmall], in = 0;  // in: the worst fit, the one that came in
+                for (std::uint32_t k = 0; k < c; ++k) {
+                    to[k] = nearest(now[k], next, p);
+                    const float o = std::sqrt(dist2(now[k], next[k])), n = std::sqrt(dist2(now[k], next[to[k]]));
+                    own += o;
+                    other += n;
+                    own_max = std::max(own_max, o);
+                    if (n > other_max) {
+                        other_max = n;
+                        in = k;
+                    }
+                }
+                float by_order = 0.f, by_step = 0.f;
+                for (std::uint32_t k = 0; k < c; ++k)
+                    if (k != in) {
+                        by_order += std::sqrt(dist2(now[k], was[k]));
+                        by_step += std::sqrt(dist2(now[k], was[to[k]]));
+                    }
+                // known < c: one came in the frame before as well. The shorter way brings one in every two frames
+                // at most, so it is the whole row that moves, about a gap a frame: paired one place off, it stayed so.
+                if (known < c || !(other - other_max < 0.5f * (own - own_max)) || !(by_step < by_order))
+                    return kWayOrder;
+                settle_near();
+                return kWayMoved;
+            }
+            if (still)
+                return kWayStill;
+            // Turning too fast to be told one by one (the 20 hearts around Amy's spinning hammer, some 40 degrees a frame): their
+            // order, unless those nearest to where their last step takes them fit twice as well. One far off its own
+            // is another one in its place.
+            if (steps && c > 3) {
+                float off[kSmall], sorted[kSmall], own = 0.f, own_max = 0.f;
+                for (std::uint32_t k = 0; k < c; ++k) {
+                    sorted[k] = off[k] = std::sqrt(dist2(now[k], next[k]));
+                    own += off[k];
+                    own_max = std::max(own_max, off[k]);
+                }
+                if (own - own_max < 2.f * (by_next - worst_next)) {
+                    float* const middle = sorted + (c - 1) / 2;
+                    std::nth_element(sorted, middle, sorted + c);
+                    const float limit = 3.f * *middle + kSeqSlack;
+                    if (own_max <= limit)
+                        return kWayOrder;
+                    for (std::uint32_t k = 0; k < c; ++k)
+                        if (off[k] <= limit)
+                            settle(ci[k], pj[k]);
+                    settle_near();
+                    return kWayMoved;
+                }
+            }
+            // Some more or some less than before, moving: the nearest both ways, one more step on, unless those steps
+            // tell less than their places. In draw order, one coming in at the head took the next one's partner, and
+            // so on down the row. Without the worst fits, as many as came in and one more.
+            if (p != c && 2 * known >= p) {
+                const std::uint32_t kept = std::max(std::min(p, c), 2u) - 1;
+                const auto best = [&](const float (&d2)[kSmall]) {
+                    float d[kSmall], sum = 0.f;
+                    std::copy_n(d2, c, d);
+                    std::sort(d, d + c);
+                    for (std::uint32_t k = 0; k < kept; ++k)
+                        sum += std::sqrt(d[k]);
+                    return sum;
+                };
+                const float by_steps = best(to_next);
+                if (by_steps <= best(near2) && by_steps < best(to_seen)) {
+                    settle_near();
+                    return kWayMoved;
+                }
+            }
+            for (std::uint32_t k = 0; k < c && named; ++k)
+                if (const float far2 = dist2(now[k], was[k]); far2 > 4.f * kSeqSlack * kSeqSlack && near2[k] <= 0.01f * far2)
+                    named = false;
+            if (named)
+                return kWayOrder;
+            if (by_camera < 0.5f * by_world)
+                return kWayCamera;
+            // No step known yet (just come in, or a camera cut): the same, with the places they had.
+            if (p == c && !steps) {
+                float own = 0.f, own_max = 0.f;
+                for (std::uint32_t k = 0; k < c; ++k) {
+                    const float o = std::sqrt(dist2(now[k], was[k]));
+                    own += o;
+                    own_max = std::max(own_max, o);
+                }
+                if (own - own_max < 2.f * (by_world - worst_world))
+                    return kWayOrder;
+            }
+            return kWayStill;
+        };
         for (std::size_t i = 0; i < g_cur->n; ++i) {
             Entry& e = g_cur->e[i];
             e.idm = -1;
@@ -1053,24 +1440,50 @@ void pair_frames() {
             const std::uint64_t gk = grp_key(e);
             if (const std::size_t hg = prev_grp.slot(gk);
                 prev_grp.k[hg] != 0 && (n_prev[hg] > 1 || n_cur[cur_grp.slot(gk)] > 1)) {
+                const std::size_t hc = cur_grp.slot(gk);
+                if (s_way[hg] == kWayNone) {
+                    s_way[hg] = group_way(hg, hc);
+                    if (s_way[hg] == kWayStill && settle_still(hg, hc))
+                        settle_alone(hg, hc);
+                }
+                if (s_early[i] == kAlone)
+                    continue;
+                const std::uint8_t way = s_way[hg];
                 float t[3];
                 translation(e.pose, t);
-                int best = -1;
-                float best_d = 0.f;
-                for (int j = static_cast<int>(prev_grp.v[hg]); j >= 0; j = s_grp_next[j]) {
+                int best = s_early[i], seq = -1;
+                float best_d = 0.f, seq_d = 0.f;
+                for (int j = best >= 0 ? -1 : static_cast<int>(prev_grp.v[hg]); j >= 0; j = s_grp_next[j]) {
                     if (used[j])
                         continue;
                     float tj[3];
-                    predicted(j, tj);
+                    if (way == kWayCamera)
+                        translation(g_prev->e[j].pose, tj);
+                    else if (way == kWayMoved)
+                        moving_on(j, tj);
+                    else
+                        predicted(j, tj);
                     const float d = dist2(t, tj);
+                    if (s_prev_at[j] == s_cur_at[i]) {
+                        seq = j;
+                        seq_d = d;
+                    }
                     if (best < 0 || d < best_d) {
                         best = j;
                         best_d = d;
                     }
                 }
+                if (seq >= 0 && (way == kWayOrder || (best_d > 1e-4f && n_prev[hg] == n_cur[hc] &&
+                                                      std::sqrt(seq_d) <= std::sqrt(best_d) + kSeqSlack)))
+                    best = seq;
                 if (best >= 0) {
                     pick[i] = best;
                     used[best] = 1;
+                    float from[3];
+                    predicted(best, from);
+                    for (int r = 0; r < 3; ++r)
+                        e.step[r] = t[r] - from[r];
+                    e.stepped = true;
                 }
                 continue;
             }
@@ -1175,7 +1588,6 @@ void pair_frames() {
     // copy of him, event 313) had each copy's pieces take the other copy's: in the in-between images
     // the two swapped depth and the dark one covered the body (the body blinking). The draw in
     // sequence wins when it is about as near as the nearest one (kSeqSlack units more at most).
-    constexpr float kSeqSlack = 2.f;
     std::ptrdiff_t seq_off = 0;
     for (std::size_t i = 0; i < g_cur->n; ++i) {
         Entry& e = g_cur->e[i];
@@ -1202,7 +1614,7 @@ void pair_frames() {
             predicted(j, tj);
             const float d = dist2(t, tj);
             if (used[j]) {
-                if (twin < 0 && d <= 1e-2f && !flipped(s_flip[j], e.pose))
+                if (twin < 0 && d <= 1e-2f && !turned_over(j, e.pose))
                     twin = j;
                 continue;
             }
@@ -1210,7 +1622,7 @@ void pair_frames() {
                 best = j;
                 best_d = d;
             }
-            if ((best_ok < 0 || d < best_ok_d) && !flipped(s_flip[j], e.pose)) {
+            if ((best_ok < 0 || d < best_ok_d) && !turned_over(j, e.pose)) {
                 best_ok = j;
                 best_ok_d = d;
             }
@@ -1225,7 +1637,7 @@ void pair_frames() {
         if (best >= 0 && js != best && js >= 0 && js < static_cast<std::ptrdiff_t>(g_prev->n)) {
             const int j = static_cast<int>(js);
             const Entry& q = g_prev->e[j];
-            if (!used[j] && !ptag[j] && !q.copy && q.blend && q.key == e.key && !flipped(s_flip[j], e.pose)) {
+            if (!used[j] && !ptag[j] && !q.copy && q.blend && q.key == e.key && !turned_over(j, e.pose)) {
                 float tj[3];
                 predicted(j, tj);
                 if (std::sqrt(dist2(t, tj)) <= std::sqrt(best_d) + kSeqSlack)
@@ -1253,12 +1665,17 @@ void pair_frames() {
         if (pick[i] < 0)
             continue;
         Entry& e = g_cur->e[i];
-        bool jump = jumped(g_prev->e[pick[i]].pose, e.pose);
+        const Pose& was = g_prev->e[pick[i]].pose;
+        bool jump = jumped(was, e.pose);
+        cuts += jump && !soft_turn(was, e.pose) ? 1u : 0u;
+        const Pose still = turns && !e.apart ? carried(was) : was;
+        if (jump && turns)
+            jump = jumped(still, e.pose);
         // Turned 90 to ~150 degrees in place in one game frame (Bullet Station's cannon starting its
         // turn: its pieces 92-99 degrees, its drum a little less): blended like any turn (as a turn,
         // blend_turns). Snapped to the latest turn, those pieces left the drum blending a frame behind,
         // outside the cannon for a few images.
-        if (jump && soft_turn(g_prev->e[pick[i]], e))
+        if (jump && (soft_turn(was, e.pose) || (turns && soft_turn(still, e.pose))))
             jump = false;
         bool reshape = false;
         // Same sampled words (fingerprints from record time): nothing moved, no reshape, without
@@ -1273,7 +1690,7 @@ void pair_frames() {
             // Turned over in place (the walkie-talkie lights of the Chaotix events blink so): it
             // keeps moving with its object. Unpaired, the camera's motion alone moved it, and the
             // light stood out of the moving walkie-talkie for a frame (#110).
-            if (in_place(g_prev->e[pick[i]].plan, e.plan)) {
+            if (in_place(was, e.pose) || (turns && in_place(still, e.pose))) {
                 e.prev = pick[i];
                 e.rsnap = true;
             }
@@ -1364,7 +1781,7 @@ void pair_frames() {
             for (int r = 0; r < 3; ++r)
                 for (int k = 0; k < 4; ++k) {
                     float v = p[r][k];
-                    if (g_cam_ok)
+                    if (g_cam_ok && !e.apart)
                         v = g_cam.m[r][0] * p[0][k] + g_cam.m[r][1] * p[1][k] + g_cam.m[r][2] * p[2][k] +
                             (k == 3 ? g_cam.m[r][3] : 0.f);
                     m = std::max(m, std::fabs(v - c[r][k]) * (k == 3 ? 1.f : 100.f));
@@ -1513,7 +1930,17 @@ void pair_frames() {
         }
     }
     // Most draws jumping together: a camera cut, draw the frame as it is.
-    g_snap_frame = paired + jumps > 8 && jumps * 2 > paired + jumps;
+    // Seen from the camera (cuts), as pieces still in the world do not jump; the player turning it is no cut.
+    const auto most = [&](std::uint64_t n) { return paired + jumps > 8 && n * 2 > paired + jumps; };
+    // A shot of a place not drawn the frame before has nothing to jump: most draws have no partner and the
+    // camera went elsewhere (they would be drawn carried by half the cut).
+    const bool elsewhere = turns && eligible > 8 && (eligible - paired - jumps) * 2 > eligible && !camera_orbits() &&
+                           (screw_of(g_cam).angle > 0.5f ||
+                            std::hypot(g_cam.m[0][3], g_cam.m[1][3], g_cam.m[2][3]) > g_snap_dist);
+    g_snap_frame = most(jumps) || (turns && most(cuts) && !camera_orbits()) || elsewhere;
+    if (g_snap_frame)  // motion across a cut is none: the next frame's groups start with no step known
+        for (std::size_t i = 0; i < g_cur->n; ++i)
+            g_cur->e[i].stepped = false;
     // SH_INTERP_JLOG=1 (tests): interp_jumps.log, geometry that would jump in the in-between images.
     //  crack: draws with the same latest matrices blending from different previous ones (pieces of
     //         one object drawn apart);
@@ -1764,7 +2191,8 @@ inline void lerp_n(float* out, const float* a, const float* b, std::size_t n, fl
         out[i] = a[i] + (b[i] - a[i]) * t;
 }
 
-// Texture matrices: a scroll that wrapped (offset jumped back by a whole repeat) keeps the new value.
+// Matrices picked per vertex (rows 30-63): a scroll that wrapped (offset jumped back by a whole repeat) keeps the
+// new value. The ones of each texgen: tex_modes.
 inline void lerp_wrap(float* out, const float* a, const float* b, std::size_t n, float t) {
     for (std::size_t i = 0; i < n; ++i)
         out[i] = std::fabs(b[i] - a[i]) > 0.5f ? b[i] : a[i] + (b[i] - a[i]) * t;
@@ -1780,10 +2208,13 @@ enum : std::uint32_t {
     kBmPnHi = 1u << 2,    // rows 3-5
     kBmClose = 1u << 3,   // rows 3-5 within 0.5 (matrices_only)
     kBmProj = 1u << 4,
-    kBmTex = 1u << 5,
     kBmTm0 = 1u << 6,     // transform matrices rows 0-29
     kBmTm1 = 1u << 7,     // rows 30-63
     kBmLight = 1u << 8,   // + l: light l position/direction
+    // Blended in the world and seen from the camera on its way (blend_turning), not in its space:
+    kBmTurn = 1u << 16,
+    kBmStill = 1u << 17,     // did not move in the world: the camera's motion alone
+    kBmTurnClose = 1u << 18, // kBmClose with the camera's motion applied
 };
 std::uint32_t blend_mask(const gxc::VertexShaderConstants& a, const gxc::VertexShaderConstants& b) {
     const auto diff = [](const float* pa, const float* pb, std::size_t n) {
@@ -1800,7 +2231,6 @@ std::uint32_t blend_mask(const gxc::VertexShaderConstants& a, const gxc::VertexS
         close = std::fabs((&a.posnormalmatrix[0][0])[k] - (&b.posnormalmatrix[0][0])[k]) < 0.5f;
     m |= close ? kBmClose : 0u;
     m |= diff(&a.projection[0][0], &b.projection[0][0], 16) ? kBmProj : 0u;
-    m |= diff(&a.texmatrices[0][0], &b.texmatrices[0][0], 24 * 4) ? kBmTex : 0u;
     m |= diff(&a.transformmatrices[0][0], &b.transformmatrices[0][0], 30 * 4) ? kBmTm0 : 0u;
     m |= diff(&a.transformmatrices[30][0], &b.transformmatrices[30][0], 34 * 4) ? kBmTm1 : 0u;
     for (int l = 0; l < 8; ++l)
@@ -1950,8 +2380,6 @@ void blend_m(gxc::VertexShaderConstants& out, const gxc::VertexShaderConstants& 
         lerp_n(&out.projection[0][0], &a.projection[0][0], &b.projection[0][0], 4 * 4, t);
     if (matrices_only)
         return;
-    if (m & kBmTex)
-        lerp_wrap(&out.texmatrices[0][0], &a.texmatrices[0][0], &b.texmatrices[0][0], 24 * 4, t);
     if (m & kBmTm0) {
         lerp_n(&out.transformmatrices[0][0], &a.transformmatrices[0][0], &b.transformmatrices[0][0], 30 * 4, t);
         blend_turns(&out.transformmatrices[0][0], &a.transformmatrices[0][0], &b.transformmatrices[0][0], 10, t);
@@ -1966,18 +2394,258 @@ void blend_m(gxc::VertexShaderConstants& out, const gxc::VertexShaderConstants& 
     }
 }
 
+// ---- Blending with the camera turning ----
+// Notas: docs/notas_codigo.md#aurora_interp-camera-turn
+Affine g_view_t{};  // the latest view space -> the camera's at this present's alpha (begin_blend)
+Affine g_view_t_inv{};
+
+void begin_blend(float t) {
+    if (!g_cam_ok)
+        return;
+    screw_at(screw_of(g_cam_inv), 1.0 - double(t), g_view_t);
+    affine_inverse(g_view_t.m, g_view_t_inv);
+}
+
+inline void rows_mul(const Affine& c, const float* a, float* o, bool move) {
+    for (int r = 0; r < 3; ++r) {
+        for (int k = 0; k < 4; ++k)
+            o[4 * r + k] = c.m[r][0] * a[k] + c.m[r][1] * a[4 + k] + c.m[r][2] * a[8 + k];
+        o[4 * r + 3] = move ? o[4 * r + 3] + c.m[r][3] : a[4 * r + 3];
+    }
+}
+
+// How a draw with a partner blends (kBmTurn...). With the game's camera: in the world, unless it hangs from
+// the camera (still in its space while the world turned). With a voted one (2 players: one of two
+// cameras), only what stands still under it.
+std::uint32_t turn_mask(const gxc::VertexShaderConstants& a, const gxc::VertexShaderConstants& b) {
+    if (!g_cam_ok || !camera_turns() || a.projection[3][3] > 0.5f || b.projection[3][3] > 0.5f)
+        return 0u;
+    const float *pa = &a.posnormalmatrix[0][0], *pb = &b.posnormalmatrix[0][0];
+    float now[12];
+    rows_mul(g_cam, pa, now, true);
+    float size = 0.f, far = 0.f, turn = 0.f, move = 0.f, turn_view = 0.f, move_view = 0.f;
+    for (int k = 0; k < 12; ++k) {
+        const bool pos = (k & 3) == 3;
+        float& d = pos ? move : turn;
+        float& v = pos ? move_view : turn_view;
+        float& s = pos ? far : size;
+        d = std::max(d, std::fabs(now[k] - pb[k]));
+        v = std::max(v, std::fabs(pa[k] - pb[k]));
+        s = std::max(s, std::fabs(pb[k]));
+    }
+    std::uint32_t m = 0u;
+    if (turn <= 1e-5f * size && move <= 0.02f + 2e-6f * far)
+        m = kBmTurn | kBmStill;
+    else if (!g_cam_exact || (turn_view <= 5e-3f * size && move_view <= 0.01f * far && turn >= 10.f * turn_view && move >= 10.f * move_view))
+        return 0u;
+    else
+        m = kBmTurn;
+    float n[12];
+    rows_mul(g_cam, pa + 12, n, false);
+    bool close = true;
+    for (int k = 0; k < 12 && close; ++k)
+        close = std::fabs(n[k] - pb[12 + k]) < 0.5f;
+    return m | (close ? kBmTurnClose : 0u);
+}
+
+// One 3x4 block: a carried to where it would be now, blended towards b in the world, seen on the way.
+void turn_block(float* out, const float* a, const float* b, float t, bool move) {
+    float now[12], mid[12];
+    rows_mul(g_cam, a, now, move);
+    lerp_n(mid, now, b, 12, t);
+    blend_turns(mid, now, b, 1, t);
+    rows_mul(g_view_t, mid, out, move);
+}
+
+// The view-space matrices and lights of blend_m for a kBmTurn draw. What is equal in both frames hangs from
+// the camera (or is stale): left as it is.
+void blend_turning(gxc::VertexShaderConstants& out, const gxc::VertexShaderConstants& a,
+                   const gxc::VertexShaderConstants& b, float t, bool matrices_only, bool skinned, std::uint32_t m) {
+    const bool still = (m & kBmStill) != 0u;
+    float* o = &out.posnormalmatrix[0][0];
+    const float *pa = &a.posnormalmatrix[0][0], *pb = &b.posnormalmatrix[0][0];
+    if (m & kBmPnLo) {
+        if (still)
+            rows_mul(g_view_t, pb, o, true);
+        else
+            turn_block(o, pa, pb, t, true);
+    }
+    if (m & kBmPnHi) {
+        if (still || (matrices_only && (m & kBmTurnClose) == 0u))
+            rows_mul(g_view_t, pb + 12, o + 12, false);
+        else
+            turn_block(o + 12, pa + 12, pb + 12, t, false);
+    }
+    if (matrices_only)
+        return;
+    if (skinned && (m & kBmTm0) != 0u)
+        for (int i = 0; i < 30; i += 3)
+            if (std::memcmp(a.transformmatrices[i], b.transformmatrices[i], 12 * sizeof(float)) != 0)
+                turn_block(out.transformmatrices[i], a.transformmatrices[i], b.transformmatrices[i], t, true);
+    for (int l = 0; l < 8; ++l) {
+        if ((m & (kBmLight << l)) == 0u)
+            continue;
+        const auto vec = [&](float* v, const float* va, const float* vb, bool move) {
+            float mid[3];
+            for (int r = 0; r < 3; ++r) {
+                const auto& d = g_cam.m[r];
+                const float now = d[0] * va[0] + d[1] * va[1] + d[2] * va[2] + (move ? d[3] : 0.f);
+                mid[r] = now + (vb[r] - now) * t;
+            }
+            for (int r = 0; r < 3; ++r) {
+                const auto& c = g_view_t.m[r];
+                v[r] = c[0] * mid[0] + c[1] * mid[1] + c[2] * mid[2] + (move ? c[3] : 0.f);
+            }
+        };
+        vec(out.lights[l].pos, a.lights[l].pos, b.lights[l].pos, true);
+        vec(out.lights[l].dir, a.lights[l].dir, b.lights[l].dir, false);
+    }
+}
+
 // The previous-frame draw an entry blends from: its partner, else a borrowed one (matrices only).
 inline int blend_src(const Entry& e) { return e.prev >= 0 ? e.prev : e.mprev; }
 
-// Entry::bm / fm for a draw drawn blended (draw_first, each head once per game frame).
+// ---- Texture matrices ----
+// Notas: docs/notas_codigo.md#aurora_interp-texture-matrices
+enum : std::uint32_t {  // Entry::tx, per texgen
+    kTxLatest = 0,      // equal in both frames, or a jump
+    kTxLerp = 1,
+    kTxNormal = 2,      // placed by the normal as seen (reflections): follows the drawn normal
+    kTxPlaced = 3,      // projected onto a surface that moves (shadow maps): follows both
+    kTxWrapS = 4,       // << 2 bits: how the texture goes on along s / t (GX: 0 clamped, 1 repeated, 2 mirrored);
+    kTxWrapT = 16,      // whole periods are not motion (a scroll starting over)
+};
+
+inline Affine rows_of(const float (*r)[4]) {
+    Affine o;
+    std::memcpy(o.m, r, sizeof o.m);
+    return o;
+}
+
+// t * m^-1: a texture matrix taken off its object's (m: position, or normal without its 4th column).
+bool tex_off(const float (*t)[4], const float (*m)[4], bool normal, Affine& o) {
+    Affine s = rows_of(m), inv;
+    if (normal)
+        s.m[0][3] = s.m[1][3] = s.m[2][3] = 0.f;
+    if (!affine_inverse(s.m, inv))
+        return false;
+    affine_mul(t, inv, o);
+    return true;
+}
+
+std::uint32_t tex_mode(const Entry& e, const gxc::DrawPlan& q, std::uint32_t g) {
+    const auto& key = e.plan.pipeline.shader;
+    const auto& gen = key.tex_gens[g];
+    if (gen.enabled == 0 || (key.has_tex_mtx_idx != 0 && (key.tex_mtx_idx_mask >> g & 1u) != 0u))
+        return kTxLatest;
+    const auto &b = e.plan.constants, &a = q.constants;
+    const float (*ta)[4] = &a.texmatrices[3 * g];
+    const float (*tb)[4] = &b.texmatrices[3 * g];
+    const bool same = std::memcmp(ta, tb, 12 * sizeof(float)) == 0;
+    const bool whole = key.has_pos_mtx_idx == 0 && !e.rsnap;  // one matrix places all of it
+    if (gen.sourcerow == 1 && whole) {
+        Affine off, was, nrm = rows_of(&a.posnormalmatrix[3]);
+        nrm.m[0][3] = nrm.m[1][3] = nrm.m[2][3] = 0.f;
+        if (tex_off(tb, &b.posnormalmatrix[3], true, off)) {
+            affine_mul(off.m, nrm, was);
+            bool follows = true;
+            for (int k = 0; k < 8 && follows; ++k)
+                follows = std::fabs((&was.m[0][0])[k] - (&ta[0][0])[k]) < 2e-3f;
+            if (follows)
+                return kTxNormal;
+        }
+    }
+    if (same)
+        return kTxLatest;
+    // The texture this texgen places, and how it goes on past its edges.
+    std::uint32_t map = g;
+    for (std::uint32_t n = 0; n < key.num_tev_stages; ++n) {
+        if (key.tev_stages[n].tevorders_enable != 0 && key.tev_stages[n].tevorders_texcoord == g) {
+            map = key.tev_stages[n].tevorders_texmap & 7u;
+            break;
+        }
+    }
+    const auto& tx = e.plan.textures[map];
+    const std::uint32_t wrap = tx.valid ? tx.mode0 : e.plan.tex_mode0;
+    const std::uint32_t mode = kTxLerp | (wrap & 3u) * kTxWrapS | (wrap >> 2 & 3u) * kTxWrapT;
+    if (gen.sourcerow != 0) {
+        for (int r = 0; r < 2; ++r)  // no repeat to go round: a jump is its animation starting again, no motion
+            if ((wrap >> 2 * r & 3u) == 0u && std::fabs(tb[r][3] - ta[r][3]) > 0.5f)
+                return kTxLatest;
+        return mode;
+    }
+    if ((wrap & 15u) == 0u) {  // one image on a surface: another one now, or thrown elsewhere, is no motion
+        if (tx.valid && q.textures[map].valid && tx.address != q.textures[map].address)
+            return kTxLatest;
+        for (int r = 0; r < 2; ++r) {
+            const float *x = ta[r], *y = tb[r];
+            const float xx = x[0] * x[0] + x[1] * x[1] + x[2] * x[2], yy = y[0] * y[0] + y[1] * y[1] + y[2] * y[2];
+            const float xy = x[0] * y[0] + x[1] * y[1] + x[2] * y[2], d = y[3] - x[3];
+            if (d * d > g_snap_dist * g_snap_dist * std::max(xx, yy) || (xy < 0.f && (e.bm & kBmStill) != 0u))
+                return kTxLatest;
+        }
+    }
+    if (whole && (e.bm & (kBmTurn | kBmStill)) == kBmTurn)
+        return mode - kTxLerp + kTxPlaced;
+    return mode;
+}
+
+void blend_tex(gxc::VertexShaderConstants& out, const gxc::VertexShaderConstants& a, const gxc::VertexShaderConstants& b,
+               float t, std::uint64_t modes) {
+    for (std::uint32_t g = 0; modes != 0u; ++g, modes >>= 8) {
+        const std::uint32_t mode = std::uint32_t(modes & 3u);
+        if (mode == kTxLatest)
+            continue;
+        const float (*tb)[4] = &b.texmatrices[3 * g];
+        float (*to)[4] = &out.texmatrices[3 * g];
+        if (mode == kTxNormal) {
+            Affine off, n = rows_of(&out.posnormalmatrix[3]), o;
+            n.m[0][3] = n.m[1][3] = n.m[2][3] = 0.f;
+            if (tex_off(tb, &b.posnormalmatrix[3], true, off)) {
+                affine_mul(off.m, n, o);
+                std::memcpy(to, o.m, sizeof o.m);
+            }
+            continue;
+        }
+        Affine ta = rows_of(&a.texmatrices[3 * g]);
+        for (int r = 0; r < 2; ++r)
+            if (const auto w = float(modes / (r == 0 ? kTxWrapS : kTxWrapT) & 3u); w > 0.f)
+                ta.m[r][3] += w * std::round((tb[r][3] - ta.m[r][3]) / w);
+        Affine was, now, obj, mid, o;
+        if (mode == kTxPlaced) {
+            // Off its surface in both frames (in the latest view space), blended there, and onto the surface
+            // where it is drawn now.
+            Affine pa;
+            rows_mul(g_cam, a.posnormalmatrix[0], pa.m[0], true);
+            rows_mul(g_view_t_inv, out.posnormalmatrix[0], obj.m[0], true);
+            if (tex_off(ta.m, pa.m, false, was) && tex_off(tb, b.posnormalmatrix, false, now)) {
+                lerp_n(mid.m[0], was.m[0], now.m[0], 12, t);
+                affine_mul(mid.m, obj, o);
+                std::memcpy(to, o.m, sizeof o.m);
+                continue;
+            }
+        }
+        lerp_n(to[0], ta.m[0], tb[0], 12, t);
+    }
+}
+
+// Entry::bm / fm / tx for a draw drawn blended (draw_first, each head once per game frame).
 void set_blend_masks(Entry& e) {
     const int s = blend_src(e);
-    e.bm = s >= 0 ? blend_mask(g_prev->e[s].plan.constants, e.plan.constants) : 0u;
-    e.fm = e.mfix >= 0 ? blend_mask(g_prev->e[e.mfix].plan.constants, e.plan.constants) : 0u;
+    const auto mask = [&](int j) {
+        const auto& p = g_prev->e[j].plan.constants;
+        return blend_mask(p, e.plan.constants) | (e.apart ? 0u : turn_mask(p, e.plan.constants));
+    };
+    e.bm = s >= 0 ? mask(s) : 0u;
+    e.fm = e.mfix >= 0 ? mask(e.mfix) : 0u;
+    e.tx = 0u;
+    if (e.prev >= 0)
+        for (std::uint32_t g = 0; g < 8u; ++g)
+            e.tx |= std::uint64_t(tex_mode(e, g_prev->e[e.prev].plan, g)) << (8u * g);
 }
 
 // Blended at all: a partner, a borrowed one, or (3D draws with neither) the camera's motion.
-inline bool blends(const Entry& e) { return blend_src(e) >= 0 || (g_cam_ok && e.blend && !e.copy); }
+inline bool blends(const Entry& e) { return blend_src(e) >= 0 || (g_cam_ok && e.blend && !e.copy && !e.apart); }
 
 // No partner at all (a level piece whose key changed, with no paired draw sharing its matrices):
 // it is taken as static and moved by the camera's motion, D^-1 applied to its latest matrices.
@@ -1985,6 +2653,11 @@ inline bool blends(const Entry& e) { return blend_src(e) >= 0 || (g_cam_ok && e.
 // level around it: pieces jittering against each other while moving (#70).
 void blend_static(gxc::VertexShaderConstants& out, const gxc::VertexShaderConstants& latest, float t) {
     const auto& c = latest.posnormalmatrix;
+    if (camera_turns()) {
+        rows_mul(g_view_t, c[0], out.posnormalmatrix[0], true);
+        rows_mul(g_view_t, c[3], out.posnormalmatrix[3], false);
+        return;
+    }
     const auto& d = g_cam_inv.m;
     float prev[6][4];
     for (int r = 0; r < 3; ++r) {
@@ -1999,22 +2672,43 @@ void blend_static(gxc::VertexShaderConstants& out, const gxc::VertexShaderConsta
     lerp_n(&out.posnormalmatrix[0][0], &prev[0][0], &c[0][0], 6 * 4, t);
 }
 
+void blend_from(gxc::VertexShaderConstants& out, const gxc::VertexShaderConstants& a, const gxc::VertexShaderConstants& b,
+                float t, bool matrices_only, bool skinned, std::uint32_t m) {
+    if ((m & kBmTurn) == 0u)
+        return blend_m(out, a, b, t, matrices_only, m);
+    blend_m(out, a, b, t, matrices_only, m & (kBmProj | kBmTm1));
+    blend_turning(out, a, b, t, matrices_only, skinned, m);
+}
+
 void blend_entry(gxc::VertexShaderConstants& out, const Entry& e, const gxc::VertexShaderConstants& latest, float t) {
     if (blend_src(e) < 0) {
         blend_static(out, latest, t);
         return;
     }
-    blend_m(out, g_prev->e[blend_src(e)].plan.constants, latest, t, e.prev < 0, e.bm);
+    const bool skinned = e.plan.pipeline.shader.has_pos_mtx_idx != 0;
+    const auto from = [&](int s, bool matrices_only, std::uint32_t m) {
+        blend_from(out, g_prev->e[s].plan.constants, latest, t, matrices_only, skinned, m);
+    };
+    from(blend_src(e), e.prev < 0, e.bm);
     if (e.mfix >= 0) {
         std::memcpy(out.posnormalmatrix, latest.posnormalmatrix, sizeof out.posnormalmatrix);
         std::memcpy(out.projection, latest.projection, sizeof out.projection);
-        blend_m(out, g_prev->e[e.mfix].plan.constants, latest, t, true, e.fm);
+        from(e.mfix, true, e.fm);
     }
-    if (e.rsnap) {  // the latest rotation (and normal matrix), the blended translation
+    if (e.rsnap && ((e.mfix >= 0 ? e.fm : e.bm) & kBmTurn) != 0u) {  // the same, seen on the camera's way
+        float now[24];
+        rows_mul(g_view_t, latest.posnormalmatrix[0], now, false);
+        rows_mul(g_view_t, latest.posnormalmatrix[3], now + 12, false);
+        for (int r = 0; r < 3; ++r)
+            std::memcpy(out.posnormalmatrix[r], now + 4 * r, 3 * sizeof(float));
+        std::memcpy(out.posnormalmatrix[3], now + 12, 12 * sizeof(float));
+    } else if (e.rsnap) {  // the latest rotation (and normal matrix), the blended translation
         for (int r = 0; r < 3; ++r)
             std::memcpy(out.posnormalmatrix[r], latest.posnormalmatrix[r], 3 * sizeof(float));
         std::memcpy(out.posnormalmatrix[3], latest.posnormalmatrix[3], 12 * sizeof(float));
     }
+    if (e.tx != 0u)
+        blend_tex(out, g_prev->e[e.prev].plan.constants, latest, t, e.tx);
 }
 
 // Meshes the game skins on the CPU (Vector's face and body in the Chaotix events): their vertices
@@ -2186,7 +2880,7 @@ std::vector<float> g_mv;
 std::vector<std::uint16_t> g_mi;
 
 bool same_blend(const Entry& a, const Entry& b) {
-    if (a.mfix != b.mfix || a.rsnap != b.rsnap)
+    if (a.mfix != b.mfix || a.rsnap != b.rsnap || a.apart != b.apart)
         return false;
     if (a.prev < 0 || b.prev < 0)  // unpaired: the same borrowed matrices (or none)
         return a.prev < 0 && b.prev < 0 && a.mprev == b.mprev;
@@ -2248,7 +2942,7 @@ bool same_constants_of(int a, int b) {
             std::memcmp(&g_prev->e[a].plan.constants, &g_prev->e[b].plan.constants, sizeof(gxc::VertexShaderConstants)) == 0);
 }
 bool same_vs_blend(const Entry& p, const Entry& e) {
-    if (e.morph || e.cap == nullptr || p.cap == nullptr || e.rsnap != p.rsnap || e.bm != p.bm || e.fm != p.fm ||
+    if (e.morph || e.cap == nullptr || p.cap == nullptr || e.rsnap != p.rsnap || e.bm != p.bm || e.fm != p.fm || e.tx != p.tx ||
         (e.prev < 0) != (p.prev < 0) ||
         aurora::gfx::gxcore::capture_vs_offset(e.cap) != aurora::gfx::gxcore::capture_vs_offset(p.cap) ||
         aurora::gfx::gxcore::capture_vs_offset(e.cap) == UINT32_MAX)
@@ -2271,6 +2965,7 @@ void draw_first(float alpha) {
     }
     const bool blend_on = alpha < 0.999f && !g_snap_frame && g_prev->valid;
     g_cur->first_blended = blend_on;
+    begin_blend(alpha);
     static const bool s_no_merge = std::getenv("SH_INTERP_NO_MERGE") != nullptr;
     {
     for (std::size_t i = 0; i < g_cur->n; ++i) {
@@ -2452,6 +3147,7 @@ void draw_again(float alpha) {
     }
     aurora::gfx::keep_geometry(g_cur->mark);
     const bool blend_on = alpha < 0.999f && !g_snap_frame && g_prev->valid;
+    begin_blend(alpha);
     static gxc::VertexShaderConstants vs;
     if (use_list) {
         // Los mismos draws, en el mismo orden y con los mismos bytes que el recorrido de abajo.
@@ -2853,6 +3549,7 @@ void record_plan(const gxc::DrawPlan& plan) {
     Entry& e = f.e[f.n++];
     e.copy = false;
     e.blend = !plan.ui_2d && plan.opt_role == 0 && plan.sub_pass == 0 && !plan.flat_text;
+    e.apart = plan.to_texture;
     e.key = e.blend ? draw_key(plan) : 0;  // before its vertices move
     e.prev = -1;
     e.mprev = -1;
@@ -3363,4 +4060,5 @@ extern "C" void dol_aurora_interp_camera(const float* ltm, int ok) {
         for (int k = 0; k < 4; ++k)
             c.m[r][k] = ltm[k * 3 + r];  // column k = right, up, at, pos
     c.ok = ok != 0;
+    c.play = ok == 2;
 }

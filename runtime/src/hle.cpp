@@ -279,7 +279,7 @@ static void NoteCamera3D(uint32_t camera) {
     g_cam3d_ok = true;
 }
 static void PublishCamera() {
-    dol_aurora_interp_camera(g_cam3d, g_cam3d_ok ? 1 : 0);
+    dol_aurora_interp_camera(g_cam3d, !g_cam3d_ok ? 0 : sh::StagePlaying() ? 2 : 1);  // 2: the player turns it
     g_cam3d_ok = false;
 }
 void hook_GXCopyDisp(PPCContext& ctx, uint8_t* base) {
@@ -291,6 +291,7 @@ void hook_GXCopyDisp(PPCContext& ctx, uint8_t* base) {
     sh::PerfGameFrame();
     sh::NoteFrameDrawn();
     sh::SyncGameLanguage(ctx, base);
+    sh::SyncJapaneseVoices();
     sh::MenuWordsFrame();  // HD menu words: HD fonts / language switches, preload
     sh::ApplyHudMode();  // every frame: the goal / results screen switches the HUD to plain 4:3
     sh::PadLedFrame();
@@ -333,6 +334,10 @@ void hook_GXCopyDisp(PPCContext& ctx, uint8_t* base) {
     g_present_count++;
     sh::TeamBlastGateFrame();
     sh::CheatsFrame(ctx);
+    sh::ModsTexturesFrame();
+#ifdef SH_DEBUG_TOOLS
+    sh::DebugStartFrame(ctx);
+#endif
     sh::MovesetFrame();
     sh::Pal60ModeFrame();
     if (dol_platform_available()) {
@@ -626,10 +631,20 @@ PPC_EXTERN_FUNC(sub_8016E840_orig);
 void wrap_fn_8016E840(PPCContext& ctx, uint8_t* base) {
     static int s_depth = 0;
     if (s_depth++ == 0)
-        sh::GxTagHud(true);
+        sh::GxTagHud(1u);
     sub_8016E840_orig(ctx, base);
     if (--s_depth == 0)
-        sh::GxTagHud(false);
+        sh::GxTagHud(0u);
+}
+
+// Stage loading screen (TObjStageTitle::Disp, fn_8012DAD8, config/recomp.ini [wrap]): its draws are
+// tagged, so gxcore lays them out as that screen (4:3, centred) from the first to the last one.
+// Notas: docs/notas_codigo.md#gxcore-loading-screen-layout
+PPC_EXTERN_FUNC(sub_8012DAD8_orig);
+void wrap_fn_8012DAD8(PPCContext& ctx, uint8_t* base) {
+    sh::GxTagHud(2u);
+    sub_8012DAD8_orig(ctx, base);
+    sh::GxTagHud(0u);
 }
 
 // Playable character display (speed / flying / power type, config/recomp.ini [wrap]): everything
@@ -762,6 +777,11 @@ void hook_OSSleepThread(PPCContext& ctx, uint8_t*) {
     }
 }
 void hook_OSSetAlarm(PPCContext& ctx, uint8_t*) {
+    // The DVD library gives a read 10 to 20 s; then its alarm (AlarmHandlerForTimeout) takes the drive for broken
+    // until the game is closed. Here a read always ends, done or failed, and a disk that wakes up, a cloud folder or
+    // the PC back from sleep can take longer: that alarm never goes off (the read cancels it when it ends).
+    if (ctx.r[7] == 0x801D7B34u)
+        ctx.r[5] = 0x00FFFFFFu;  // high word of the ticks
     static bool trace = std::getenv("SH_TRACE_PC") != nullptr;
     static std::set<uint32_t> seen;
     if (trace && seen.insert(ctx.lr).second)

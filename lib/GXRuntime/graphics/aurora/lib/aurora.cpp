@@ -646,7 +646,7 @@ bool begin_frame() noexcept {
       if (g_recompMenu->apply != nullptr)
         g_recompMenu->apply();
     }
-    // (No startup hint: the user asked for the corner text about options / F11 to go.)
+    // (No startup hint: no corner text about options / F11.)
     pcmenu::draw(g_recompMenu);
   }
   }

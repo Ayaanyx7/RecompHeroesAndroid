@@ -254,8 +254,10 @@ void SiLatchPads() {
     if (dol_platform_available()) {
         ApplyPlayerDevices();
         StickOptionsBefore();  // Controles: stick dead zones (aurora applies them)
+        PcControlsBefore();    // Controles: the mouse
         PADSetMenuButtonStyle(g_settings.button_style);  // Back on West with the GameCube layout
         PADSetMenuScheme(menu ? 0xFu | (front ? PAD_MENU_ENTER_START : 0u) : pause ? PAD_MENU_ADD_KEYS : 0u);
+        PADSetEscPauses(!menu && !pause && StagePlaying());
         dol_platform_pad_read(pads);
 #ifdef __ANDROID__
         ApplyTouchResolution();
@@ -584,7 +586,7 @@ bool CardWriteFile(const std::vector<uint8_t>& data, uint64_t ver) {
             std::filesystem::remove(tmp, ec);
     }
     if (!ok) {
-        Log("tarjeta: no se pudo guardar %s", g_card_path.string().c_str());
+        Log("tarjeta: no se pudo guardar %s", plat::Utf8(g_card_path).c_str());
         return false;
     }
     g_card_saved.store(ver, std::memory_order_release);
@@ -811,6 +813,16 @@ uint32_t ExiRead(uint32_t off) {
 }
 
 // ---------------------------------------------------------------- DI (disc drive over game/)
+DolDiCommandResult DiResult(DvdState read) {
+    if (read == DvdState::Reading)
+        return DOL_DI_COMMAND_DEFERRED;
+    if (read == DvdState::Done)
+        return DOL_DI_COMMAND_COMPLETE;
+    Log("DI read failed: offset %llX len %X -> %08X", (unsigned long long)g_di.command[1] << 2, g_di.command[2],
+        g_di.dma_address);
+    return DOL_DI_COMMAND_ERROR;
+}
+
 DolDiCommandResult DiExecute(void*, DolDiCommand* cmd) {
     const uint32_t op = cmd->command[0] >> 24;
     switch (op) {
@@ -827,12 +839,11 @@ DolDiCommandResult DiExecute(void*, DolDiCommand* cmd) {
         if (length > cmd->dma_length)
             length = cmd->dma_length;
         uint8_t* dst = GuestPtr(cmd->dma_address, length);
-        if (!dst || !DvdRead(offset, dst, length)) {
-            Log("DI read failed: offset %llX len %X -> %08X", (unsigned long long)offset, length,
-                cmd->dma_address);
+        if (!dst) {
+            Log("DI read failed: offset %llX len %X -> %08X", (unsigned long long)offset, length, cmd->dma_address);
             return DOL_DI_COMMAND_ERROR;
         }
-        return DOL_DI_COMMAND_COMPLETE;
+        return DiResult(DvdStartRead(offset, dst, length));
     }
     case 0x12: {  // inquiry
         if (uint8_t* dst = GuestPtr(cmd->dma_address, 0x20)) {
@@ -850,6 +861,14 @@ DolDiCommandResult DiExecute(void*, DolDiCommand* cmd) {
     default:
         return DOL_DI_COMMAND_COMPLETE;
     }
+}
+
+// The read the drive was doing has ended: the command completes, with its interrupt.
+void UpdateDi() {
+    if (g_di.control & DOL_DI_CONTROL_TSTART)
+        if (const DvdState read = DvdTakeRead(); read != DvdState::Idle)
+            dol_di_complete_command(&g_di, DiResult(read));  // Reading: nothing yet
+    dol_interrupts_set_source(&g_irq, DOL_PI_CAUSE_DI, dol_di_interrupt_pending(&g_di));
 }
 
 // ---------------------------------------------------------------- AI
@@ -888,7 +907,7 @@ void SyncSources() {
     UpdateSi();
     UpdateExi();
     UpdateAi();
-    dol_interrupts_set_source(&g_irq, DOL_PI_CAUSE_DI, dol_di_interrupt_pending(&g_di));
+    UpdateDi();
     dol_interrupts_set_source(&g_irq, DOL_PI_CAUSE_DSP, DspInterruptPending());
 }
 
@@ -927,9 +946,9 @@ void DevicesInit() {
         if (FILE* f = plat::Fopen(g_card_path, "rb")) {
             std::fread(g_card.data(), 1, kCardSize, f);
             std::fclose(f);
-            Log("memory card A: %s", g_card_path.string().c_str());
+            Log("memory card A: %s", plat::Utf8(g_card_path).c_str());
         } else {
-            Log("memory card A: new card %s", g_card_path.string().c_str());
+            Log("memory card A: new card %s", plat::Utf8(g_card_path).c_str());
         }
     }
     for (auto& c : g_exi)
@@ -1108,13 +1127,14 @@ void GxTagRenderTexture(bool on) {
 }
 
 
-// XF 0x104B = stage HUD sprite draws (the game's HUD sprite routine). Live FIFO only.
-void GxTagHud(bool on) {
+// XF 0x104B = 1: stage HUD sprite draws (the game's HUD sprite routine); 2: the stage loading screen's
+// (TObjStageTitle). Live FIFO only.
+void GxTagHud(uint32_t kind) {
     if (!FifoLinked())
         return;
     GatherWrite(0x10, 1);
     GatherWrite(0x104Bu, 4);
-    GatherWrite(on ? 1u : 0u, 4);
+    GatherWrite(kind, 4);
 }
 
 }  // namespace sh
@@ -1286,6 +1306,8 @@ void ppc_mmio_write(uint32_t ea, uint32_t value, uint32_t size) {
         }();
         if (s_log && (a & 0x3Fu) == 0u && (value & 0x10u))  // DISR write acking TCINT
             Log("di ack %.4f lr %s", PerfSeconds(), SymbolName(g_ctx.lr));
+        if ((a & 0x3Fu) == DOL_DI_STATUS_OFF && (value & DOL_DI_STATUS_BREAK))
+            DvdCancelRead();
         dol_di_mmio_write(&g_di, nullptr, ea & ~3u, 4, value);
         RaiseIrq();
         return;

@@ -2,11 +2,13 @@
 # Contains only the recomp program and its libraries: no game data, no saves, no settings.
 # On first launch SonicHeroes.exe asks for the player's own disc image and exports it to game\.
 # -Out: another folder, never the tester's own.
+# -Previews: folder with the captures of the PC settings (docs/notas_codigo.md#setting_previews), not in the repository.
+# -Bin: folder with the build to pack (build\pgofinal\bin: the PGO one).
 # Python (for make_pak.py): the one on PATH, or set SH_PYTHON to another python.exe.
-param([string]$Out = "dist\SonicHeroes")
+param([string]$Out = "dist\SonicHeroes", [string]$Previews = "", [string]$Bin = "build\main\bin")
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
-$bin = Join-Path $root "build\main\bin"
+$bin = if ([System.IO.Path]::IsPathRooted($Bin)) { $Bin } else { Join-Path $root $Bin }
 $out = if ([System.IO.Path]::IsPathRooted($Out)) { $Out } else { Join-Path $root $Out }
 $zip = Join-Path (Split-Path -Parent $out) "SonicHeroes-PC.zip"
 
@@ -16,6 +18,9 @@ if (Test-Path $out) {
 } else {
   New-Item -ItemType Directory -Force $out | Out-Null
 }
+
+if (Test-Path "$out\previews") { Remove-Item "$out\previews" -Recurse -Force }
+if ($Previews) { Copy-Item $Previews "$out\previews" -Recurse } else { Write-Warning "sin -Previews: el paquete no lleva las capturas de los ajustes" }
 
 $files = "SonicHeroes.exe", "SDL3.dll", "dxcompiler.dll", "dxil.dll", "libpng16.dll", "zlib1.dll"
 foreach ($f in $files) { Copy-Item (Join-Path $bin $f) $out }
@@ -32,6 +37,7 @@ Copy-Item (Join-Path $root "recomplauncher.json") $out
 # Native movie player: minimal LGPL FFmpeg (tools/build_ffmpeg.sh), loaded at run time; without it, Sofdec.
 Copy-Item (Join-Path $root "res\ffmpeg\win\*.dll") $out
 Copy-Item (Join-Path $root "res\ffmpeg\COPYING.LGPLv2.1") (Join-Path $out "LGPL-FFmpeg.txt")
+Copy-Item (Join-Path $root "res\ffmpeg\COPYING.dav1d") (Join-Path $out "BSD-dav1d.txt")
 
 # Our own default art (PC Settings logo/title, button icons): assets\pak -> SonicHeroes.pak.
 $py = if ($env:SH_PYTHON) { $env:SH_PYTHON } else { "python" }
@@ -60,7 +66,7 @@ foreach ($f in "msvcp140.dll", "msvcp140_atomic_wait.dll", "vcruntime140.dll", "
 Sonic Heroes - recompilacion nativa para PC (G9SE8P, GameCube USA)
 
 Requisitos: Windows 10/11 de 64 bits, GPU con DirectX 12.
-No incluye el juego. Necesitas tu propia copia del disco (ISO, RVZ, CISO, GCM, GCZ, WIA o nkit.iso).
+No incluye los datos del juego. Necesitas tu propia copia del disco (ISO, RVZ, CISO, GCM, GCZ, WIA o nkit.iso).
 
 Uso:
 1. Ejecuta SonicHeroes.exe.
@@ -68,6 +74,7 @@ Uso:
 3. Despues arranca directamente.
 
 Controles: mando (SDL) o teclado: WASD = stick, J = A, K = B, U = X, I = Y, Enter = Start, Q/E/R = Z/L/R.
+Esc o Enter = pausa. Raton en las fases: Opciones PC > Controles > Raton (apagado de fabrica).
 Opciones PC (resolucion, graficos, interfaz, volumenes, idioma): en el menu Options del juego,
 hexagono de las llaves (arriba a la derecha), o en la pausa de una fase: Opciones.
 F11 o Alt+Enter = pantalla completa.
@@ -93,6 +100,7 @@ Mods (carpeta mods\ junto al exe, una subcarpeta por mod, tal cual se descomprim
   Los iconos de botones Xbox/PlayStation de los packs se ignoran (se usan los del recomp).
 - Mods de archivos del disco (carpeta files\ o rutas como las del disco): sustituyen esos archivos.
   El codigo del juego (main.dol, *.rel) esta recompilado: los mods que lo cambian no aplican.
+- Mods hechos para la version de PC: valen sus voces, musica y videos; el resto de sus archivos se ignora.
 - Codigos Gecko en un .ini de Dolphin ([Gecko], [Gecko_Enabled]): funcionan los que escriben datos;
   los que parchean codigo o insertan ensamblador se desactivan (aparece en SonicHeroes.log).
 - Activar / desactivar: Opciones PC > Mods (sin borrar nada). Los packs de texturas cambian al momento; los que
@@ -116,7 +124,15 @@ Arte del launcher (carpeta launcher\ junto al exe):
 
 if (Test-Path $zip) { Remove-Item $zip -Force }
 $items = Get-ChildItem $out -File | Where-Object { $_.Extension -in ".exe", ".dll", ".txt", ".pak" -or $_.Name -in "initial_pipeline_cache.db", "recomplauncher.json" }
-Compress-Archive -Path $items.FullName -DestinationPath $zip -CompressionLevel Optimal
+if ($Previews) { $items = @($items) + @(Get-ChildItem "$out\previews" -File -Recurse) }
+# Not Compress-Archive: Windows PowerShell's writes the folders with \ instead of /.
+Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+$base = (Get-Item $out).FullName.TrimEnd("\").Length + 1
+$archive = [System.IO.Compression.ZipFile]::Open($zip, "Create")
+foreach ($i in $items) {
+  [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $i.FullName, $i.FullName.Substring($base).Replace("\", "/"), "Optimal")
+}
+$archive.Dispose()
 "carpeta: $out"
 "zip:     $zip ({0:N0} MB)" -f ((Get-Item $zip).Length / 1MB)
 

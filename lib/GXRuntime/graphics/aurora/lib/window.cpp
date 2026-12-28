@@ -175,6 +175,8 @@ void process_event(SDL_Event& event) {
 #ifdef AURORA_ENABLE_RMLUI
   rmlui::handle_event(event);
 #endif
+  if (has_input_focus() || event.type == SDL_EVENT_WINDOW_FOCUS_LOST)
+    input::raw_mouse_event(event, g_window);
 
   switch (event.type) {
   case SDL_EVENT_WINDOW_MOVED: {
@@ -273,6 +275,7 @@ const AuroraEvent* poll_events() {
   SDL_Event event;
   input::directinput_probe_poll();
   input::steam_filter_poll();
+  input::raw_mouse_apply_capture(g_window);
   static const bool s_keys = (key_prompt::refresh(), true);  // first legends, on the event thread
   (void)s_keys;
   if (is_paused()) {

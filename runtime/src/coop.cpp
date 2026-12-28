@@ -167,6 +167,8 @@ bool KeyboardActive() {
     u32 n = 0;
     if (keys == nullptr)
         return false;
+    if (PADPcControlsUsed())
+        return true;
     // The keys the menus and the stages always read (pad.cpp menu_keyboard; Enter is START in the stages).
     static constexpr SDL_Scancode kFixed[] = {
         SDL_SCANCODE_RETURN, SDL_SCANCODE_KP_ENTER, SDL_SCANCODE_ESCAPE, SDL_SCANCODE_BACKSPACE,

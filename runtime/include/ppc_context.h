@@ -285,6 +285,23 @@ PPC_FORCEINLINE uint32_t ppc_sraw(uint32_t v, uint32_t sh, uint8_t* ca) {
 PPC_FORCEINLINE double ppc_f32_to_f64(uint32_t bits) { return (double)std::bit_cast<float>(bits); }
 PPC_FORCEINLINE uint32_t ppc_f64_to_f32_bits(double v) { return std::bit_cast<uint32_t>((float)v); }
 PPC_FORCEINLINE double ppc_round_single(double v) { return (double)(float)v; }
+// a * c + b with one rounding (fmadd family). Without the CPU instruction std::fma runs in software, about
+// 20 times slower. The product of two singles always fits in a double, so there the plain sum gives the same bits.
+PPC_FORCEINLINE double ppc_fma(double a, double c, double b) {
+#ifndef __FMA__
+    if ((double)(float)a == a && (double)(float)c == c) [[likely]]
+        return a * c + b;
+#endif
+    return std::fma(a, c, b);
+}
+// The same when the recompiler knows that a and c hold singles.
+PPC_FORCEINLINE double ppc_fma_s(double a, double c, double b) {
+#ifdef __FMA__
+    return std::fma(a, c, b);
+#else
+    return a * c + b;
+#endif
+}
 PPC_FORCEINLINE uint64_t ppc_f64_bits(double v) { return std::bit_cast<uint64_t>(v); }
 PPC_FORCEINLINE double ppc_bits_f64(uint64_t v) { return std::bit_cast<double>(v); }
 

@@ -66,7 +66,23 @@ endif()
 set(AURORA_NOD_LINKAGE static CACHE STRING "" FORCE)
 set(AURORA_SDL3_PROVIDER vendor CACHE STRING "" FORCE)
 set(FETCHCONTENT_SOURCE_DIR_SDL "${CMAKE_CURRENT_SOURCE_DIR}/lib/SDL" CACHE PATH "" FORCE)
-# Renderer libs: same ISA as the game code (the exe already requires AVX2) and
+# SH_COMPAT_ISA: build for any x86-64 CPU (no AVX2 / FMA). Same results: ppc_fma (ppc_context.h).
+option(SH_COMPAT_ISA "Build without AVX2 / FMA (older CPUs)" ON)
+if(SH_COMPAT_ISA)
+    set(SH_ISA_MSVC "")
+    set(SH_ISA_GNU "")
+else()
+    set(SH_ISA_MSVC /arch:AVX2)
+    set(SH_ISA_GNU -mavx2 -mfma)
+endif()
+# a * b + c is never fused behind our back: with and without FMA our own maths (frame interpolation, HUD) round the
+# same, so both builds draw the same picture. Layers a rounding apart exist: the "Zzz" of the sleeping Egg Pawns (#49).
+if(MSVC)
+    add_compile_options("$<$<COMPILE_LANGUAGE:C,CXX>:/clang:-ffp-contract=off>")
+else()
+    add_compile_options("$<$<COMPILE_LANGUAGE:C,CXX>:-ffp-contract=off>")
+endif()
+# Renderer libs: same ISA as the game code, and
 # CodeView line info so the sampling profiler can attribute lines.
 if(MSVC)
     add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:/arch:AVX2> $<$<COMPILE_LANGUAGE:C,CXX>:/Z7>)
@@ -77,8 +93,27 @@ elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
     else()
         set(SH_LINE_INFO -g1)
     endif()
-    add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:-mavx2> $<$<COMPILE_LANGUAGE:C,CXX>:-mfma>
+    add_compile_options("$<$<COMPILE_LANGUAGE:C,CXX>:${SH_ISA_GNU}>"
                         "$<$<COMPILE_LANGUAGE:C,CXX>:${SH_LINE_INFO}>")
+endif()
+# Profile-guided optimisation of the game, runtime and renderer (clang). SH_PGO_GEN=ON: instrumented
+# build (run it, LLVM_PROFILE_FILE=...profraw, then llvm-profdata merge). SH_PGO_USE=<.profdata>:
+# optimised build laid out by that profile (functions it does not know build as usual).
+option(SH_PGO_GEN "Instrument the build for PGO" OFF)
+set(SH_PGO_USE "" CACHE FILEPATH "Merged .profdata")
+if(SH_PGO_GEN)
+    add_compile_options("$<$<COMPILE_LANGUAGE:C,CXX>:-fprofile-instr-generate>")
+    if(MSVC)
+        get_filename_component(SH_LLVM_BIN "${CMAKE_CXX_COMPILER}" DIRECTORY)
+        file(GLOB SH_PGO_RT "${SH_LLVM_BIN}/../lib/clang/*/lib/windows/clang_rt.profile-x86_64.lib")
+        link_libraries(${SH_PGO_RT})
+    else()
+        add_link_options(-fprofile-instr-generate)
+    endif()
+elseif(SH_PGO_USE)
+    add_compile_options("$<$<COMPILE_LANGUAGE:C,CXX>:-fprofile-instr-use=${SH_PGO_USE}>"
+                        "$<$<COMPILE_LANGUAGE:C,CXX>:-Wno-profile-instr-unprofiled>"
+                        "$<$<COMPILE_LANGUAGE:C,CXX>:-Wno-profile-instr-out-of-date>")
 endif()
 add_subdirectory(lib/GXRuntime EXCLUDE_FROM_ALL)
 if(TARGET aurora_core AND TARGET zstd::libzstd)
@@ -128,28 +163,11 @@ elseif(SH_PPC_DIR AND EXISTS "${SH_PPC_DIR}/ppc_config.h")
         # FMA for the fmadd family; strict IEEE (no fast-math) to match Gekko results.
         # Recompiled code: line tables only (function names + lines for the profiler / crash logs).
         # Full /Z7 type info made a ~400 MB PDB and slowed every link.
-        target_compile_options(sh_ppc PRIVATE /bigobj /w /arch:AVX2 -gline-tables-only)
+        target_compile_options(sh_ppc PRIVATE /bigobj /w ${SH_ISA_MSVC} -gline-tables-only)
     else()
         target_compile_options(sh_ppc PRIVATE -w)
     endif()
-    # Profile-guided optimisation of the recompiled game code (clang). SH_PGO_GEN=ON: instrumented
-    # build (run it, LLVM_PROFILE_FILE=...profraw, then llvm-profdata merge). SH_PGO_USE=<.profdata>:
-    # optimised build laid out by that profile (functions it does not know build as usual).
-    option(SH_PGO_GEN "Instrument the recompiled game code for PGO" OFF)
-    set(SH_PGO_USE "" CACHE FILEPATH "Merged .profdata for the recompiled game code")
-    if(SH_PGO_GEN)
-        target_compile_options(sh_ppc PRIVATE -fprofile-instr-generate)
-        if(MSVC)
-            get_filename_component(SH_LLVM_BIN "${CMAKE_CXX_COMPILER}" DIRECTORY)
-            file(GLOB SH_PGO_RT "${SH_LLVM_BIN}/../lib/clang/*/lib/windows/clang_rt.profile-x86_64.lib")
-            target_link_libraries(sh_ppc PUBLIC ${SH_PGO_RT})
-        else()
-            target_link_options(sh_ppc PUBLIC -fprofile-instr-generate)
-        endif()
-    elseif(SH_PGO_USE)
-        target_compile_options(sh_ppc PRIVATE "-fprofile-instr-use=${SH_PGO_USE}"
-                               -Wno-profile-instr-unprofiled -Wno-profile-instr-out-of-date)
-    endif()
+
 
 endif()
 if(SH_HAS_PPC AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/runtime/src/main.cpp")
@@ -171,6 +189,8 @@ if(NOT SH_ONLY_LIB)
         runtime/src/button_icons.cpp
         runtime/src/pad_led.cpp
         runtime/src/stick_options.cpp
+        runtime/src/pc_controls.cpp
+        runtime/src/metal_shine.cpp
         runtime/src/coop.cpp
         runtime/src/skip_intro.cpp
         runtime/src/save_import.cpp
@@ -192,6 +212,9 @@ if(NOT SH_ONLY_LIB)
         runtime/src/maestro_card.cpp
         runtime/src/native_menu.cpp
         runtime/src/mods.cpp
+        runtime/src/pc_mods.cpp
+        runtime/src/japanese.cpp
+        runtime/src/setting_previews.cpp
         runtime/src/custom_assets.cpp
         runtime/src/pak.cpp
         runtime/src/menu_assets.cpp
@@ -230,7 +253,7 @@ if(NOT SH_ONLY_LIB)
             set_target_properties(${SH_TARGET} PROPERTIES BUILD_RPATH "$ORIGIN" INSTALL_RPATH "$ORIGIN")
         endif()
         if(MSVC)
-            target_compile_options(${name} PRIVATE /arch:AVX2 /Z7)
+            target_compile_options(${name} PRIVATE ${SH_ISA_MSVC} /Z7)
             # /DEBUG turns off /OPT:REF and ICF: back on (dead code out, identical functions merged once).
             # /PDBALTPATH: the exe names its .pdb by file name only, not the folder it was built in.
             target_link_options(${name} PRIVATE /STACK:16777216 /DEBUG /OPT:REF /OPT:ICF /PDBALTPATH:%_PDB%)
@@ -245,12 +268,12 @@ if(NOT SH_ONLY_LIB)
         endif()
     endfunction()
     sh_game_exe(SonicHeroes)
-    # debugHeroes.exe: the same game with its test aids compiled in (SH_DEBUG_TOOLS: e.g. the
+    # debugHeroes.exe: the same game with its test aids compiled in (SH_DEBUG_TOOLS: the stage / team picker, the
     # achievements' made-up list and unlock, SH_RA_FAKE*). Never packaged.
     if(NOT ANDROID)
     option(SH_DEBUG_TOOLS "Also build debugHeroes (test aids)" ON)
     if(SH_DEBUG_TOOLS)
-        sh_game_exe(debugHeroes)
+        sh_game_exe(debugHeroes runtime/src/debug_start.cpp)
         target_compile_definitions(debugHeroes PRIVATE SH_DEBUG_TOOLS=1)
     endif()
 endif()

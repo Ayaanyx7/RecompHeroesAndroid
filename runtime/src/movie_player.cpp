@@ -500,7 +500,17 @@ std::string GuestString(uint32_t ea, size_t max) {
 
 // Shows a frame: the renderer draws it in place of the game's raster (created once, left untouched), and
 // its description goes to M+74 (the 0x4C bytes 00318 copies; F+20 = frame index: subtitles and music).
-void Present(PPCContext& ctx, uint8_t* base, Player& p, uint32_t m, const Frame& fr) {
+void Present(PPCContext& ctx, uint8_t* base, Player& p, uint32_t m, const Frame& now) {
+#ifdef SH_DEBUG_TOOLS
+    // Tests: SH_MOVIE_HOLD=<index> stays on that frame (setting_previews.cpp's pictures).
+    static const char* const s_hold = std::getenv("SH_MOVIE_HOLD");
+    static Frame s_held;
+    if (s_hold != nullptr && s_held.rgba == nullptr && now.index >= std::atoi(s_hold))
+        s_held = now;
+    const Frame& fr = s_held.rgba != nullptr ? s_held : now;
+#else
+    const Frame& fr = now;
+#endif
     if (Read32(m + kRaster) == 0) {
         ctx.r[3] = uint32_t(p.w2);
         ctx.r[4] = uint32_t(p.h2);

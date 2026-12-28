@@ -1,4 +1,4 @@
-Copyright (c) 2026, ProjectArchangelRecomped (ArchangelFont).
+Copyright (c) 2026, ProjectArchangelRecomped (ArchangelFont 2.0).
 Copyright (c) 2011-2012, Jovanny Lemonad (jovanny.ru), with Reserved Font Name "Russo"
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.

@@ -1139,6 +1139,12 @@ bool ReplaceEditable(uint64_t hash, uint32_t w, uint32_t h, const uint8_t* rgba,
     return true;
 }
 
+// The keyboard player's prompt of a GameCube button in the stages: its mouse input, or its key.
+std::string PromptNameFor(uint32_t button) {
+    s32 input = PAD_KEY_INVALID;
+    return PADGetPcMouseBinding(PADButton(button), &input) ? key_prompt::mouse_label(input) : KeyNameFor(button);
+}
+
 void RefreshPrompts() {
     const unsigned route = g_route.load();
     const bool keyboard = (route & 1u) != 0;
@@ -1153,7 +1159,7 @@ void RefreshPrompts() {
             static constexpr SDL_Scancode kMenuKeys[] = {SDL_SCANCODE_ESCAPE, SDL_SCANCODE_U, SDL_SCANCODE_I,
                                                          SDL_SCANCODE_UNKNOWN};
             for (size_t i = 0; i < labels.size(); ++i)
-                labels[i] = !menu ? KeyNameFor(kPromptButtons[i])
+                labels[i] = !menu ? PromptNameFor(kPromptButtons[i])
                             : kMenuKeys[i] != SDL_SCANCODE_UNKNOWN ? key_prompt::label(kMenuKeys[i])
                                                                    : std::string();
         } else {

@@ -359,7 +359,7 @@ fn vs_main(in: VertexIn) -> VertexOut {
     let pos4 = vec4f(in.rawpos, 1.0);
     let viewpos = vec4f(dot(p0, pos4), dot(p1, pos4), dot(p2, pos4), 1.0);
     var clip = vec4f(dot(vsc.projection[0], viewpos), dot(vsc.projection[1], viewpos), dot(vsc.projection[2], viewpos), dot(vsc.projection[3], viewpos));
-    clip.z = clip.z + clip.w;  // GC depth as is (gx.hpp UseReversedZ)
+    clip.z = -clip.z;
     o.pos = clip;
 
     let has_c0 = cbit(cx, 15u);
@@ -805,7 +805,7 @@ const char* const kAlphaTest = R"WGSL(
 const char* const kFog = R"WGSL(
     let fsel = extractBits(cy, 8u, 3u);
     if (fsel != 0u) {
-        var zCoord = i32(in.pos.z * 16777216.0);
+        var zCoord = i32((1.0 - in.pos.z) * 16777216.0);
         zCoord = clamp(zCoord, 0, 16777215);
         var ze: f32;
         if (!cbit(cy, 11u)) {

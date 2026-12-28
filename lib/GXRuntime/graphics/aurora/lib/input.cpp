@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cmath>
 #include <cstdlib>
 #include <string>
 #include <thread>
@@ -738,6 +739,69 @@ void mouse_block(const bool block) noexcept {
   if (block && !g_mouseBlocked)
     g_mouse = {.x = g_mouse.x, .y = g_mouse.y};
   g_mouseBlocked = block;
+}
+
+static std::mutex g_rawMouseMutex;
+static RawMouse g_rawMouse{};
+static u32 g_rawHeld = 0;
+static float g_rawWheel = 0.f;  // part of a notch (high resolution wheels)
+static std::atomic<bool> g_rawCapture{false};
+
+void raw_mouse_event(const SDL_Event& event, SDL_Window* window) noexcept {
+  const auto bit = [](const Uint8 button) -> u32 {
+    return button == SDL_BUTTON_LEFT ? MS_BUTTON_LEFT : button == SDL_BUTTON_RIGHT ? MS_BUTTON_RIGHT
+         : button == SDL_BUTTON_MIDDLE ? MS_BUTTON_MIDDLE : button == SDL_BUTTON_X1 ? MS_BUTTON_X1
+         : button == SDL_BUTTON_X2 ? MS_BUTTON_X2 : 0u;
+  };
+  std::lock_guard lk{g_rawMouseMutex};
+  switch (event.type) {
+  case SDL_EVENT_WINDOW_FOCUS_LOST:
+    g_rawMouse = {.lost = true};
+    g_rawHeld = 0;
+    g_rawWheel = 0.f;
+    break;
+  case SDL_EVENT_MOUSE_MOTION: {
+    int w = 0, h = 0;
+    g_rawMouse.dx += event.motion.xrel;
+    g_rawMouse.dy += event.motion.yrel;
+    if (SDL_GetWindowSize(window, &w, &h) && w > 0 && h > 0) {
+      g_rawMouse.x = std::clamp(event.motion.x / static_cast<float>(w) * 2.f - 1.f, -1.f, 1.f);
+      g_rawMouse.y = std::clamp(event.motion.y / static_cast<float>(h) * 2.f - 1.f, -1.f, 1.f);
+    }
+    break;
+  }
+  case SDL_EVENT_MOUSE_BUTTON_DOWN:
+    g_rawHeld |= bit(event.button.button);
+    g_rawMouse.buttons |= bit(event.button.button);
+    break;
+  case SDL_EVENT_MOUSE_BUTTON_UP:
+    g_rawHeld &= ~bit(event.button.button);
+    break;
+  case SDL_EVENT_MOUSE_WHEEL: {
+    g_rawWheel += event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -event.wheel.y : event.wheel.y;
+    const float whole = std::trunc(g_rawWheel);
+    g_rawWheel -= whole;
+    g_rawMouse.notches += static_cast<int>(whole);
+    break;
+  }
+  default:
+    break;
+  }
+}
+
+RawMouse raw_mouse_read() noexcept {
+  std::lock_guard lk{g_rawMouseMutex};
+  const RawMouse now = g_rawMouse;
+  g_rawMouse = {.buttons = g_rawHeld, .x = now.x, .y = now.y};
+  return now;
+}
+
+void raw_mouse_capture(const bool capture) noexcept { g_rawCapture.store(capture, std::memory_order_relaxed); }
+
+void raw_mouse_apply_capture(SDL_Window* window) noexcept {
+  const bool capture = g_rawCapture.load(std::memory_order_relaxed);
+  if (window != nullptr && SDL_GetWindowRelativeMouseMode(window) != capture)
+    SDL_SetWindowRelativeMouseMode(window, capture);
 }
 
 MSStatus mouse_read() noexcept {

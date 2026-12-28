@@ -41,6 +41,8 @@ cp "$ROOT/lib/rcheevos/LICENSE" "$APPDIR/usr/bin/MIT-rcheevos.txt"
 # Native movie player: minimal LGPL FFmpeg in usr/lib (found through the rpath set below).
 cp "$ROOT"/res/ffmpeg/linux/*.so.* "$APPDIR/usr/lib/"
 cp "$ROOT/res/ffmpeg/COPYING.LGPLv2.1" "$APPDIR/usr/bin/LGPL-FFmpeg.txt"
+cp "$ROOT/res/ffmpeg/COPYING.dav1d" "$APPDIR/usr/bin/BSD-dav1d.txt"
+if [ -n "$SH_PREVIEWS" ]; then cp -r "$SH_PREVIEWS" "$APPDIR/usr/bin/previews"; else echo "sin SH_PREVIEWS: el paquete no lleva las capturas de los ajustes"; fi
 
 # Bundled libraries (and theirs).
 KEEP='^(libpng16|libfreetype|libbz2|libbrotlidec|libbrotlicommon)\.so'
