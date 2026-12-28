@@ -22,7 +22,7 @@ jobs:
           HOST="github.com"
           OWNER="projectarchangelrecomped"
           REPO="RecompHeroes"
-          UPSTREAM_URL="https://${HOST}/OWNER/{REPO}.git"
+          UPSTREAM_URL="https://${HOST}/projectarchangelrecomped/RecompHeroes.git"
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.${HOST}"
@@ -34,7 +34,7 @@ jobs:
           BASE=$(git merge-base HEAD upstream/main)
           OUR_FILES=$(git diff --name-only "$BASE" HEAD | sort)
           UPSTREAM_FILES=$(git diff --name-only "$BASE" upstream/main | sort)
-          OVERLAP=$(comm -12 <(echo "\(OUR_FILES") <(echo "\)UPSTREAM_FILES"))
+          OVERLAP=$(comm -12 <(echo "($OUR_FILES") <(echo ")$UPSTREAM_FILES"))
 
           # Merge upstream while keeping your Android code on conflicts (-X ours)
           git merge upstream/main -X ours --no-edit || true
@@ -43,7 +43,7 @@ jobs:
           if [ -z "$OVERLAP" ]; then
             echo "None! All files merged cleanly." >> "$GITHUB_OUTPUT"
           else
-            echo "OVERLAP" >> "GITHUB_OUTPUT"
+            echo "$OVERLAP" >> "GITHUB_OUTPUT"
           fi
           echo "EOF" >> "$GITHUB_OUTPUT"
 
