@@ -64,9 +64,12 @@ jobs:
 
       - name: Build .pak files into APK assets
         run: |
-          pip install --quiet zstandard pillow
-          mkdir -p android/app/src/main/assets
-          python3 tools/make_pak.py android/app/src/main/assets/SonicHeroes.pak assets/pak
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends fonts-liberation
+          mkdir -p assets/pak/fonts android/app/src/main/assets
+          cp /usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf /usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf assets/pak/fonts/
+          python3 tools/make_pak.py android/app/src/main/assets/SonicHeroes.pak assets/pak --skip menu_words
+          python3 tools/make_pak.py android/app/src/main/assets/HDMenus_en.pak assets/pak --only menu_words/en
+          python3 tools/make_pak.py android/app/src/main/assets/HDMenus_es.pak assets/pak --only menu_words/es
           python3 tools/make_pak.py android/app/src/main/assets/Launcher.pak assets/launcher
 
 
