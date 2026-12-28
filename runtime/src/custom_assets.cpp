@@ -309,24 +309,37 @@ namespace {
 // time when the game loads that texture. "menu_words/<lang>/..." -> that language's pak (nullptr: not
 // a menu word, or no such pak: then SonicHeroes.pak, which held them before).
 PakReader* MenuWordsPak(const std::string& name) {
-    static const char* const kLangs[2] = {"en", "es"};  // the languages shipped (menu_words.cpp kLangDir)
-    static PakReader paks[2];
-    static bool ok[2];
-    static std::once_flag once[2];
-    if (name.compare(0, 11, "menu_words/") != 0 || name.size() < 14 || name[13] != '/')
-        return nullptr;
-    for (int i = 0; i < 2; i++) {
-        if (name.compare(11, 2, kLangs[i]) != 0)
-            continue;
-        std::call_once(once[i], [i] {
-            const std::string file = std::string("HDMenus_") + kLangs[i] + ".pak";
-            ok[i] = paks[i].Open(plat::ResourceDir() / file);
-            if (ok[i])
-                Log("%s: %zu archivos (se leen al usarlos)", file.c_str(), paks[i].Count());
-        });
-        return ok[i] ? &paks[i] : nullptr;
-    }
+  static const char* const langs[2] = {"en", "es"};
+  static PakReader readers[2];
+  static bool loaded[2];
+  static std::once_flag flags[2];
+  if (name.rfind("menu_words/", 0) != 0 || name.size() < 14 || name[13] != '/')
     return nullptr;
+  for (int i = 0; i < 2; i++) {
+    if (name.compare(11, 2, langs[i]) != 0)
+      continue;
+    std::call_once(flags[i], [i] {
+      const std::string pakName = std::string("HDMenus_") + langs[i] + ".pak";
+      auto targetPath = plat::ResourceDir() / pakName;
+#ifdef __ANDROID__
+      std::error_code ec;
+      if (!std::filesystem::exists(targetPath, ec)) {
+        targetPath = CacheDir() / pakName;
+        if (!std::filesystem::exists(targetPath, ec)) {
+          size_t len = 0;
+          if (void* raw = SDL_LoadFile(pakName.c_str(), &len)) {
+            std::ofstream out(targetPath, std::ios::binary);
+            out.write(static_cast<const char*>(raw), std::streamsize(len));
+            SDL_free(raw);
+          }
+        }
+      }
+#endif
+      loaded[i] = readers[i].Open(targetPath);
+    });
+    return loaded[i] ? &readers[i] : nullptr;
+  }
+  return nullptr;
 }
 
 }  // namespace
