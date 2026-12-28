@@ -659,6 +659,17 @@ uint8_t* AramPtr(uint32_t addr, uint32_t len) {
     return addr <= g_aram.size() && len <= g_aram.size() - addr ? g_aram.data() + addr : nullptr;
 }
 
+// The game's voices (AXVPB), not the DSP's copies: a voice started this frame is already there.
+bool AxPlaying(uint32_t aram, uint32_t len) {
+    constexpr uint32_t kVoices = 0x80403D20u, kCount = 64u, kStride = 0x22Cu, kBlock = 0x138u;
+    for (uint32_t i = 0; i < kCount; i++) {
+        const Voice v{kVoices + i * kStride + kBlock};
+        if (v.R16(pb::kState) == 1 && v.R16(pb::kFormat) == 0 && (v.R32(pb::kEndAddr) >> 1) - aram < len)
+            return true;
+    }
+    return false;
+}
+
 void DspInit() {
     g_aram.assign(kAramHostBase + kAramHostSize, 0);
     std::memset(g_regs, 0, sizeof(g_regs));

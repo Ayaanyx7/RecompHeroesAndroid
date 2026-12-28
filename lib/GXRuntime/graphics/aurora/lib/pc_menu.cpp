@@ -105,6 +105,7 @@ struct Category {
 
 namespace ctl {
 int count();
+bool shown(int i);
 const char* action_name(int i);
 }
 
@@ -332,6 +333,19 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
                          T("Invierte el eje vertical de la cámara."),
                          Kind::Toggle, gy, sy, {T("No"), T("Sí")}, 0, 0, 1});
   }
+  if (m.mouse != nullptr && m.mouse_sensitivity != nullptr) {
+    auto [gm, sm] = integer(m.mouse);
+    pads.opts.push_back({T("Ratón"),
+                         T("Solo botones: los clics y la rueda hacen lo que elijas abajo. Cámara + botones: además, mover el "
+                         "ratón gira la cámara. PC 2004: como en el juego de PC, mantén el clic izquierdo para moverte, hacia el cursor "
+                         "(A) o arrastrando (B). Los PC 2004 guardan sus botones aparte."),
+                         Kind::Choice, gm, sm,
+                         {T("No"), T("Solo botones"), T("Cámara + botones"), T("PC 2004, tipo A"), T("PC 2004, tipo B")}, 0, 0, 1});
+    auto [gs, ss] = integer(m.mouse_sensitivity);
+    pads.opts.push_back({T("Sensibilidad del ratón"),
+                         T("Velocidad del ratón al girar la cámara y en el tipo B de PC 2004 (100: la original)."),
+                         Kind::Slider, gs, ss, {}, 10, 300, 10});
+  }
   if (m.rumble_strength != nullptr) {
     auto [g, s] = integer(m.rumble_strength);
     s = [p = m.rumble_strength](int v) {
@@ -345,9 +359,12 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
   }
   cats.push_back(std::move(ui));
   if (controls) {
-    const char* how = T("Elige mando o teclado con izquierda / derecha y pulsa [A]: luego pulsa el botón o la "
-                        "tecla nuevos ([ESC] cancela). Si ya hacía otra acción, se intercambian. [DEL] la quita.");
+    const char* how = T("Elige mando, o teclado y ratón, con izquierda / derecha: [A] lo cambia, [DEL] lo quita y [ESC] cancela. "
+                        "Cada acción admite una tecla y un botón o la rueda del ratón. Lo que ya usaba "
+                        "otra acción se intercambia.");
     for (int i = 0; i < ctl::count(); ++i) {
+      if (!ctl::shown(i))
+        continue;
       Opt o{T(ctl::action_name(i)), how, Kind::Bind, [] { return 0; }, [](int) {}, {}, 0, 0, 1};
       o.bind = i;
       o.box = how;
@@ -355,7 +372,7 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
     }
     ctrl.opts.push_back({T("Restablecer mando"), T("Vuelve a los botones de fábrica del mando."), Kind::Button,
                          [] { return 0; }, [](int) {}, {}, 1, 0, 1});
-    ctrl.opts.push_back({T("Restablecer teclado"), T("Vuelve a las teclas de fábrica."), Kind::Button,
+    ctrl.opts.push_back({T("Restablecer teclado y ratón"), T("Vuelve a las teclas y a los botones del ratón de fábrica."), Kind::Button,
                          [] { return 0; }, [](int) {}, {}, 2, 0, 1});
     cats.push_back(std::move(ctrl));
   }
@@ -430,11 +447,17 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
       auto set = std::function<void(int)>([b](int x) { *b = x != 0; });
       v.push_back({label, desc, Kind::Toggle, get, set, {T("No"), T("Sí")}, 0, 0, 1});
     };
-    std::vector<Opt> fixes, better, modifiers, comfort, cheats;
+    std::vector<Opt> fixes, better, modifiers, comfort, japanese, cheats;
     add(fixes, m.nitpick_team_select, T("Arreglar párpados y alas de Rouge"),
         T("En el hardware original, Rouge presenta transparencias en los párpados y las alas durante unos fotogramas al cambiar a Team Dark en la selección de equipo del modo Desafío. Esto lo corrige."));
     add(better, m.nitpick_ring_lod, T("Anillos lejanos detallados"),
         T("A partir de cierta distancia, el juego original cambia los anillos por un modelo de pocos polígonos por rendimiento, que a resolución alta se ve plano y con aristas. Activado: todos los anillos usan el modelo completo, estén cerca o lejos. Desactivado: como el juego original."));
+    if (m.metal_shine != nullptr) {
+      auto [g, s] = integer(m.metal_shine);
+      fixes.push_back({T("Restaurar reflejos metálicos"),
+                       T("No: como en GameCube, los reflejos se ven mate, excepto en los personajes. Completo (PC/Xbox): reflejos completos, como en PC/Xbox. Mitad: opción propia de la Recomp, el reflejo completo pero no tan brillante."),
+                       Kind::Choice, g, s, {T("No"), T("Completo (PC/Xbox)"), T("Mitad")}, 0, 0, 1});
+    }
     add(fixes, m.nitpick_team_blast_homing, T("Homing Attack en ciertas cápsulas"),
         T("En el juego original, el Homing Attack no fija algunas cápsulas concretas."));
     add(fixes, m.nitpick_team_blast_gate, T("Arreglar Team Blast junto a transformadores"),
@@ -461,6 +484,13 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
         T("En las cinemáticas hechas con el motor del juego, mantener [BACK] salta la escena. Desactivado: como el juego original."));
     add(comfort, m.skip_ending_credits, T("[START] para saltar créditos"),
         T("En el juego original, los vídeos del final de cada historia y los créditos no se pueden saltar. Activado: [START] los salta y pasa directo a guardar la partida. Desactivado: como el juego original."));
+    add(japanese, m.jp_mouths, T("Bocas japonesas"),
+        T("Las bocas de las escenas hechas con el motor del juego se mueven como en la versión japonesa. No afecta a los vídeos."));
+    add(japanese, m.jp_logo, T("Logo japonés del título"),
+        T("La pantalla de título muestra el logo de la versión japonesa. Se aplica la próxima vez que se carga el título."));
+    add(japanese, m.jp_voices, T("Voces cortas en japonés"),
+        T("Voces de saltos, golpes, ataques... y canción del Team Blast de Team Chaotix. Los diálogos y los vídeos siguen en "
+          "inglés: el disco no los trae en japonés."));
     {  // Trucos (cheats.cpp): each key works only while its toggle is on
       add(cheats, m.cheat_f4, T("F4 para cámara libre"),
           T("En las fases, separa la cámara del personaje y la maneja el mando 1: stick izquierdo para moverla, stick "
@@ -473,10 +503,12 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
           T("Oculta o muestra el HUD, el título de la fase, el cuadro de pausa y el contador de FPS, para ver solo "
             "el 3D."));
       add(cheats, m.cheat_rings999, T("Anillos siempre en 999"), T("El contador de anillos se queda siempre en 999."));
+      add(cheats, m.cheat_maxlevel, T("Personajes siempre al nivel MÁXIMO"), T("Todos los personajes del jugador están siempre al nivel 3, sin coger núcleos de poder. A dos jugadores, los de los dos equipos."));
       add(cheats, m.cheat_moonjump, T("Moon jump"), T("En el aire, mantener [GA] hace subir al personaje sin límite. Al soltarlo, cae con normalidad."));
       add(cheats, m.cheat_flyinf, T("Vuelo infinito"), T("Los personajes de vuelo (Tails, Rouge, Charmy y Cream) vuelan sin cansarse."));
       add(cheats, m.cheat_spboost, T("Impulso infinito en fases especiales"), T("En las fases especiales, la barra de impulso se queda siempre llena."));
       add(cheats, m.cheat_sptime, T("Tiempo infinito en fases especiales"), T("En las fases especiales, el reloj se queda parado en el tiempo inicial."));
+      add(cheats, m.cheat_keepkey, T("Conservar la llave de la fase especial"), T("La llave de la fase especial no se pierde al recibir un golpe ni al perder una vida. Al reiniciar la fase o salir de ella, sí."));
     }
     struct Section {
       const char* name;
@@ -488,6 +520,7 @@ std::vector<Category> build(const AuroraRecompMenu& m) {
         {T("Mejoras"), T("Cosas que el juego original no tenía."), &better},
         {T("Modificadores"), T("Cambios en las fases: movimientos y velocidad."), &modifiers},
         {T("Comodidad"), T("Cambios varios respecto al juego original: menús, animaciones, comportamientos, etc."), &comfort},
+        {T("Opciones JP del disco"), T("Partes de la versión japonesa que vienen en el disco."), &japanese},
         {T("Trucos"), T("Cada truco funciona solo con su opción activada."), &cheats},
     };
     constexpr int kSecs = static_cast<int>(sizeof(secs) / sizeof(secs[0]));
@@ -628,6 +661,39 @@ float g_catPos = 0.f, g_catFrom = 0.f;
 double g_catTime = -10.0;
 int g_catDir = 0;
 float g_scroll = 0.f, g_scrollTarget = 0.f, g_selY = 0.f;
+int g_mouseRow = -1;   // the row, if it was chosen with the mouse
+int g_wheelRows = 0;   // rows the wheel moves the list this frame
+
+// First row on screen of a list. It follows the row chosen with keys or pad, which keeps off the edge rows, and never one
+// chosen with the mouse: the rows must not move under the pointer. Only the wheel moves the list then.
+float list_first(float first, int row, int& mouseRow, float shown, float maxFirst) {
+  if (row != mouseRow) {
+    mouseRow = -1;
+    first = std::min(first, static_cast<float>(row) - 1.f);
+    first = std::max(first, static_cast<float>(row) - shown + 2.f);
+  }
+  return std::clamp(first, 0.f, maxFirst);
+}
+// Rows to go down (up: negative) by this frame's wheel; fractions of a notch (touchpads) add up.
+int wheel_rows() {
+  static float s_left = 0.f;
+  s_left -= ImGui::GetIO().MouseWheel;
+  const int rows = static_cast<int>(s_left);
+  s_left -= static_cast<float>(rows);
+  return rows;
+}
+// Moves a list `rows` rows and chooses the one that ends under the pointer (at: how many rows below the list's top it is;
+// < 0: elsewhere, and the same one stays while it is on screen). False: it does not move.
+bool list_wheel(float& first, int& row, int& mouseRow, int rows, int shown, int count, float maxFirst, float at) {
+  const float to = std::clamp(first + static_cast<float>(rows), 0.f, maxFirst);
+  if (to == first)
+    return false;
+  first = to;
+  const int top = static_cast<int>(to);
+  row = at >= 0.f && at < static_cast<float>(shown) ? top + static_cast<int>(at) : std::clamp(row, top, top + shown - 1);
+  row = mouseRow = std::clamp(row, 0, count - 1);
+  return true;
+}
 bool g_snap = true;  // first frame after opening / a section change: no glide
 bool g_pad = false;      // the last input came from a gamepad (prompt icons)
 bool g_unblock = false;  // closed: the game gets its pad back once the close keys are up
@@ -1129,8 +1195,8 @@ Layout make_layout(const AuroraRecompMenu& m, ImVec2 ds) {
     L.pic1 = ds;
   }
   L.listY0 = 372.f;
-  L.pitch = 110.f;
-  L.rows = 5;
+  L.rows = 6;
+  L.pitch = 550.f / static_cast<float>(L.rows);
   L.shY = 289.f;
   L.shK = 3.6f;
   L.wordH0 = 50.f;
@@ -1294,10 +1360,13 @@ float btn_img(ImDrawList* dl, int style, int which, ImVec2 c, float h, float alp
 // ---- Test hooks: SH_PCMENU_KEYS="t:KEY;t:KEY" presses those keys at t seconds of the SH_BURST clock
 // (aurora_burst_elapsed, so frame captures and key presses line up), one frame each ----
 // Pad: L1 R1 U D L R A X(west, back) Y(north, help) B(east) START. Keyboard: kQ kE kEsc kI kUp kDown kLeft kRight kEnter kF kO kDel.
+// Mouse: m640x300 moves it there (window), click, w1 / w-1 the wheel up / down.
 struct TestKey {
   double t;
   ImGuiKey key;
   int phase;
+  char mouse = 0;  // 'm', 'c', 'w'
+  float x = 0.f, y = 0.f;
 };
 std::vector<TestKey> g_testKeys;
 void test_keys(double now) {
@@ -1327,6 +1396,15 @@ void test_keys(double now) {
         if (colon == std::string::npos)
           continue;
         const std::string name = item.substr(colon + 1);
+        TestKey mouse{std::atof(item.c_str()), ImGuiKey_None, 0};
+        if (std::sscanf(name.c_str(), "m%fx%f", &mouse.x, &mouse.y) == 2)
+          mouse.mouse = 'm';
+        else if (std::sscanf(name.c_str(), "w%f", &mouse.y) == 1)
+          mouse.mouse = 'w';
+        else if (name == "click")
+          mouse.mouse = 'c';
+        if (mouse.mouse != 0)
+          g_testKeys.push_back(mouse);
         for (const auto& [n, k] : kNames)
           if (name == n)
             g_testKeys.push_back({std::atof(item.c_str()), k, 0});
@@ -1335,6 +1413,22 @@ void test_keys(double now) {
   }
   ImGuiIO& io = ImGui::GetIO();
   for (TestKey& k : g_testKeys) {
+    if (k.mouse != 0) {
+      if (k.phase == 0 && now >= k.t) {
+        if (k.mouse == 'm')
+          io.AddMousePosEvent(k.x, k.y);
+        else if (k.mouse == 'w')
+          io.AddMouseWheelEvent(0.f, k.y);
+        else
+          io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+        k.phase = 1;
+      } else if (k.phase == 1) {
+        if (k.mouse == 'c')
+          io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+        k.phase = 2;
+      }
+      continue;
+    }
     if (k.phase == 0 && now >= k.t) {
       if (k.key == ImGuiKey_None)
         g_requestOpen = true;
@@ -1408,6 +1502,7 @@ void skip_hold_frame(const AuroraRecompMenu& m, ImDrawList* dl, ImVec2 ds) {
 #include "pc_menu_rich.inc"
 #include "pc_menu_ach.inc"
 #include "pc_menu_quit.inc"
+#include "pc_menu_preview.inc"
 
 // Controles: icon look for the controller cells (the setting, else the connected controller's type)
 // and the cells' centres (base x).
@@ -1445,6 +1540,8 @@ void open_menu(const AuroraRecompMenu* m) {
   g_catPos = g_catFrom = static_cast<float>(g_catTarget);
   g_catTime = -10.0;
   g_scrollTarget = 0.f;
+  g_mouseRow = -1;
+  g_wheelRows = 0;
   g_cap = g_live ? Cap::Idle : Cap::Arm;  // live: the game itself stays behind
   g_capRetake = false;  // this take covers it
   g_capSideFailed = g_capAspFailed = -1.f;
@@ -1461,6 +1558,7 @@ void finish_close(const AuroraRecompMenu* m) {
   g_coopMenu = false;
   if (g_achMode)
     ach_end();
+  pv_end();
   g_cap = Cap::Idle;
   g_live = false;
   g_unblock = true;  // PADBlockInput(false) once the close button is released
@@ -1702,11 +1800,11 @@ void draw(const AuroraRecompMenu* mp) {
       g_otherRow = g_row;
       g_otherSub = o.lo - 10;
       g_row = 0;
-      g_scroll = g_scrollTarget = g_selY = 0.f;
+      g_scroll = g_scrollTarget = g_selY = 0.f, g_mouseRow = -1;
       snd(2);
       return;
     }
-    ctl::reset(o.lo);
+    ctl::reset(m, o.lo);
     ctl::store(m);
     ctl::apply();
     changed = true;
@@ -1714,8 +1812,8 @@ void draw(const AuroraRecompMenu* mp) {
   };
   auto bind_press = [&](const Opt& o, int col) {
     ctl::g_col = col;
-    if (col == 0 && !ctl::pad_action(o.bind)) {
-      snd(1);  // a stick direction: fixed on the controller
+    if (!ctl::bindable(o.bind, col)) {
+      snd(1);  // not one of the controller's buttons
       return;
     }
     ctl::begin_capture(o.bind, col, now);
@@ -1736,7 +1834,7 @@ void draw(const AuroraRecompMenu* mp) {
   bool ctlBusy = false;
   if (ctl::g_cap) {
     bool ch = false;
-    if (ctl::capture_step(now, &ch)) {
+    if (ctl::capture_step(m, now, &ch)) {
       snd(ch ? 2 : 4);
       if (ch) {
         ctl::store(m);
@@ -1757,11 +1855,12 @@ void draw(const AuroraRecompMenu* mp) {
     g_cat = wrap_cat(g_catTarget);
     g_row = 0;
     g_otherSub = -1;
-    g_scroll = g_scrollTarget = g_selY = 0.f;
+    g_scroll = g_scrollTarget = g_selY = 0.f, g_mouseRow = -1;
   };
   auto change_row = [&](Opt& o, int dir) {
     if (change(o, dir)) {
       changed = true;
+      ctl::sync(m);  // each kind of mouse has its own bindings
       snd(1);
       g_kickDir = o.kind == Kind::Toggle ? 1 : dir;
       g_kickTime = now;
@@ -1781,6 +1880,9 @@ void draw(const AuroraRecompMenu* mp) {
   } else if (g_achMode) {
     if (!g_closing)
       ach_input(mp, now, start_close);
+  } else if (pv_open()) {
+    if (!g_closing)
+      pv_input();
   } else if (!g_closing) {
     if (pressed({ImGuiKey_Escape, pad_back_key(), ImGuiKey_Backspace, ImGuiKey_F1,
                  ImGuiKey_GamepadBack},
@@ -1788,10 +1890,15 @@ void draw(const AuroraRecompMenu* mp) {
       if (g_otherSub >= 0 && std::strcmp(cats[g_cat].id, "sec_other") == 0) {
         g_otherSub = -1;  // back to the Otros sections
         g_row = g_otherRow;
-        g_scroll = g_scrollTarget = g_selY = 0.f;
+        g_scroll = g_scrollTarget = g_selY = 0.f, g_mouseRow = -1;
         snd(4);
       } else
         start_close();
+    } else if (pressed({menu_north(), ImGuiKey_I}, false)) {
+      if (pv_key(cats[g_cat].opts[g_row]) != nullptr) {
+        pv_begin(cats[g_cat].opts[g_row], now);
+        snd(2);
+      }
     } else if (pressed({ImGuiKey_GamepadL1, ImGuiKey_GamepadL2, ImGuiKey_Q, ImGuiKey_PageUp}, false)) {
       switch_cat(-1);  // L2 / R2 too: the GameCube controller's L / R (no L1; its Z is R1)
     } else if (pressed({ImGuiKey_GamepadR1, ImGuiKey_GamepadR2, ImGuiKey_E, ImGuiKey_PageDown, ImGuiKey_Tab},
@@ -1805,8 +1912,7 @@ void draw(const AuroraRecompMenu* mp) {
         g_row = (g_row + n - 1) % n;
       if (pressed({ImGuiKey_GamepadDpadDown, ImGuiKey_GamepadLStickDown, ImGuiKey_DownArrow, ImGuiKey_S}))
         g_row = (g_row + 1) % n;
-      if (io.MouseWheel != 0.f)
-        g_row = std::clamp(g_row - static_cast<int>(io.MouseWheel), 0, n - 1);
+      g_wheelRows = wheel_rows();
       if (g_row != rowBefore)
         snd(1);
       Opt& o = c.opts[g_row];
@@ -1821,8 +1927,8 @@ void draw(const AuroraRecompMenu* mp) {
           ctl::g_col = 1;
           snd(1);
         }
-        if (pressed({ImGuiKey_Delete}, false) && (ctl::g_col == 1 || ctl::pad_action(o.bind))) {
-          ctl::assign(o.bind, ctl::g_col, ctl::g_col == 0 ? static_cast<int>(ctl::kNone) : PAD_KEY_INVALID);
+        if (pressed({ImGuiKey_Delete}, false) && ctl::bindable(o.bind, ctl::g_col)) {
+          ctl::clear(o.bind, ctl::g_col);
           ctl::store(m);
           ctl::apply();
           changed = true;
@@ -1886,14 +1992,15 @@ void draw(const AuroraRecompMenu* mp) {
   const int nrows = static_cast<int>(cur.opts.size());
   g_row = std::clamp(g_row, 0, nrows - 1);
   {
-    // Keep the selected row off the window's edge rows when the list scrolls.
     const float maxFirst = static_cast<float>(std::max(0, nrows - L.rows));
-    float target = g_scrollTarget;
-    if (static_cast<float>(g_row) < target + 1.f)
-      target = static_cast<float>(g_row) - 1.f;
-    if (static_cast<float>(g_row) > target + static_cast<float>(L.rows) - 2.f)
-      target = static_cast<float>(g_row) - static_cast<float>(L.rows) + 2.f;
-    g_scrollTarget = std::clamp(target, 0.f, maxFirst);
+    g_scrollTarget = list_first(g_scrollTarget, g_row, g_mouseRow, static_cast<float>(L.rows), maxFirst);
+    const float at = ((mouse.y - L.o.y) / s - L.listY0) / L.pitch, x = (mouse.x - L.o.x) / s;
+    if (!g_achMode) {  // else the wheel is for the achievements' list
+      if (list_wheel(g_scrollTarget, g_row, g_mouseRow, g_wheelRows, L.rows, nrows, maxFirst,
+                     x >= L.nameX - 34.f && x < L.sbX0 - 22.f ? at : -1.f))
+        snd(1);
+      g_wheelRows = 0;
+    }
     const float a = 1.f - std::exp(-dt / 0.06f);
     g_scroll += (g_scrollTarget - g_scroll) * a;
     g_selY += (static_cast<float>(g_row) - g_selY) * a;
@@ -1971,7 +2078,9 @@ void draw(const AuroraRecompMenu* mp) {
   // ---- 5. Section carousel ----
   const int style = prompt_style(m);
   g_promptStyle = style;
-  if (!g_coop && !g_achMode) {
+  const bool list = !g_coop && !g_achMode && !pv_open();
+  const bool wasFull = g_pvFull;  // Compare over the whole menu: what is under it takes no clicks
+  if (list) {
     struct Slot {
       float cx, w, h, y0, r, g, b, wordH, tint, a;
     };
@@ -2060,6 +2169,8 @@ void draw(const AuroraRecompMenu* mp) {
     coop_body(dl, m, L, now, cA);
   else if (g_achMode)
     ach_body(dl, m, L, now, cA, dt, click);
+  else if (pv_open())
+    pv_body(dl, L, cur.opts[g_row], now, cA, click);
   else {
   const float rowE = ease_out(static_cast<float>(now - g_catTime) / 0.22f);
   const float rowsA = cA * rowE;
@@ -2104,7 +2215,7 @@ void draw(const AuroraRecompMenu* mp) {
       const ImVec2 ra = P(L.nameX - 34.f, top), rb = P(L.sbX0 - 22.f, top + L.pitch);
       if (!g_closing && hover(ra, rb) && mouse.y >= ca.y && mouse.y < cb.y) {
         if (moved || click)
-          g_row = i;
+          g_row = g_mouseRow = i;
         if (click && ctlBusy) {
         } else if (click) {
           if (opt.kind == Kind::Button)
@@ -2137,7 +2248,7 @@ void draw(const AuroraRecompMenu* mp) {
           const ImVec2 c0 = P(cx - 105.f, cy - 38.f), c1 = P(cx + 105.f, cy + 38.f);
           const bool here = sel && ctl::g_col == col;
           const bool capturing = ctl::g_cap && ctl::g_capRow == opt.bind && ctl::g_capCol == col;
-          const bool fixed = col == 0 && !ctl::pad_action(opt.bind);
+          const bool fixed = col == 0 && ctl::stick_action(opt.bind);
           dl->AddRectFilled(c0, c1, here ? rgba(40, 90, 210, (0.38f + 0.1f * pulse) * a) : rgba(0, 0, 12, 0.32f * a),
                             14.f * s);
           if (here)
@@ -2151,7 +2262,7 @@ void draw(const AuroraRecompMenu* mp) {
           const float ih = 70.f * s;
           if (capturing) {
             const float al = a * (0.65f + 0.35f * pulse);
-            const char* t = col == 0 ? T("Pulsa un botón") : T("Pulsa una tecla");
+            const char* t = col == 0 ? T("Pulsa un botón") : T("Tecla o ratón");
             float kk = 1.15f * s;
             const float room = 196.f * s;
             if (text_w(t, kk) > room)
@@ -2164,16 +2275,11 @@ void draw(const AuroraRecompMenu* mp) {
           } else if (fixed) {
             ctl::stick_icon(dl, pstyle, opt.bind, c, ih, 0.6f * a);
           } else if (col == 0) {
-            if (ctl::pad_icon(dl, pstyle, ctl::g_pad[opt.bind], c, ih, a) <= 0.f) {
+            if (!ctl::pad_action(opt.bind) || ctl::pad_icon(dl, pstyle, ctl::g_pad[opt.bind], c, ih, a) <= 0.f) {
               const char* none = "-";
               text(dl, ImVec2(c.x - text_w(none, k) * 0.5f, c.y - mid_off(k)), k, rgba(255, 255, 255, 0.6f * a), none);
             }
-          } else if (ctl::g_key[opt.bind] > 0) {
-            float kh = ih * 0.9f;
-            const float w = ctl::key_icon(dl, ctl::g_key[opt.bind], c, kh, a, true);
-            if (w > 196.f * s)
-              kh *= 196.f * s / w;
-            ctl::key_icon(dl, ctl::g_key[opt.bind], c, kh, a);
+          } else if (ctl::keyboard_icons(dl, opt.bind, c, ih * 0.9f, 196.f * s, a) > 0.f) {
           } else {
             const char* none = "-";
             text(dl, ImVec2(c.x - text_w(none, k) * 0.5f, c.y - mid_off(k)), k, rgba(255, 255, 255, 0.6f * a), none);
@@ -2312,16 +2418,39 @@ void draw(const AuroraRecompMenu* mp) {
     const ImVec2 aa(a.x + pad, cy - ah * 0.5f);
     back_arrow(dl, aa + ImVec2(so, so), aw, ah, shadow, ath);
     back_arrow(dl, aa, aw, ah, white, ath);
-    if (click && hover(a, b))
-      start_close();
+    if (click && !ctlBusy && !wasFull && hover(a, b)) {
+      if (pv_open())
+        pv_end();
+      else
+        start_close();
+    }
+    // Left of it: Triangle, on a setting with pictures; with them open, the whole screen.
+    if (!g_coop && !g_achMode && (pv_open() || pv_key(cur.opts[g_row]) != nullptr)) {
+      const std::string lab = pv_open() ? std::string("[A] ") + T("Pantalla completa") : T("Comparar");
+      image("loading_logo");  // ready before it is needed
+      const float k = 1.2f * s, tw = rich_w(lab, k), bw = pv_open() ? 0.f : btn_img(dl, style, 2, ImVec2(), ih, cA, true);
+      const float hw = pad * 2.f + tw + (bw > 0.f ? bw + gap : 0.f);
+      const ImVec2 hb(a.x - 14.f * s, b.y), ha(hb.x - hw, a.y);
+      dl->AddRectFilled(ha, hb, rgba(0, 0, 12, 0.45f * cA), ph * 0.5f);
+      dl->AddRect(ha, hb, rgba(255, 255, 255, 0.30f * cA), ph * 0.5f, 0, 2.f * s);
+      if (bw > 0.f)
+        btn_img(dl, style, 2, ImVec2(ha.x + pad + bw * 0.5f, cy), ih, cA);
+      rich_text(dl, ImVec2(hb.x - pad - tw, cy - mid_off(k)), k, white, lab);
+      if (click && !wasFull && hover(ha, hb)) {
+        if (pv_open())
+          g_pvFull = true;
+        else
+          pv_begin(cur.opts[g_row], now);
+      }
+    }
   }
 
   // ---- Notes: the selected option's note (both games), the mods restart warning ----
-  if (!g_coop && !g_achMode) {
+  if (list) {
     const Opt& opt = cur.opts[g_row];
     if (opt.box != nullptr) {
-      const float k = 1.3f * s;
-      const std::vector<std::string> lines = rich_wrap(opt.box, k, L.noteW * s);
+      float k = 1.3f * s;
+      const std::vector<std::string> lines = fit_lines(opt.box, k, L.noteW * s, (kDescEnd - 952.f) * s, 1.18f, s);
       float y = P(0, 952.f).y;
       for (const std::string& l : lines) {
         rich_text(dl, ImVec2(P(L.nameX, 0).x, y), k, rgba(225, 232, 255, 0.92f * cA), l);
@@ -2333,22 +2462,18 @@ void draw(const AuroraRecompMenu* mp) {
       const float k = 1.3f * s;
       const float tw = text_w(warn, k), h = 46.f * s;
       const ImVec2 b = P(L.bw - 40.f, 30.f) + ImVec2(0.f, h), a(b.x - tw - 44.f * s, b.y - h);
-      capsule(dl, a, b, rgba(170, 20, 20, 0.94f * cA), rgba(255, 220, 60, (0.63f + 0.37f * pulse) * cA), 3.f * s);
+      dl->AddRectFilled(a, b, rgba(170, 20, 20, 0.94f * cA));
       text(dl, ImVec2(a.x + 22.f * s, (a.y + b.y) * 0.5f - mid_off(k)), k, rgba(255, 255, 255, cA), warn);
     }
   }
 
   // ---- Description of the selected option, always, under the rows (left of the Back prompt) ----
-  if (!g_coop && !g_achMode && g_otherSub == builtSub2 && g_row >= 0 && g_row < (int)cur.opts.size() &&
+  if (list && g_otherSub == builtSub2 && g_row >= 0 && g_row < (int)cur.opts.size() &&
       cur.opts[g_row].box == nullptr && cur.opts[g_row].desc != nullptr && cur.opts[g_row].desc[0] != '\0') {
-    const float x0 = L.nameX, x1 = L.narrow ? L.promptR - 400.f : L.sbX1;
-    const float y0 = L.listY0 + L.rows * L.pitch + 6.f, y1 = 1072.f;
-    float k = 1.15f * s;  // shrinks until the whole text fits
-    std::vector<std::string> lines = rich_wrap(cur.opts[g_row].desc, k, (x1 - x0) * s);
-    while (lines.size() * line_h(k) > (y1 - y0) * s && k > 0.75f * s) {
-      k *= 0.93f;
-      lines = rich_wrap(cur.opts[g_row].desc, k, (x1 - x0) * s);
-    }
+    const float x0 = L.nameX, x1 = L.narrow || pv_key(cur.opts[g_row]) != nullptr ? L.promptR - 400.f : L.sbX1;
+    const float y0 = L.listY0 + L.rows * L.pitch + 6.f;
+    float k = 1.15f * s;
+    const std::vector<std::string> lines = fit_lines(cur.opts[g_row].desc, k, (x1 - x0) * s, (kDescEnd - y0) * s, 1.f, s);
     float y = y0;
     for (const std::string& l : lines) {
       rich_text(dl, P(x0 + 2.f, y + 2.f), k, rgba(0, 0, 10, 0.7f * cA), l);  // drop shadow
@@ -2356,6 +2481,9 @@ void draw(const AuroraRecompMenu* mp) {
       y += line_h(k) / s;
     }
   }
+
+  if (pv_open() && g_pvFull)
+    pv_full(dl, L, ds, cur.opts[g_row], now, click && wasFull);
 
   toast(1.f);
   if (changed && m.apply != nullptr)
@@ -2370,6 +2498,8 @@ void aurora_pcmenu_set_options_screen(bool visible) { aurora::pcmenu::g_optionsS
 void aurora_pcmenu_request_open() { aurora::pcmenu::g_requestOpen = true; }
 // Achievements screen (runtime retroachievements.cpp). Any thread.
 void aurora_ach_set_api(const AuroraAchApi* api) { aurora::pcmenu::g_achApi = api; }
+// Pictures of each setting (runtime setting_previews.cpp).
+void aurora_preview_set_api(const AuroraPreviewApi* api) { aurora::pcmenu::g_pvApi = api; }
 void aurora_ach_request_open() { aurora::pcmenu::g_achRequest = true; }
 // An unlock's popup (title, description UTF-8); queued after the one on screen. Any thread.
 void aurora_ach_unlock_popup(uint32_t id, const char* title, const char* desc) {

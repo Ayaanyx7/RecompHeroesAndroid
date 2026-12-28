@@ -297,7 +297,9 @@ Restart, Quit in the five languages) and set side by side, so the word uses the 
 shading. Nothing of the disc is shipped. The 2-player pause menu (split screen, game_disp2) uses
 the same art and the same cursor function: it gets the Options line too.
 
-Keys: in the stages Enter is always START, so it opens the pause and chooses; Esc / Backspace close it from any
+Keys: in the stages Enter is always START, so it opens the pause and chooses. Esc opens it too while the stage is
+being played (PADSetEscPauses: a new press, so the Esc that closes the pause does not open it again; the PC
+release's Esc for the action is left out). Esc / Backspace close it from any
 line, whatever the Controls mapping (PADTakeMenuBack, PAD_MENU_ADD_KEYS). On a controller START chooses, as on
 the GameCube; pause_modern makes A choose and Back / START close.
 
@@ -369,6 +371,139 @@ The card is backed up to <card>.bak-<yyyymmdd-hhmmss> before it changes. A card 
 be read, or holds data that is not a valid card, is never touched. A missing / blank card
 becomes a freshly formatted 59-block card (serial built the way CARDFormat does with the zero flash ID
 our SRAM reports, so the game's VerifyID accepts it).
+```
+
+## pc_controls
+
+`lib/GXRuntime/graphics/aurora/lib/dolphin/pad/pc_controls.cpp`, `lib/.../pc_menu_controls.inc`, `runtime/src/pc_controls.cpp`
+
+```
+Controles in the stages, on the port with the keyboard. Every action (ctl::kActions) has a key and a mouse input,
+both the player's: a mouse button or the wheel, never combined.
+  Saved in controls_keys and controls_mouse, or controls_mouse_pc in types A and B, which keep their own. Empty = the
+    defaults, in kActions (keys, mouse, pcMouse).
+  apply_bindings gives pad.cpp what one key per button does not cover (PADSetPcBindings): the mouse and the
+    command that is no GameCube button (move with the mouse).
+  Only what differs from the defaults is saved.
+  Shift five times and right Shift held are Windows' shortcuts for Sticky and Filter Keys: off while the window has the
+    focus (plat::BlockShiftShortcuts), given back without it, on exit and in a crash.
+  Losing the focus drops what the mouse holds, type B's stick too.
+  The wheel lasts one read: each notch is one pressed and one released read, two waiting at most.
+  The game's prompts show the mouse input, or the key when the player chose the key and not the mouse input.
+mouse: what moving it does. off; buttons: nothing; camera; pc_a, pc_b. Choosing a mouse button with it off turns
+  buttons on.
+  camera (ours): 0.05 degrees per count. The follow camera (SARATOGA, 801348D0) turns by (analog R - analog L)
+    x 5 / 65536 each frame, so the turn is added to the analog R / L of the game's pad (+0x10 / +0x12, 16 bit:
+    faster than a trigger allows) in a wrap of periConvertPadData. The digital L / R go with it: 80134728 looks
+    at them to hand a stage's scripted camera to the player. R takes the camera around to the right, so the
+    view turns left: the mouse to the right is L. Left-right only: that camera has no pitch.
+camera_distance, 70 to 180 %, only in the ini: fn_8013568C places that camera (and no other) from the distance (+0)
+  and the height (+0xC) of its parameters (*8042C7B0). Both are scaled for the call and put back; never farther than the
+  game's own limit, 100 units (its distance is 45, 65 with 2 players). Collisions and smoothing come after, untouched.
+pc_a, pc_b behave as the mouse of the 2004 PC release does by default; nothing of it is needed or shipped.
+  There: left held = move, left + right = jump, right = action, wheel
+    click = Team Blast, wheel = formation, with right held = camera, all three = pause. Moving it never turns the
+    camera. Ours have no combinations: right = jump (with left held to move, the same gesture), wheel click =
+    action, and Team Blast, camera and pause stay on their keys.
+    Type A: the stick is the cursor from the window's centre (dead zone 0.025, then x4).
+    Type B: dragging adds 0.006 per count to the stick; it stays when the button is let go, and dragging
+      against it stops that axis first. A movement key clears it.
+    Both: x128, minus 40 per axis, length up to 60, /60; written as the raw stick that PADClamp (min 15)
+      and the game (full at 64) turn into the same value.
+Menus outside the stages: fixed, left A, right B, wheel up / down. The pause menu reads the mouse itself
+  (pause_options.cpp).
+The cursor is captured (SDL relative mode) in a stage unless off or type A, and free in the pause, the PC menu, the
+  menus and without the focus.
+SH_PADMOUSE: scripted mouse (add_test_mouse).
+```
+
+## metal_shine
+
+`runtime/src/metal_shine.cpp`, option `metal_shine` (Otros > Arreglos): `off` (default), `full` (PC/Xbox), `half`
+
+```
+A material with an environment map (RenderWare MatFX) has a reflection texture and a strength. The GameCube code
+  multiplies that reflection by the mesh's lit colour, which has the material's in it, before adding it: on pure blue
+  (Metal Madness, Metal Overlord) or black (the glass of Bullet Station's capsules) nothing is left of it, and in the
+  shade it goes grey (the spikes of the balls and of both bosses). On PC and Xbox it is added as it is.
+fn_80140E04 (mesh, display list, frame, lighting) draws those meshes, all of them: 1273 models. It sets up a
+  reflection without light (2 TEV stages) and, right after and with no condition, the lit one over it (3 stages).
+On, the reflection's stage takes its colour from a second channel (COLOR1A1) without light: white for `full`, which
+  leaves the reflection as it is, and 50 % grey for `half`. The channel is set before the function and the stage in the
+  GXCallDisplayList hook: right before the draw, after the game has set its stages. The strength is applied in the
+  third stage, untouched. The channel count goes back to 1 after it.
+Seen in the game with it off and on: both bosses, spike balls, weights, the special stages' balls, the capsules, an
+  enemy with a shield and Team Sonic. In good light it changes little (characters, the special stages' balls).
+```
+
+## debug_start
+
+`runtime/src/debug_start.cpp` (debugHeroes only)
+
+```
+debugHeroes.exe               a window asks for the team and the stage; "Juego normal" is the title and the saves
+debugHeroes.exe --team 1 --stage 2   straight in: teams 0 Sonic 1 Dark 2 Rose 3 Chaotix; stages as in the window (0 normal)
+--stage 2,6,9 with SH_DBG_STAGE_SECS=<s>    one stage after another, that long each (memory, load times).
+SH_DBG_TEAM / SH_DBG_STAGE    the same. Hidden tests (SH_WINDOW_RECT, SH_BURST, SH_PADKEYS, SH_SKIP_INTRO) never open it.
+F9                            the window again, at any time
+No save is loaded, so nothing of the player's is written. Spot of the stage: SH_DBG_START (cheats.cpp).
+
+## setting_previews
+
+`runtime/src/setting_previews.cpp`, `lib/GXRuntime/graphics/aurora/lib/pc_menu_preview.inc`
+
+```
+PC settings, Triangle / Y / I on a setting: a picture or clip of each value and the setting's text. Left / right change
+  the value shown, never the setting; A / Enter: whole screen; Back closes. kPvKeys: row name -> folder.
+Files: previews\<key>\*.webm next to the exe, or SH_PREVIEWS=<folder>. They are captures of the game: never in the
+  repository; the package scripts take their folder (-Previews / SH_PREVIEWS). Without them (or without FFmpeg) the prompt does not show.
+They are listed and read once when the game starts, on a thread of their own (MakeIndex): a disk that is asleep takes
+  seconds to answer, and the render thread never touches it. While a picture is not ready: the logo turning and "Loading"
+  (pv_loading), after 0.2 s. SH_PREVIEW_DELAY=<ms>: as a slow disk.
+The name of a file says the values it has (what the row's get() gives: the position in the list, or a slider's number):
+  0_1_2.webm    a frame of each value in turn. One turn only: pictures. Being nearly the same image, each costs little
+                more than its differences, and changing the value never moves the scene.
+  r60_120.webm  values 0, 1... are frame rates: a frame for each different instant any of them shows, in order of time.
+                The file's rate is the refreshes shown per second, at the last frame rate (240 at 30 = eight times slower).
+AV1 (dav1d inside our FFmpeg, tools/build_ffmpeg.sh), 4:2:0, BT.601 limited range. Clips only where what is compared moves.
+The same frame for every value (test aids):
+  SH_DBG_FREEZE=<frames>  stage. Manager mode 0x11 only draws (mode 7 runs fn_80019A68 too, which moves the camera);
+    drawing itself advances the sea and the texture animations, so the heap and the game's data are put back every
+    frame. machine.cpp must not take that mode for the results screen (the HUD's ring would go to plain 4:3).
+  SH_DBG_FREEZE_AT=<n>    counts from frame n of the stage's clock: the same frame in every launch.
+  SH_DBG_KEYS="t:F12;.."  presses the cheat keys at t seconds.
+  SH_DBG_HOLD=<s>         menus: heap and game data put back every frame.
+  SH_MOVIE_HOLD=<index>   videos: stays on that frame.
+  SH_SETAT then changes the setting live. Going back to the first value gives the same pixels. Not valid for what
+  rebuilds geometry in the heap (nitpick_ring_lod draws broken rings): one run per value instead.
+```
+
+## jp_version
+
+`runtime/src/japanese.cpp`, options `jp_mouths`, `jp_logo`, `jp_voices` (Otros > Opciones JP del disco), all off by default
+
+```
+What the USA disc has of the Japanese release:
+  eventNNNN.scr, the 42 scenes drawn by the game with Japanese mouths (eventNNNN_e.scr in English). Records of 5 s16 at
+    0x2150 {scene, character, frame, eyelid or -1, mouth or -1}; 32 of the 42 differ, 1127 of 1229 records only in the
+    mouth. The game adds "_e" for every language but Japanese.
+  advertise/<language>/adv_title.one, the title with the Japanese logo and "Press START" in that language. The USA code
+    names adv_title_us.one, the same with the English logo.
+  SE_VOICE_J.mlt, 117 short voices (jumps, hits, attacks), in the same order as SE_VOICE_E.mlt.
+  SNG_TBSFA4J.adx, the song of Team Chaotix's Team Blast (SNG_TBSFA4E.adx in English).
+Dialogue (SH_VOICE_E.afs, 4815 voices) and the videos are in English only.
+Scripts and title: DVDConvertPathToEntrynum gets the other name, so a change is in place the next time the file loads. A
+  file replaced by a mod is never swapped.
+The song: the game picks it by its voice language, MODESWITCH +0x14 (0 Japanese, 1 English), in fn_80098730, and
+  fn_80093290 ends the Team Blast with it: 540 frames in English, 760 in Japanese. The byte is Japanese only while those
+  two run: the dialogue archive reads it too. The song that started decides, not a later change.
+Sound banks have fixed slots in ARAM (library state +0x52F8: address and room, +0x5378: tables and size; short voices =
+  slot 3). fn_800B5EBC loads the English bank there once, at boot. Both banks have tables of the same size and layout,
+  so the other one is written over it, samples and tables, from the file on disc (or the mod that replaces it).
+Only while no voice of the slot sounds (AxPlaying): its decoder keeps the old coefficients. They last under 1.4 s, so
+  a change made in the menu is in place right away, without stopping any sound.
+.mlt: "gcaxMLT ", "gcaxMLTM" (list of banks), "gcaxMPB " > "gcaxMPBW" samples (DSP ADPCM) + "gcaxMPBP" tables. The
+  tables say 44100 Hz; the game plays them at 22050.
 ```
 
 ## stick_options
@@ -568,6 +703,48 @@ to the last letter found are smoothed, the rest (stale memory the game does not 
 copied 4x.
 ```
 
+## hd_font disc digits
+
+`runtime/src/hd_font.cpp` (BuildDiscDigits), `runtime/src/menu_assets.cpp` (HdLetterGlyph)
+
+```
+advertise/sonic_e.prs is the disc's second text font (blocky letters), loaded only by autosaveD:
+the emblem count after a stage (sub_90201540 writes the digits, sub_902017AC draws them). Its
+digits match no Arial reference, so they stayed in the original texels. A cell whose shape is
+exactly one of the ten disc digits (read from the player's disc; by coverage, the atlas is opaque
+and keeps the level in its grey) is redrawn with ArchangelFont 2.0, its ink stretched to the disc
+digit's white box, with a parallel shadow one texel down and right in the disc digit's grey (the
+disc's own rim around the digit is dropped). ArchangelFont 2.0's digits are drawn by us on the grid
+of the game's lettering (stems 4 of 14, bars 3, open 4), so stretching them bends no stroke. Such a
+digit in the first cell is enough for the atlas to be redrawn: it holds only the count, plus the
+stage's stale memory.
+```
+
+## hd_font stroke
+
+`runtime/src/hd_font.cpp` (FitOutline, FillNotch)
+
+```
+A letter takes the width the game gives it, and scaling its outline also scaled its stroke: W, w,
+m and t came out about a third thinner than the rest. FitOutline moves the outline to the new
+size and pushes every edge back along its normal by what the scale took from it, so the stroke
+is the font's own whatever the width. p/q and b/d share the narrower of their two widths, each
+kept against its stem. FillNotch raises the notch between the stem and the arm of r.
+```
+
+## hd_font subtitle rows
+
+`runtime/src/hd_font.cpp` (Sheet::tall), `gxcore_draw.cpp` (grow_subtitle_quads)
+
+```
+A cell of the disc's subtitle sheets is 26 rows: row 0 holds the red markers, accents take rows
+1 to 4 and the baseline is row 20. The game's quads show rows 2 to 23.5 and stop 3 columns before
+the next letter, so the original game cuts accents, round tops and the right end of w, v, G too.
+The HD sheet has rows of 36 with every letter 8 lower, drawn whole, and the renderer grows each
+quad in place (same scale, same advance) to show the whole cell. The background band is measured
+from the game's own quads. With the HD font off the quads are not touched.
+```
+
 ## options_hex game language
 
 `runtime/src/options_hex.cpp`
@@ -695,6 +872,67 @@ Codes listed under [Gecko_Enabled] run; with no such section every code of the f
 They are applied once per retrace on the game thread, like Dolphin. Memory writes and
 conditions work; code patches (writes into the executable's code, C2 assembly inserts) cannot:
 the game's code is recompiled to native code and never read back from memory.
+Conditions follow the original handler (docs/codehandler.s in Dolphin), a stack of bits: each condition pushes one, also
+inside a false one; bit 0 of its address ("endif, then if") takes the one before out first. E2T000VV takes VV out (0 is
+valid) and T is the "else", which does nothing inside another false condition. E0 takes them all out. The two halves of
+E0 / E2 set ba and po only if not 0. Codes with data after their first line (06, 08, C0, C2, C4, F2, F4, F6) are skipped whole.
+Checked against a model of that handler with 60000 random codes: a counter in its place differed in 15850.
+```
+
+## mods disc files
+
+`runtime/src/dvd.cpp` (ApplyFileMods, PlaceMods), `runtime/src/mods.cpp` (ListFiles), `runtime/src/platform_*.cpp` (Utf8)
+
+```
+The game finds a file by its position on the disc, 32 bits of bytes in the FST: 4 GB. Mod files go past the end of the disc,
+2704 MB free. Only the file that wins gets a place: before, one replaced by a later mod kept its own, and past the limit the
+rest were left out with no notice.
+Videos are what fills it (22 Xbox ones: 2404 MB) and our player opens them by name, so they do not depend on it: placed last,
+smallest first, and one with no room keeps the original's FST entry, only for Sofdec. Without videos the disc has 851 MB
+of files, so the rest cannot fill 2704 MB in practice; if it did, the log names each file left out.
+Names: compared as UTF-8 text from plat::Utf8, which never fails. path::string(), u8string() and wstring() throw on a name
+they cannot convert, and that closed the game at start: on Linux any name not in UTF-8 (a zip made on Windows in another
+language), on Windows one that is not valid UTF-16. A name that is not UTF-8 is read as Shift-JIS, as the disc's are.
+The same for a link that goes round (ListFiles): it is skipped; is_directory() and is_regular_file() without an error_code throw.
+```
+
+## dvd-drive
+
+`runtime/src/dvd.cpp` (DvdStartRead, DriveThread), `runtime/src/devices.cpp` (DiExecute, UpdateDi)
+
+```
+The console's drive reads on its own and interrupts at the end; the game goes on meanwhile. Reading inside the DI register
+  write stopped the whole game: a voice of a mod on a USB SSD that had gone to sleep took 28-41 ms (once 2991 ms), two or
+  three frames lost on every line of dialogue. Same for any disk that sleeps, a card, the antivirus scan on open.
+Now a thread reads. DI commands go one at a time, so there is one read in flight at most; DOL_DI_COMMAND_DEFERRED keeps
+  TSTART up until UpdateDi sees it done (SyncSources: interrupt check and DI register reads).
+The game waits up to 1 ms for it first. Nearly all reads end within that (OS cache, SSD), and then nothing changes: the
+  command completes inside the register write, as before. Without that wait, on 2 cores the guest's idle loop kept the CPU
+  the thread needed: 1.4 ms per read, 1.1 s more to start.
+BREAK, or a new command: DvdCancelRead waits, the thread is writing to the game's memory.
+Videos are not read here (movie_player.cpp has its own thread).
+Tests: SH_DVD_DELAY_MS=35:SH_VOICE makes only those files slow; SH_DVD_LOG=2 lists the reads, 3 with the guest callers.
+Mod folders are gone over once (ModRead): file replacements, the menu's list, Gecko codes and texture packs share the list.
+  4598-texture pack: 570 ms of the start before, about 150 now.
+```
+
+## pc_mods
+
+`runtime/src/pc_mods.cpp`, `runtime/src/dvd.cpp` (ApplyFileMods)
+
+```
+Mods of the PC release (Reloaded-II): recognized by ModConfig.json or a dvdroot folder. Of them only .adx, .afs and .sfd
+  are used, CRI's formats are the same everywhere; models, textures, collisions, texts and sound banks (.pac) are laid
+  out for the PC, so they are left out instead of crashing the game. The mod list says so. GameCube mods: unchanged.
+.afs: must have as many voices as the disc's (4815, SH_VOICE_E.afs): the game asks for them by number. The files that
+  count in the list are the ones used, plus bank3e.pac, which decides the language (below).
+Japanese voices: SH_VOICE_E carries no language, so the mod's bank3e.pac tells. It holds the short voices, the same 117
+  as SE_VOICE_J / SE_VOICE_E.mlt: its clip lengths, sorted, are compared with both. Seconds apart, summed over the clips:
+  Xbox J 8.7 E 12.6, PC Japanese J 7.6 E 11.5, PC English J 4.1 E 2.6. Then the disc's Japanese mouths, short voices and
+  song go with the mod, with no option to turn on (japanese.cpp). If the mod also has its own adv_title_us.one (Japanese
+  Import), the disc's Japanese title logo too. Menus and texts stay in the player's language.
+.pac: {count, table offset, data size, data offset}, 16 bytes per clip {bank, id, data offset}, then a WAVEFORMAT; PCM16.
+Xbox videos: 720x480 MPEG-1 at 16 Mbit/s with 4 or 5 tracks of 48 kHz ADX, the first one is the mod's language.
 ```
 
 ## gxcore_draw texture cache key
@@ -725,6 +963,9 @@ the content-hashed cache stays bounded to a few live entries per buffer instead 
 every historical frame. A few, not one: animated textures cycle a handful of contents through
 one buffer, and a single slot made them decode again every frame (stage water, 2x per frame).
 Small textures (16 KB or less: animated water/shadow frames) keep a longer history.
+A key is listed once: an entry can also leave the cache on its own (a texture pack's image after its stage, an
+HD font atlas written again), and the texture comes back with the key it had. Listed again each time, five visits to a
+stage filled the list with one key, and its push evicted the texture just loaded: decoded again every frame.
 Retired decoded textures, reused for new content of the same size. Some textures get new texels
 (or a new palette) every frame (Ocean Palace: a 64x64 I8 water map and an 8x8 C8 HUD element):
 each new content used to create a texture, a view and a bind group, Dawn calls that take the
@@ -733,6 +974,42 @@ game frame with interpolation on). A reused texture keeps its view, so its bind 
 the cache. Reuse only once no draw of the current or the previous game frame binds it (interp
 in-between presents replay the current game frame's draws); the new texels are uploaded in this
 frame's packet, ordered after every earlier frame's draws. SH_TEX_RECYCLE=0 turns it off.
+```
+
+## texture pack streaming
+
+`lib/GXRuntime/graphics/aurora/lib/gfx/pack_stream.cpp`
+
+```
+Texture packs (mods\): files read, decoded and uploaded off the render thread. Before, a pack
+texture was read, inflated (PNG) and uploaded inside the draw that used it first: ~80-100 of them
+in the first frame of a stage, 0.6-1.1 s with a PNG pack, long enough to starve the music.
+1. RwTexDictionaryAddTexture (fn_801A4B3C, wrapped in mods.cpp) tells every texture the game loads:
+   same Dolphin key as the draws, and its file is queued. A stage's whole set (370-400 files,
+   ~200 MB decoded) is in video memory ~0.2 s later, under the loading screen.
+2. A file still missing when its texture is drawn goes first in the queue; the game's own texture is
+   drawn meanwhile and swapped once a game frame (update_pack_textures).
+3. Workers (a third of the CPU threads, 1-6, below normal priority) only read and decode: they never
+   take Dawn's device lock, which a preempted low-priority thread would hold against the renderer.
+   One uploader thread creates the textures and submits the copies through two 8 MB staging buffers,
+   each reused once the GPU has read it: that wait paces the uploads.
+What stays in video memory is what the game holds: mods.cpp keeps every RwTexture between its load and
+its destruction (RwTextureDestroy, fn_801A491C, the only way out: dictionaries call it too), so the set
+of each stage is known exactly, for any mod and without tables. Once the last texture of a file is
+destroyed the file leaves ~10 s after its last draw (a restart, or the next stage with the same team,
+finds it there), at once if room is short. A pack turned on or off while playing is counted again.
+Budget, the last resort: 45 % of a dedicated card's memory (4 GB at most), a quarter of a shared one's
+(2 GB). Over it, what was drawn longest ago leaves (down to 70 %); nothing is loaded ahead past it; if
+what is on screen alone fills it, new images come in at half size instead of paging video memory.
+When the GPU has no memory for one, the budget goes down to what fits, the game's texture is drawn and
+the file is tried again later (each time waiting longer). The budget grows back x1.5 every ~5 s and the
+halved images on screen are loaded whole when they fit: nothing stays worse until the game is closed.
+A texture the pack has ready is not processed: only its first level is decoded, for our own art hooks.
+Tests: SH_PACK_VRAM_MB=<n> (budget); SH_PACK_OOM=<from>,<to> (game frames without video memory); SH_PACK_LOG=1: pack_stream.txt (a line per burst), pack_use.txt (what the game
+holds and what is in memory), pack_log2.txt (each lookup),
+pack_hits.txt (what was replaced), hd_font_log.txt and hd_text_log.txt.
+2026-12-22, worst frame entering a stage, PNG pack: Casino Park 657 -> 49 ms, Bingo Highway 697 ->
+54, Power Plant 1100 -> 58 (75 ms in Casino Park without mods); 4 CPU threads, Power Plant 751 -> 76.
 ```
 
 ## gxcore_draw encoder dedup
@@ -866,8 +1143,92 @@ An object drawing one mesh more than once (oid and key repeated in either frame:
 several times without an instance, a shared model placed from a local vector) has copies whose
 order is no identity: one culled or blinking shifted the rest onto the wrong copy. Those take
 the nearest previous draw of their oid and key (where the camera's motion puts it).
+Twins one layer apart are the exception (the enemies' life balloon: the number and its shadow are one mesh
+0.1 units apart, nearer than what the enemy moves in a frame): the nearest was the other layer's. The copy with
+the same order wins when it fits about as well (kSeqSlack) and both frames drew the same number of copies.
+Copies carried by a character are the other one (the jets of Shadow's two shoes: one atomic drawn twice, 4 units
+apart, moving as much each frame): each took the other's place and crossed to the other foot above 60 FPS.
+group_way looks at the group as a whole (64 copies at most): each copy where its own last step takes it, twice as near as
+to any other's -> their order names them (two riders passing by each other, bobsleigh; a copy drawn twice at one place,
+two layers, does not count as another one: the four draws of a rider's two pieces crossed for a frame). If not: as many copies as before, none still, no two farther
+apart or nearer by over half of what separates them (layers under 2 units apart aside) -> their order names them
+(kWayOrder). A moving row that loses one end and wins the other passes that test too: each copy keeps its last step
+(Entry::step), and when the others' places plus their steps fit twice as well and are a shorter way, the nearest to
+those wins (kWayMoved; from 3 copies on, one fit alone proves nothing). One coming in two frames running means that the
+whole row moves about a gap a frame: their order. Unless half of them or more stand exactly where one stood: a still row
+the camera goes along, one out and one in every frame (paired by order, all of it slid one gap, for as long as that
+went on). A row that moves exactly one gap a frame looks the same and is taken as still. Always the shorter way: a row
+paired one place off once keeps a wrong step that fits one place off again, frame after frame (22 pieces of Mystic
+Mansion, Team Rose). Some more or some less copies than before, all moving: also
+kWayMoved when their last steps tell at least as much as their places, without the worst fits (as many as came in and
+one more): one coming in at the head took the next one's partner, and so on down the row (enemies appearing by twos).
+Copies turning fast (the 20 hearts around Amy's spinning hammer, TObjEffTornado, some 40 degrees a frame) are neither sure one by one nor keep
+their distances: from 4 copies on their order names them too, unless the nearest to where their last steps take them fit
+twice as well in all; one far off its own (over three times the middle one) is another one in its place and is left to
+the rules below. With no step known yet (just come in, a camera cut), the same with the places they had. Nearest first,
+pieces swapped in the first frame and their wrong steps kept them so for some frames more.
+Before the draws of a group choose one by one, in draw order, the sure pairs are settled: those standing exactly where
+one stood (settle_still: a moving copy passing by a still one took its partner, bobsleigh) and, in kWayMoved, those
+nearest to each other both ways. Then the ones left that no partner left over could have become (settle_alone: beyond
+the gap to their nearest neighbour, 40 units and twice that one's last step) take none (kAlone): the one left over went
+out somewhere else, and the new one crossed from there (Mystic Mansion). After a camera cut no step is known.
+Not covered, one frame each: two copies in a moving row, one out and one in; two moving copies that swap their draw
+order; rows of over 64 moving more than half a gap a frame.
+Copies that follow the camera, one of them gone or new, take the nearest as the camera saw it (kWayCamera).
+Small draws joined into one run (gxcore, particle_safe) pair as one body when every piece sits on the run's own
+point, only turned (the balloon's yellow disc, a slice drawn 11 times: kRunSamePoint). A run with pieces standing
+elsewhere, or of an ownerless particle, has no single motion and stays unpaired (particles_mixed). Marked mixed, the
+disc was drawn at its latest place inside a blended balloon that covered it: white balloons above 60 FPS. While
+interpolating, an object's own piece standing elsewhere stays a draw of its own (the two digits of an enemy's life:
+joined, they stepped at 60 Hz over a smooth disc).
 assign_ids runs on the present thread (pair_frames), once per frame; interp.log "tags:"
 gives the coverage.
+```
+
+## aurora_interp camera turn
+
+`lib/GXRuntime/backends/aurora/aurora_interp.cpp`
+
+```
+Every matrix the game loads is view * object. Blended as such, each draw went its own way: its rotation
+along the arc, its position in a straight line. The level's matrix has the world's origin, thousands of
+units away, as its position, so with the camera turning over ~4 degrees a game frame (the mouse; below that
+the rotation was a plain lerp too, and consistent) the level slid away from the objects standing on it, and
+over ~29 degrees part of the pieces passed for teleported and were not blended.
+Now a draw is carried to the latest view (D, the camera's exact motion), blended there in the world, and
+the camera's own motion is applied to all alike (g_view_t). That motion is one steady screw (Screw): an
+orbit stays on its circle, a turn in place turns, a straight move is straight.
+Which draw is which (identity, copies, twins) is decided as before; this is only the path between its two
+places. Left in their own space: what hangs from the camera (same matrix in both frames, or nearly while
+the world turned) and what another camera draws into a texture (DrawPlan to_texture: the shadow maps).
+A cut to a place not drawn before has no jumping pieces to show it: most draws unpaired and the camera
+gone elsewhere is one too.
+Jumps are what the camera does not explain; a cut is still seen in view space, unless the player has the
+camera and it goes on looking at the same point (camera_orbits).
+Two players: no exact camera, so only what stands still under the voted one; the rest as before.
+Checked against the game: every other frame dropped, made up from its neighbours and compared with the
+real one, vertex by vertex. With the camera's own change of speed taken out (nobody can know it), a level
+turning 30 to 60 degrees is 0.0 pixels off (95 % of the draws; before, 360 to 430 of 960x540).
+SH_INTERP_TURN=0: as before.
+```
+
+## aurora_interp texture matrices
+
+`lib/GXRuntime/backends/aurora/aurora_interp.cpp`
+
+```
+They used to be blended number by number, and a number that changed by more than 0.5 was taken for a scroll
+starting over and kept its latest value. The characters' shadows are projected with these matrices (one per
+shadow map, on every surface below), and running moves them by more than that: the shadow stood at its next
+place while its owner was still on the way, 45 to 100 texels of 128 off, and jumped once per game frame.
+Now by what the coordinates come from (Entry::tx, once per game frame):
+- Texture coordinates: a scroll. Whole periods of a texture that repeats are not motion, so one starting over
+  goes on at its pace. A clamped texture has no period (the shadow maps are clamped).
+- Position: projected on a surface. If the surface moves, projection and surface are blended apart and joined
+  where it is drawn (kTxPlaced). Another texture in its place, or over g_snap_dist away: not blended.
+- Normal: a reflection. The game's matrix is a fixed one times the object's normal matrix; where that holds in
+  both frames it is that fixed one times the normal matrix drawn (kTxNormal), not a blend of the two.
+Matrices picked per vertex (rows 30-63) are as before (lerp_wrap).
 ```
 
 ## aurora_interp exact candidates
@@ -1016,10 +1377,13 @@ blended as 3D by frame interpolation, their letters jumbled in the in-between im
 In levels (and their loading screen) side elements are anchored to the window
 edge without stretching, also panels touching one edge (loading screen side panels
 with zigzag borders, team emblems on them).
-Stage loading screen (a stage is active but no 3D world has been drawn lately): its
-layout stays 4:3 and centred (animated team emblems, zigzag panels, band tiles);
-panels touching one edge are continued to the window edge with their outermost
-texel column instead of being stretched or shifted.
+Stage loading screen: its layout stays 4:3 and centred (animated team emblems, zigzag
+panels, band tiles); panels touching one edge are continued to the window edge with
+their outermost texel column instead of being stretched or shifted.
+Its draws are tagged by the game's own object (TObjStageTitle::Disp fn_8012DAD8, wrap in
+hle.cpp, XF 0x104B = 2). It used to be guessed (a stage module is loaded and no 3D world for
+300 ms): the screen is up before the module is read, and a menu's 3D team can be drawn less
+than 300 ms before, so its first frames now and then sent an emblem to the window edge.
 ```
 
 ## gxcore cached normals

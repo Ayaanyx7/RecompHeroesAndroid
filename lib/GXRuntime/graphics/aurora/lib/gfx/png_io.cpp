@@ -1,10 +1,11 @@
 #include "png_io.hpp"
 
-#include <fstream>
+#include <cstring>
 
 #include "dds_io.hpp"
 #include "png.h"
 #include "../fs_helper.hpp"
+#include "../webgpu/gpu.hpp"
 
 static aurora::Module Log("aurora::gfx::png");
 
@@ -13,7 +14,8 @@ namespace aurora::gfx::png {
 struct PngStructs {
   png_structp pStruct;
   png_infop pInfo;
-  std::ifstream file;
+  ByteBuffer file;
+  size_t at = 0;
 
   ~PngStructs() {
     png_destroy_read_struct(&pStruct, &pInfo, nullptr);
@@ -22,22 +24,23 @@ struct PngStructs {
 
 static void readPngData(png_structp png, png_bytep data, const size_t length) {
   auto structs = static_cast<PngStructs*>(png_get_io_ptr(png));
-  structs->file.read(reinterpret_cast<char*>(data), static_cast<std::streamsize>(length));
-
-  if (structs->file.eof() || structs->file.fail()) {
+  if (length > structs->file.size() - structs->at) {
     png_error(png, "file read failed!");
   }
+  std::memcpy(data, structs->file.data() + structs->at, length);
+  structs->at += length;
 }
 
 std::optional<ConvertedTexture>
 load_png_file(const std::filesystem::path& path) noexcept {
   PngStructs structs{};
 
-  structs.file = std::move(std::ifstream(path, std::ifstream::in | std::ifstream::binary));
-  if (!structs.file) {
+  auto file = dds::read_binary_file(path);
+  if (!file) {
     Log.error("failed to open file: {}", fs_path_to_string(path));
     return std::nullopt;
   }
+  structs.file = std::move(*file);
 
   structs.pStruct = png_create_read_struct(PNG_LIBPNG_VER_STRING, nullptr, nullptr, nullptr);
   if (!structs.pStruct) {
@@ -65,7 +68,10 @@ load_png_file(const std::filesystem::path& path) noexcept {
   }
 
   png_set_read_fn(structs.pStruct, &structs, readPngData);
+  png_set_user_limits(structs.pStruct, webgpu::g_maxTextureSize, webgpu::g_maxTextureSize);
   png_read_info(structs.pStruct, structs.pInfo);
+  // The checksums of the pixels are not worth their time: damaged ones fail to inflate. The header's is checked.
+  png_set_crc_action(structs.pStruct, PNG_CRC_QUIET_USE, PNG_CRC_QUIET_USE);
 
   if (!png_get_IHDR(structs.pStruct, structs.pInfo, &width, &height, &bit_depth, &color_type, &interlace_type, &compression_type, &filter_type)) {
     Log.error("libpng unable to read IHDR");
@@ -82,7 +88,11 @@ load_png_file(const std::filesystem::path& path) noexcept {
   rowBytes = png_get_rowbytes(structs.pStruct, structs.pInfo);
   rowPointers.resize(height);
 
-  imageData.append_zeroes(rowBytes * height);
+  imageData = ByteBuffer{rowBytes * height};
+  if (imageData.data() == nullptr) {
+    Log.error("no memory for {}x{}: {}", width, height, fs_path_to_string(path));
+    return std::nullopt;
+  }
 
   for (i = 0; i < height; i++) {
     rowPointers[i] = imageData.data() + i * rowBytes;

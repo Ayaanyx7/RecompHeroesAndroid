@@ -69,7 +69,7 @@ All of the game's PowerPC code (`main.dol` plus its 18 REL modules) is translate
 | | |
 |---|---|
 | **OS** | Windows 10 / 11, 64-bit |
-| **CPU** | x86-64 with AVX2 |
+| **CPU** | Any 64-bit (x86-64) |
 | **GPU** | Direct3D 12 capable |
 | **Storage** | ~1.5 GB (exported game data plus the executable) |
 | **Game** | Sonic Heroes, GameCube NTSC-U (`G9SE8P`): ISO, RVZ, CISO, GCM, GCZ, WIA or nkit.iso |
@@ -86,21 +86,22 @@ All of the game's PowerPC code (`main.dol` plus its 18 REL modules) is translate
 - **Display:** aspect ratio, full screen, V-Sync, video format, 4:3 menus, frame rate and FPS counter.
 - **Graphics:** internal resolution (native or a multiple of 640×480), texture and anisotropic filtering, model shine and renderer.
 - **Interface:** HUD mode, HD font, subtitle background and size, HUD filtering.
-- **Controls:** button icon style (GameCube / Xbox / PlayStation), rebinding, camera inversion, vibration.
+- **Controls:** button icon style (GameCube / Xbox / PlayStation), rebinding of controller, keyboard, mouse buttons and wheel, mouse camera, camera inversion, vibration.
 - **Sound:** per-category volumes (music, effects, voices and videos).
 - **Language:** game language (written to the console's SRAM, as the game expects).
 - **Mods:** turn each installed mod on or off. A warning appears when a change needs a restart.
 - **Achievements:** RetroAchievements on or off, popup style and volume.
 
 ### Other tab
-- **Cheats** (off by default): F4 free camera, F12 full Team Blast gauge, F5 instant stage clear, F10 hide HUD, rings always at 999, moon jump, endless flight, and endless boost and time in special stages.
+- **Cheats** (off by default): F4 free camera, F12 full Team Blast gauge, F5 instant stage clear, F10 hide HUD, rings always at 999, characters always at MAX level, moon jump, endless flight, endless boost and time in special stages, and keeping the special stage key after a hit or a lost life.
 - **Modifiers** (off by default): full Amy and Espio movesets, PAL60 speed (120 %).
 - **Fixes** for quirks of the original game, each one optional.
+- **JP Disc settings** (off by default): mouths, title logo and short voices of the Japanese version, all of them already on the disc.
 
 ### RetroAchievements
 - Optional (casual mode only, no hardcore): nothing connects until you sign in from **Extra > Achievements**, where you then see your achievement list with badges and details. It can be turned off in PC Settings.
 - On-screen popup when you earn an achievement: Full, Reduced, Minimal or Off, with its own volume. "Hold Up to view it" works in a stage, after a boss and at the goal.
-- Uses the game's own font from your disc, or the new ArchangelFont (derived from Russo One, OFL) with HD font.
+- Uses the game's own font from your disc, or the new ArchangelFont 2.0 (derived from Russo One, OFL) with HD font.
 - Achievement problems in this port? Please report them on [our issue tracker](https://github.com/projectarchangelrecomped/RecompHeroes/issues), not as RetroAchievements tickets.
 
 ### Widescreen
@@ -108,8 +109,9 @@ All of the game's PowerPC code (`main.dol` plus its 18 REL modules) is translate
 - The HUD keeps its proportions and is anchored to the screen edges. Videos and 2D menus can stay 4:3.
 
 ### Mod support
-- **Dolphin texture packs** (`tex1_…` DDS/PNG). They load at startup and can be toggled live.
+- **Dolphin texture packs** (`tex1_…` DDS/PNG). They load in the background and can be toggled live.
 - **Disc file replacements** (a `files/` folder or disc-relative paths).
+- **Mods made for the PC release:** voices, music and videos. Their other files only work on PC and are skipped.
 - **Gecko codes** from Dolphin `.ini` files. Codes that write data work. Codes that patch the game's machine code cannot apply, because that code is recompiled.
 - One folder per mod in `mods/`, extracted exactly as downloaded.
 
@@ -117,7 +119,8 @@ All of the game's PowerPC code (`main.dol` plus its 18 REL modules) is translate
 - Emulated memory card (`saves/MemoryCardA.raw`), written in the background so saving never stutters.
 - Dolphin saves: while the memory card has no Sonic Heroes save, a save found in Dolphin's folders is imported automatically (once); or drop `.gci` files / a `MemoryCardA.USA.raw` card into an `import/` folder next to the exe (the game's folder with RecompLauncher) (the card is backed up first).
 - Two players: a second controller is player 2; keyboard + controller works too (the last one pressed before entering 2P is player 1; **Co-op settings** in the 2P menu lets each player pick a device).
-- Native video playback (Sofdec) using a small set of FFmpeg features.
+- **Compare** in PC settings (Triangle / Y / I on an option): a picture or video of what each value looks like.
+- Native video playback (Sofdec) using a small set of FFmpeg features, with dav1d for the videos in Compare.
 - High-level emulation of the DSP's AX audio microcode (ADPCM / PCM, envelopes, looping, stereo mix).
 - Keyboard and controller support (SDL3).
 
@@ -159,9 +162,6 @@ Next to the executable:
 - `renderer_errors.log`: graphics errors (only created if there are any)
 
 Shader caches and achievement badges go to `%APPDATA%\HeroesRecomp\` (Linux: `~/.local/share/HeroesRecomp/`). Since 0.9.83 the AppData folder is `HeroesRecomp` instead of `Sonic Heroes`: on first launch the old `Sonic Heroes` folder is moved there automatically (if it cannot be moved, the old one is used).
-
-### The first time I enter a menu or stage it pauses for a moment.
-Graphics pipelines are compiled the first time they are needed. The last frame is held while that happens, and later runs load them from the cache.
 
 ### Why don't some mods work?
 Mods that replace `main.dol` or `.rel` files, or Gecko codes that insert assembly, change machine code. That code is recompiled ahead of time, so these mods cannot apply. The log says which ones were skipped.

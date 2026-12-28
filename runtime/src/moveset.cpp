@@ -1,7 +1,7 @@
 // Others > Improvements: Amy's and Espio's full Speed moveset (issue #25; the Action Replay code
 // "Amy and Espio's Restricted Moveset Unlocked"). Off = the original game.
 // - config/recomp.ini [patch] 0 and 1: two instructions switched at run time (g_ppc_patch_on). The
-//   index is the line order of [patch]: new patches go after these two.
+//   index is the line order of [patch]; the ones after these two are other options' (cheats.cpp).
 // - Team Rose's and Team Chaotix's entries of the per-team move table (0x8024F80C, 0x8024F818)
 //   point to Team Dark's routine (0x80097984): Rocket Accel.
 #include <cstdint>
@@ -9,7 +9,7 @@
 #include "ppc_recomp_shared.h"
 #include "runtime.h"
 
-bool g_ppc_patch_on[2] = {};
+bool g_ppc_patch_on[4] = {};
 
 namespace sh {
 namespace {

@@ -31,6 +31,7 @@
 #include <sanitizer/tsan_interface.h>
 #endif
 
+#include <algorithm>
 #include <chrono>
 #include <condition_variable>
 #include <cstdlib>
@@ -39,6 +40,11 @@
 #include <thread>
 
 namespace sh::plat {
+
+std::string Utf8(const std::filesystem::path& p) {
+    const auto u8 = p.u8string();
+    return std::string(reinterpret_cast<const char*>(u8.data()), u8.size());
+}
 
 // One memfd mapped twice over the reservation.
 uint8_t* ReserveGuest(uint32_t ram) {
@@ -413,5 +419,6 @@ void ErrorBox(const char* title, const char* message) {
 }
 void DebugOut(const char*) {}
 void ExitNow(int code) { _exit(code); }
+void BlockShiftShortcuts(bool) {}
 
 }  // namespace sh::plat

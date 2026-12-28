@@ -56,6 +56,7 @@ void note_retrace(std::int64_t steady_ns);  // the VI retrace (steady_clock ns) 
 struct FrameCamera {
     float m[3][4];  // camera to world, columns right/up/at/pos
     bool ok;
+    bool play;  // the player has it: the stage is being played (no event, no pause)
 };
 FrameCamera game_camera();                 // game thread: the camera of the frame being presented
 void note_camera(const FrameCamera& cam);  // render thread: the camera of the Present being processed

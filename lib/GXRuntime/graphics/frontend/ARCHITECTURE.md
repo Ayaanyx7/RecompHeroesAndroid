@@ -1,6 +1,6 @@
 # Aurora recomp graphics architecture
 
-This document is the implementation contract for agents working on
+This document is the implementation contract for anyone working on
 GXRuntime's game-agnostic graphics path. It supersedes the assumption that
 Aurora's source-native command processor can become the compatibility
 authority through isolated fixes.
@@ -159,7 +159,7 @@ The sink does not reinterpret FIFO or call back into title HLE.
 
 ## Complete module matrix
 
-All modules are in scope from the start. Agents may implement them in parallel,
+All modules are in scope from the start. They may be implemented in parallel,
 but no module is stable without its oracle and fixture gates.
 
 | Module | Required semantics | Primary Dolphin oracle | Minimum fixture gate |
@@ -184,7 +184,7 @@ targeted conformance failure; silent ignore is not compatibility.
 
 ## Harness directive
 
-The harness should drive agents by module matrix and oracle pack, not by a
+The harness should drive the work by module matrix and oracle pack, not by a
 queue of gameplay screenshots. When a game exposes a visual failure, classify
 the failure into this matrix, add or extend the smallest general fixture, and
 only then return to the game as acceptance evidence.
@@ -196,7 +196,7 @@ For every module, keep four artifacts together:
 - normalized frontend state/resource/event transcript;
 - Aurora sink packet or image regression.
 
-This is the highest-throughput path for many agents: the work is divisible by
+This is the highest-throughput path for many contributors: the work is divisible by
 hardware module, has deterministic gates, and does not require repeatedly
 driving through Strikers to discover the next missing primitive.
 

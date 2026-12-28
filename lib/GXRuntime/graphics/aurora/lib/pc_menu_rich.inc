@@ -197,3 +197,14 @@ std::vector<std::string> rich_wrap(const char* s, float k, float maxw) {
     lines.push_back(line);
   return lines;
 }
+
+// The same in at most `maxh`: `k` shrinks (down to 0.75 of the screen's scale s) until every line fits.
+constexpr float kDescEnd = 1072.f;  // where the room for a description ends, on the 1080 layout
+std::vector<std::string> fit_lines(const char* text, float& k, float maxw, float maxh, float spacing, float s) {
+  std::vector<std::string> lines = rich_wrap(text, k, maxw);
+  while (static_cast<float>(lines.size()) * line_h(k) * spacing > maxh && k > 0.75f * s) {
+    k *= 0.93f;
+    lines = rich_wrap(text, k, maxw);
+  }
+  return lines;
+}

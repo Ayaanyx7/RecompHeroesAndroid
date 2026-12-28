@@ -4,6 +4,7 @@
 #include <string>
 #include "dolphin/ms.h"
 #include "dolphin/pad.h" // For PADDeaZones and PADButtonMapping
+#include "SDL3/SDL_events.h"
 #include "SDL3/SDL_gamepad.h"
 #include "SDL3/SDL_keyboard.h"
 #include "SDL3/SDL_keycode.h"
@@ -77,6 +78,20 @@ void mouse_wheel(float x, float y) noexcept;
 void mouse_drop_buttons() noexcept;        // focus lost: nothing held, no click left half done
 void mouse_block(bool block) noexcept;     // PADBlockInput: a still mouse for the game
 MSStatus mouse_read() noexcept;            // since the last read
+
+// The mouse as the hardware moves it, for the stages (pad/pc_controls.cpp): apart from the one above, which is
+// read by other screens. Fed on the event thread, read by the game thread.
+struct RawMouse {
+  u32 buttons = 0;                // MS_BUTTON_*: held, or clicked since the last read
+  float dx = 0.f, dy = 0.f;       // counts since the last read
+  int notches = 0;                // wheel since the last read, away from the player > 0
+  float x = 0.f, y = 0.f;         // the cursor, -1..1 from the window's centre
+  bool lost = false;              // the window lost the focus since the last read
+};
+void raw_mouse_event(const SDL_Event& event, SDL_Window* window) noexcept;
+RawMouse raw_mouse_read() noexcept;
+void raw_mouse_capture(bool capture) noexcept;              // hides and holds the cursor, from the next poll
+void raw_mouse_apply_capture(SDL_Window* window) noexcept;  // event thread
 
 void shutdown() noexcept;
 } // namespace aurora::input

@@ -82,7 +82,7 @@ fn vs_main(in: VertexIn) -> VertexOut {
     let pos4 = vec4f(in.rawpos, 1.0);
     let viewpos = vec4f(dot(p0, pos4), dot(p1, pos4), dot(p2, pos4), 1.0);
     var clip = vec4f(dot(vsc.projection[0], viewpos), dot(vsc.projection[1], viewpos), dot(vsc.projection[2], viewpos), dot(vsc.projection[3], viewpos));
-    clip.z = clip.z + clip.w;
+    clip.z = -clip.z;
     o.pos = clip;
     o.color0 = vec4f(1.0);
     {
@@ -499,7 +499,7 @@ fn vs_main(in: VertexIn) -> VertexOut {
     let pos4 = vec4f(in.rawpos, 1.0);
     let viewpos = vec4f(dot(p0, pos4), dot(p1, pos4), dot(p2, pos4), 1.0);
     var clip = vec4f(dot(vsc.projection[0], viewpos), dot(vsc.projection[1], viewpos), dot(vsc.projection[2], viewpos), dot(vsc.projection[3], viewpos));
-    clip.z = clip.z + clip.w;
+    clip.z = -clip.z;
     o.pos = clip;
     o.color0 = vec4f(1.0);
     o.color1 = vec4f(1.0);
@@ -770,7 +770,7 @@ fn vs_main(in: VertexIn) -> VertexOut {
     let pos4 = vec4f(in.rawpos, 1.0);
     let viewpos = vec4f(dot(p0, pos4), dot(p1, pos4), dot(p2, pos4), 1.0);
     var clip = vec4f(dot(vsc.projection[0], viewpos), dot(vsc.projection[1], viewpos), dot(vsc.projection[2], viewpos), dot(vsc.projection[3], viewpos));
-    clip.z = clip.z + clip.w;
+    clip.z = -clip.z;
     o.pos = clip;
     let _normal = normalize(vec3f(dot(vsc.posnormalmatrix[3].xyz, in.rawnormal), dot(vsc.posnormalmatrix[4].xyz, in.rawnormal), dot(vsc.posnormalmatrix[5].xyz, in.rawnormal)));
     o.color0 = calc_lighting_chn0(in.rawcolor0, viewpos.xyz, _normal);
@@ -1189,9 +1189,9 @@ void test_fog() {
   };
   const std::string persp = gxc::generate_wgsl(
       fog_key(gxc::FogType::BackwardsExpSq, gxc::FogProjection::Perspective, true));
-  // GC zCoord + perspective ze + range adjust + BackExpSq curve +
+  // GC zCoord (reversed-Z) + perspective ze + range adjust + BackExpSq curve +
   // integer fog blend — exactly Dolphin PixelShaderGen WriteFog.
-  CHECK(persp.find("var zCoord = i32(in.pos.z * 16777216.0);") !=
+  CHECK(persp.find("var zCoord = i32((1.0 - in.pos.z) * 16777216.0);") !=
         std::string::npos);
   CHECK(persp.find("var ze = (psc.fogf.x * 16777216.0) / f32(psc.fogi.y - "
                    "(zCoord >> u32(psc.fogi.w)));") != std::string::npos);

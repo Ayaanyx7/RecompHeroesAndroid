@@ -1,6 +1,7 @@
 // Native movie source on FFmpeg (libavformat/libavcodec/libavutil), loaded at run time so the game still starts
 // (with Sofdec) when the libraries are missing. Headers: third_party/ffmpeg/include (FFmpeg 7.1, LGPL).
 #include "movie_source.h"
+#include "platform.h"
 
 #include <algorithm>
 #include <cstring>
@@ -8,6 +9,7 @@
 #include <mutex>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <type_traits>
 
 extern "C" {
@@ -129,6 +131,8 @@ AVCodecContext* OpenDecoder(AVStream* st) {
     }
     if (ctx->codec_id == AV_CODEC_ID_MPEG1VIDEO || ctx->codec_id == AV_CODEC_ID_MPEG2VIDEO)
         ctx->flags |= AV_CODEC_FLAG_COPY_OPAQUE;
+    if (ctx->codec_id == AV_CODEC_ID_AV1)  // the settings' previews: up to 120 frames per second
+        ctx->thread_count = std::clamp(int(std::thread::hardware_concurrency()) / 2, 1, 4);
     if (g_api.avcodec_open2(ctx, c, nullptr) < 0) {
         g_api.avcodec_free_context(&ctx);
         return nullptr;
@@ -202,8 +206,11 @@ bool Source::Open(const std::filesystem::path& path, int audio_track) {
     if (!Available())
         return false;
     Impl& m = *impl_;
-    const std::u8string u8 = path.u8string();
-    const std::string name(u8.begin(), u8.end());
+#ifdef _WIN32
+    const std::string name = plat::Utf8(path);
+#else
+    const std::string& name = path.native();
+#endif
     if (const int e = g_api.avformat_open_input(&m.fmt, name.c_str(), nullptr, nullptr); e < 0) {
         error_ = e;
         return false;

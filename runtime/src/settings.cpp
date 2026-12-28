@@ -1,6 +1,7 @@
 // User settings (SonicHeroes.ini next to the executable): display mode and renderer options.
 #include <atomic>
 #include <aurora/recomp_bridge.h>
+#include "platform.h"
 #include "runtime.h"
 
 #ifdef _WIN32
@@ -36,7 +37,7 @@ void aurora_enable_vsync(bool enabled);
 void aurora_set_vsync_mode(int mode);
 void dol_aurora_set_present_pacing(int on);
 void aurora_set_recomp_menu(const AuroraRecompMenu* menu);
-void aurora_controls_apply(const char* pad, const char* keys);
+void aurora_controls_apply(const AuroraRecompMenu* menu);
 }
 namespace gxruntime::gxcore {
 extern std::atomic<float> g_perspective_x_scale;  // same type as gxcore.hpp (the game thread reads it)
@@ -152,6 +153,17 @@ const char kDefaultIni[] =
     ";   teclas: primera persona del juego; L/R no cambian)\n"
     "invert_camera_x = false\n"
     "invert_camera_y = false\n"
+    "; mouse: raton en las fases: off, buttons (solo clics y rueda), camera (ademas gira la camara), pc_a o pc_b\n"
+    ";   (tipos A y B del PC de 2004)\n"
+    "mouse = off\n"
+    "; mouse_sensitivity: velocidad del raton en % (10 a 300) en camera y pc_b\n"
+    "mouse_sensitivity = 100\n"
+    "; controls_mouse / controls_mouse_pc: botones y rueda del raton (accion=lmb, wheelup...; vacio =\n"
+    ";   los de fabrica) en buttons y camera / en pc_a y pc_b\n"
+    "controls_mouse = \n"
+    "controls_mouse_pc = \n"
+    "; camera_distance: distancia en % (70 a 180) de la camara que sigue al equipo; las fijas no cambian\n"
+    "camera_distance = 100\n"
     "; mods: carga la carpeta mods\\ (packs de texturas de Dolphin y archivos del disco)\n"
     "mods = false\n"
     "; nitpicks: detalles del juego original que se pueden pulir (false = como en la consola)\n"
@@ -176,8 +188,17 @@ const char kDefaultIni[] =
     "nitpick_team_blast_homing = false\n"
     "; nitpick_team_blast_gate: un Team Blast junto a un transformador ya no se queda atascado\n"
     "nitpick_team_blast_gate = false\n"
+    "; nitpick_2p_level_lights: a dos jugadores, las luces de nivel del jugador 1 sobre sus circulos\n"
+    ";   (el juego las dibuja a la izquierda; se aplica al arrancar; no sale en el menu)\n"
+    "nitpick_2p_level_lights = false\n"
     "; chao_voices: en las fases especiales se oyen las voces de los Chao de la nave\n"
     "chao_voices = false\n"
+    "; jp_mouths, jp_logo, jp_voices: bocas de las escenas, logo del titulo y voces cortas de la version japonesa\n"
+    "jp_mouths = false\n"
+    "jp_logo = false\n"
+    "jp_voices = false\n"
+    "; metal_shine: reflejos de metal y cristal: off como en GameCube, full como en PC y Xbox, half la mitad de full\n"
+    "metal_shine = off\n"
     "; full_speed_moveset: Amy y Espio con todos los movimientos de velocidad\n"
     "full_speed_moveset = false\n"
     "; pal60_speed: como la version PAL EUR a 60 Hz: fases al 120 %, menus a velocidad normal\n"
@@ -201,13 +222,16 @@ const char kDefaultIni[] =
     "cheat_f12 = false\n"
     "cheat_f5 = false\n"
     "cheat_f10 = false\n"
-    "; cheat_rings999 / _moonjump / _flyinf / _spboost / _sptime: anillos siempre en 999, moon jump (A en el aire),\n"
-    ";   vuelo infinito, impulso y tiempo infinitos en las fases especiales\n"
+    "; cheat_rings999 / _maxlevel / _moonjump / _flyinf / _spboost / _sptime / _keepkey: anillos siempre en 999,\n"
+    ";   personajes siempre al nivel 3, moon jump (A en el aire), vuelo infinito, impulso y tiempo infinitos en las fases\n"
+    ";   especiales, no perder la llave de la fase especial al recibir un golpe ni al perder una vida\n"
     "cheat_rings999 = false\n"
+    "cheat_maxlevel = false\n"
     "cheat_moonjump = false\n"
     "cheat_flyinf = false\n"
     "cheat_spboost = false\n"
-    "cheat_sptime = false\n";
+    "cheat_sptime = false\n"
+    "cheat_keepkey = false\n";
 
 std::string Trim(std::string s) {
     while (!s.empty() && isspace((unsigned char)s.back()))
@@ -220,11 +244,17 @@ std::string Trim(std::string s) {
 
 bool ParseBool(const std::string& v) { return v == "true" || v == "1" || v == "yes" || v == "on"; }
 
+constexpr std::string_view kMetalShine[] = {"off", "full", "half"};
+constexpr std::string_view kMouseModes[] = {"off", "buttons", "camera", "pc_a", "pc_b"};  // PAD_PC_MOUSE_*
 const char* const kLanguageCodes[] = {"en", "de", "fr", "es", "it"};
 
 // Dead zone: "original" (or anything not a number) = -1, else percent 0..50 ("15" or "15%").
 int ParseDeadZone(const std::string& v) {
     return !v.empty() && std::isdigit((unsigned char)v[0]) ? std::clamp(std::atoi(v.c_str()), 0, 50) : -1;
+}
+// 100, the original, if it is not a number.
+int ParsePercent(const std::string& v, int lo, int hi) {
+    return !v.empty() && std::isdigit((unsigned char)v[0]) ? std::clamp(std::atoi(v.c_str()), lo, hi) : 100;
 }
 std::string DeadZoneName(int pct) { return pct < 0 ? "original" : std::to_string(pct > 50 ? 50 : pct); }
 
@@ -318,7 +348,7 @@ void SettingsLoad(const std::filesystem::path& path) {
             continue;
         std::string k = Trim(line.substr(0, eq)), v = Trim(line.substr(eq + 1));
         std::transform(k.begin(), k.end(), k.begin(), ::tolower);
-        if (k != "mods_disabled" && k != "controls_pad" && k != "controls_keys")  // kept as written
+        if (k != "mods_disabled" && !k.starts_with("controls_"))  // kept as written
             std::transform(v.begin(), v.end(), v.begin(), [](char ch) { return (char)std::tolower((unsigned char)ch); });
         kv[k] = v;
     }
@@ -408,12 +438,18 @@ void SettingsLoad(const std::filesystem::path& path) {
         s.invert_camera_x = ParseBool(it->second);
     if (auto it = kv.find("invert_camera_y"); it != kv.end())
         s.invert_camera_y = ParseBool(it->second);
+    if (auto it = kv.find("mouse"); it != kv.end())
+        s.mouse = int(std::find(std::begin(kMouseModes), std::end(kMouseModes), it->second) - kMouseModes) % int(std::size(kMouseModes));
+    if (auto it = kv.find("mouse_sensitivity"); it != kv.end())
+        s.mouse_sensitivity = ParsePercent(it->second, 10, 300);
+    if (auto it = kv.find("camera_distance"); it != kv.end())
+        s.camera_distance = ParsePercent(it->second, kCameraDistanceMin, kCameraDistanceMax);
     if (auto it = kv.find("skip_intro"); it != kv.end())
         s.skip_intro = ParseBool(it->second);
     s.main_menu_exit = true;  // always on (user 2026-12-13): not an option any more
     for (auto [key, b] : {std::pair{"cheat_f4", &s.cheat_f4}, std::pair{"cheat_f12", &s.cheat_f12},
                           std::pair{"cheat_f5", &s.cheat_f5}, std::pair{"cheat_f10", &s.cheat_f10},
-                          std::pair{"cheat_rings999", &s.cheat_rings999}, std::pair{"cheat_moonjump", &s.cheat_moonjump}, std::pair{"cheat_flyinf", &s.cheat_flyinf}, std::pair{"cheat_spboost", &s.cheat_spboost}, std::pair{"cheat_sptime", &s.cheat_sptime}})
+                          std::pair{"cheat_rings999", &s.cheat_rings999}, std::pair{"cheat_maxlevel", &s.cheat_maxlevel}, std::pair{"cheat_moonjump", &s.cheat_moonjump}, std::pair{"cheat_flyinf", &s.cheat_flyinf}, std::pair{"cheat_spboost", &s.cheat_spboost}, std::pair{"cheat_sptime", &s.cheat_sptime}, std::pair{"cheat_keepkey", &s.cheat_keepkey}})
         if (auto it = kv.find(key); it != kv.end())
             *b = ParseBool(it->second);
     if (auto it = kv.find("hold_b_skip"); it != kv.end())
@@ -426,8 +462,18 @@ void SettingsLoad(const std::filesystem::path& path) {
         s.nitpick_team_blast_homing = ParseBool(it->second);
     if (auto it = kv.find("nitpick_team_blast_gate"); it != kv.end())
         s.nitpick_team_blast_gate = ParseBool(it->second);
+    if (auto it = kv.find("nitpick_2p_level_lights"); it != kv.end())
+        s.nitpick_2p_level_lights = ParseBool(it->second);
     if (auto it = kv.find("chao_voices"); it != kv.end())
         s.chao_voices = ParseBool(it->second);
+    if (auto it = kv.find("jp_mouths"); it != kv.end())
+        s.jp_mouths = ParseBool(it->second);
+    if (auto it = kv.find("jp_logo"); it != kv.end())
+        s.jp_logo = ParseBool(it->second);
+    if (auto it = kv.find("jp_voices"); it != kv.end())
+        s.jp_voices = ParseBool(it->second);
+    if (auto it = kv.find("metal_shine"); it != kv.end())
+        s.metal_shine = int(std::find(std::begin(kMetalShine), std::end(kMetalShine), it->second) - kMetalShine) % int(std::size(kMetalShine));
     if (auto it = kv.find("full_speed_moveset"); it != kv.end())
         s.full_speed_moveset = ParseBool(it->second);
     if (auto it = kv.find("pal60_speed"); it != kv.end())
@@ -478,6 +524,10 @@ void SettingsLoad(const std::filesystem::path& path) {
         std::snprintf(s.controls_pad, sizeof s.controls_pad, "%s", it->second.c_str());
     if (auto it = kv.find("controls_keys"); it != kv.end())
         std::snprintf(s.controls_keys, sizeof s.controls_keys, "%s", it->second.c_str());
+    if (auto it = kv.find("controls_mouse"); it != kv.end())
+        std::snprintf(s.controls_mouse, sizeof s.controls_mouse, "%s", it->second.c_str());
+    if (auto it = kv.find("controls_mouse_pc"); it != kv.end())
+        std::snprintf(s.controls_mouse_pc, sizeof s.controls_mouse_pc, "%s", it->second.c_str());
     s.language = SystemLanguage();
     if (auto it = kv.find("buttons"); it != kv.end()) {
         const char* const styles[] = {"auto", "gamecube", "xbox", "playstation"};
@@ -566,6 +616,8 @@ void SettingsSave() {
         {"mods_disabled", s.mods_disabled},
         {"controls_pad", s.controls_pad},
         {"controls_keys", s.controls_keys},
+        {"controls_mouse", s.controls_mouse},
+        {"controls_mouse_pc", s.controls_mouse_pc},
         {"nitpick_team_select", s.nitpick_team_select ? "true" : "false"},
         {"nitpick_ring_lod", s.nitpick_ring_lod ? "true" : "false"},
         {"two_player_60fps", s.two_player_60 ? "true" : "false"},
@@ -573,13 +625,21 @@ void SettingsSave() {
         {"deadzone_right", DeadZoneName(s.deadzone_right)},
         {"invert_camera_x", s.invert_camera_x ? "true" : "false"},
         {"invert_camera_y", s.invert_camera_y ? "true" : "false"},
+        {"mouse", std::string(kMouseModes[std::clamp(s.mouse, 0, int(std::size(kMouseModes)) - 1)])},
+        {"mouse_sensitivity", std::to_string(s.mouse_sensitivity)},
+        {"camera_distance", std::to_string(s.camera_distance)},
         {"skip_intro", s.skip_intro ? "true" : "false"},
         {"hold_b_skip", s.hold_b_skip_cutscene ? "true" : "false"},
         {"pause_modern", s.pause_modern ? "true" : "false"},
         {"skip_ending_credits", s.skip_ending_credits ? "true" : "false"},
         {"nitpick_team_blast_homing", s.nitpick_team_blast_homing ? "true" : "false"},
         {"nitpick_team_blast_gate", s.nitpick_team_blast_gate ? "true" : "false"},
+        {"nitpick_2p_level_lights", s.nitpick_2p_level_lights ? "true" : "false"},
         {"chao_voices", s.chao_voices ? "true" : "false"},
+        {"jp_mouths", s.jp_mouths ? "true" : "false"},
+        {"jp_logo", s.jp_logo ? "true" : "false"},
+        {"jp_voices", s.jp_voices ? "true" : "false"},
+        {"metal_shine", std::string(kMetalShine[std::clamp(s.metal_shine, 0, int(std::size(kMetalShine)) - 1)])},
         {"full_speed_moveset", s.full_speed_moveset ? "true" : "false"},
         {"pal60_speed", s.pal60_speed ? "true" : "false"},
         {"steady_speed", s.steady_speed ? "true" : "false"},
@@ -593,10 +653,12 @@ void SettingsSave() {
         {"cheat_f5", s.cheat_f5 ? "true" : "false"},
         {"cheat_f10", s.cheat_f10 ? "true" : "false"},
         {"cheat_rings999", s.cheat_rings999 ? "true" : "false"},
+        {"cheat_maxlevel", s.cheat_maxlevel ? "true" : "false"},
         {"cheat_moonjump", s.cheat_moonjump ? "true" : "false"},
         {"cheat_flyinf", s.cheat_flyinf ? "true" : "false"},
         {"cheat_spboost", s.cheat_spboost ? "true" : "false"},
         {"cheat_sptime", s.cheat_sptime ? "true" : "false"},
+        {"cheat_keepkey", s.cheat_keepkey ? "true" : "false"},
         {"pad_led", s.pad_led ? "true" : "false"},
     };
     std::vector<std::string> lines;
@@ -632,7 +694,7 @@ void SettingsSave() {
     std::ofstream out(g_settings_path, std::ios::binary | std::ios::trunc);
     for (const std::string& l : lines)
         out << l << "\n";
-    Log("settings: saved %s", g_settings_path.string().c_str());
+    Log("settings: saved %s", plat::Utf8(g_settings_path).c_str());
 }
 
 static void MenuApply() {
@@ -642,13 +704,14 @@ static void MenuApply() {
 }
 
 // More than 60 FPS (frame interpolation) only inside levels: the title, menus, team select and
-// videos stay at the game's own 60. Called on every REL link/unlink and settings change (reask:
+// videos stay at the game's own 60. Called every frame (ApplyHudMode), REL link/unlink and settings change (reask:
 // the option was applied again: the pace guard measures anew even with the same value).
 void ApplyFrameRate(bool reask) {
     int hz = g_settings.frame_rate;
-    if (const char* e = std::getenv("SH_INTERP"))  // tests: SH_INTERP=120
-        hz = std::atoi(e);
-    if (!StageLoaded() || MovieLoaded())  // prerendered videos: never interpolated (#95)
+    static const char* const test_hz = std::getenv("SH_INTERP");  // tests: SH_INTERP=120
+    if (test_hz != nullptr)
+        hz = std::atoi(test_hz);
+    if (!StageOrLoading() || MovieLoaded())  // prerendered videos: never interpolated (#95)
         hz = 60;
     static int applied = -1;
     if (hz != applied || (reask && hz > 60)) {
@@ -743,10 +806,14 @@ void SettingsApplyRenderer() {
             .two_player_60 = &g_settings.two_player_60,
             .controls_pad = g_settings.controls_pad,
             .controls_keys = g_settings.controls_keys,
+            .controls_mouse = g_settings.controls_mouse,
+            .controls_mouse_pc = g_settings.controls_mouse_pc,
             .deadzone_left = &g_settings.deadzone_left,
             .deadzone_right = &g_settings.deadzone_right,
             .invert_camera_x = &g_settings.invert_camera_x,
             .invert_camera_y = &g_settings.invert_camera_y,
+            .mouse = &g_settings.mouse,
+            .mouse_sensitivity = &g_settings.mouse_sensitivity,
             .main_menu_exit = &g_settings.main_menu_exit,
             .hold_b_skip_cutscene = &g_settings.hold_b_skip_cutscene,
             .pause_modern = &g_settings.pause_modern,
@@ -755,25 +822,31 @@ void SettingsApplyRenderer() {
             .menu_keep_bgm = &g_settings.menu_keep_bgm,
             .nitpick_team_blast_gate = &g_settings.nitpick_team_blast_gate,
             .chao_voices = &g_settings.chao_voices,
+            .jp_mouths = &g_settings.jp_mouths,
+            .jp_logo = &g_settings.jp_logo,
+            .jp_voices = &g_settings.jp_voices,
             .cheat_f4 = &g_settings.cheat_f4,
             .cheat_f12 = &g_settings.cheat_f12,
             .cheat_f5 = &g_settings.cheat_f5,
             .cheat_f10 = &g_settings.cheat_f10,
+            .metal_shine = &g_settings.metal_shine,
             .full_speed_moveset = &g_settings.full_speed_moveset,
             .pal60_speed = &g_settings.pal60_speed,
             .rumble_strength = &g_settings.rumble_strength,
             .cheat_rings999 = &g_settings.cheat_rings999,
+            .cheat_maxlevel = &g_settings.cheat_maxlevel,
             .cheat_moonjump = &g_settings.cheat_moonjump,
             .cheat_flyinf = &g_settings.cheat_flyinf,
             .cheat_spboost = &g_settings.cheat_spboost,
             .cheat_sptime = &g_settings.cheat_sptime,
+            .cheat_keepkey = &g_settings.cheat_keepkey,
             .steady_speed = &g_settings.steady_speed,
             .retroachievements = &g_settings.retroachievements,
             .ach_popup = &g_settings.ach_popup,
             .ach_volume = &g_settings.ach_volume,
         };
         aurora_set_recomp_menu(&menu);
-        aurora_controls_apply(g_settings.controls_pad, g_settings.controls_keys);  // Controles remap
+        aurora_controls_apply(&menu);  // Controles remap
         aurora_set_logo_counter(&gxruntime::gxcore::g_logo_draw_count);
         PcMenuInit();
         HdTextInit();

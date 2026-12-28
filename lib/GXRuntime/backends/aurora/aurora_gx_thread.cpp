@@ -471,8 +471,30 @@ bool gx_game_blocked() {
 void gx_thread_write(u64 value, u8 size) {
     FifoBytes& f = g_cur->fifo;
     std::uint8_t* w = f.append(size);  // capacity reserved: no realloc
-    for (unsigned i = 0; i < size; ++i)
-        w[i] = static_cast<std::uint8_t>(value >> ((size - 1u - i) * 8u));
+    // Big-endian. One store per size: as a byte loop the compiler made it a wide vector loop, several times slower.
+    switch (size) {
+    case 1:
+        *w = static_cast<std::uint8_t>(value);
+        break;
+    case 2: {
+        const std::uint16_t v = __builtin_bswap16(static_cast<std::uint16_t>(value));
+        std::memcpy(w, &v, sizeof v);
+        break;
+    }
+    case 4: {
+        const std::uint32_t v = __builtin_bswap32(static_cast<std::uint32_t>(value));
+        std::memcpy(w, &v, sizeof v);
+        break;
+    }
+    case 8: {
+        const std::uint64_t v = __builtin_bswap64(value);
+        std::memcpy(w, &v, sizeof v);
+        break;
+    }
+    default:
+        for (unsigned i = size; i-- > 0; value >>= 8)
+            w[i] = static_cast<std::uint8_t>(value);
+    }
     if (f.size() >= g_publish_bytes)
         publish();
 }

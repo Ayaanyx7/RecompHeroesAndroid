@@ -1,6 +1,7 @@
 #pragma once
 #include <dolphin/gx.h>
 
+#include <atomic>
 #include <utility>
 
 #include "common.hpp"
@@ -47,9 +48,9 @@ struct TextureRef {
   bool hasArbitraryMips = false;
   bool isReplacement = false;
   // gxcore texture cache: decoded texture that may be reused for new content once retired, and the
-  // game frame (texture sequence) that last bound it.
+  // game frame (texture sequence) that last bound it (atomic: a pack's are also marked while loading ahead).
   bool recyclable = false;
-  uint64_t lastUse = 0;
+  std::atomic<uint64_t> lastUse = 0;
 
   TextureRef(wgpu::Texture texture, wgpu::TextureView sampleTextureView, wgpu::TextureView attachmentTextureView,
              wgpu::Extent3D size, wgpu::TextureFormat format, uint32_t mipCount, u32 gxFormat)

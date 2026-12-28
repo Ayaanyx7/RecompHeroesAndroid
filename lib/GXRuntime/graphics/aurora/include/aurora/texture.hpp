@@ -63,8 +63,18 @@ void unregister_replacements(const ReplacementKey& key);
 void clear_replacements();
 
 ReplacementGroup load_replacement_directory(const std::filesystem::path& root, ReplacementOptions options = {});
+// The same with the folder's files already listed.
+ReplacementGroup load_replacement_files(const std::filesystem::path& root, std::span<const std::filesystem::path> list,
+                                        ReplacementOptions options = {});
 void reload_replacement_directory(const std::filesystem::path& root, ReplacementGroup& group,
                                   ReplacementOptions options = {});
+
+// The game has just loaded this texture (level-0 texels and, for CI formats, its palette, as in guest
+// memory): its replacement, if there is one, starts loading in the background. Its id; 0: there is none.
+uint64_t prefetch_replacement(uint32_t width, uint32_t height, uint32_t format, const void* data, uint32_t size,
+                          const void* tlut, uint32_t tlutBytes);
+// The game has destroyed the texture that got that id: its replacement can leave video memory.
+void release_replacement(uint64_t id);
 
 } // namespace aurora::texture
 

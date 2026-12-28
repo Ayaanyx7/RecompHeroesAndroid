@@ -22,6 +22,9 @@ extern "C" {
 
 #include "platform.h"
 
+#include <SDL3/SDL_events.h>
+#include <SDL3/SDL_keyboard.h>
+
 #ifdef _WIN32
 #include <windows.h>
 #include <dbghelp.h>
@@ -220,6 +223,7 @@ void LogStack() {
 #endif
 
 void OnAbort(int) {
+    plat::BlockShiftShortcuts(false);
     Log("CRASH: abort() en hilo %lu", plat::ThreadId());
     LogStack();
     if (g_log)
@@ -579,6 +583,7 @@ void InstallCrashHandlers() {
 }
 #else
 LONG WINAPI CrashFilter(EXCEPTION_POINTERS* info) {
+    plat::BlockShiftShortcuts(false);
     const auto* rec = info->ExceptionRecord;
     uint64_t guest = 0;
     if (rec->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && rec->NumberParameters >= 2)
@@ -884,6 +889,10 @@ static int RunGameImpl() {
             !std::filesystem::exists(game / "sys" / "main.dol"))
             return 0;
     }
+#ifdef SH_DEBUG_TOOLS
+    if (!DebugStart())  // debugHeroes: team and stage
+        return 0;
+#endif
 
     std::vector<uint8_t> dol;
     if (!ReadFileBytes(game / "sys" / "main.dol", &dol))
@@ -899,6 +908,12 @@ static int RunGameImpl() {
     ThreadsInit();
     if (!LoadDol(dol))
         Fatal("main.dol is malformed");
+    // Two players: the HUD places player 1's lit level lights (fn_800C420C) with player 1's shift, right,
+    // and then the narrowing (0.81225 across) of the small rival team HUD in team battles, which the
+    // circles under them don't get: the lights ended up beside the circles. Only those lights read it.
+    // Ini only (nitpick_2p_level_lights, off: as the original game).
+    if (g_settings.nitpick_2p_level_lights && Read32(0x8025400Cu) == 0x3F4FEF9Du)
+        Write32(0x8025400Cu, 0x3F800000u);  // 1.0
     if (!DvdPrepare(game, exe_dir / "mods", g_settings.mods))
         Fatal("Can't read game/sys/fst.bin");
     if (!SetupBoot(game))
@@ -951,6 +966,12 @@ static int RunGameImpl() {
     PerfDropsInit();  // before the renderer: the GPU timestamps are a device feature
     if (!dol_aurora_initialize(1, argv, &cfg))
         Fatal("Can't initialize the renderer (WebGPU)");
+    SDL_AddEventWatch([](void*, SDL_Event* event) {
+        if (event->type == SDL_EVENT_WINDOW_FOCUS_GAINED || event->type == SDL_EVENT_WINDOW_FOCUS_LOST)
+            plat::BlockShiftShortcuts(event->type == SDL_EVENT_WINDOW_FOCUS_GAINED);
+        return true;
+    }, nullptr);
+    plat::BlockShiftShortcuts(SDL_GetKeyboardFocus() != nullptr);
     {
         static const char* const kNames[] = {"auto", "d3d11", "d3d12", "metal", "vulkan", "opengl", "opengles", "webgpu", "null"};
         const int b = aurora_get_backend();
@@ -1008,6 +1029,7 @@ static int RunGameImpl() {
         CallGuest(g_ctx, PPC_CONFIG_ENTRY);
     }
     Log("entry point returned");
+    plat::BlockShiftShortcuts(false);
     dol_aurora_shutdown();
     return 0;
 }

@@ -213,23 +213,20 @@ HdFontAtlasFn g_hd_font_atlas = nullptr;
 HdFontCellsFn g_hd_font_cells = nullptr;
 TextureDrawScaleFn g_texture_draw_scale = nullptr;
 namespace {
-std::unordered_map<std::uint32_t, std::pair<float, float>> g_ui_draw_scales;
+std::unordered_map<std::uint32_t, std::uint64_t> g_ui_prompts;  // texture address -> prompt
 }
-void set_ui_draw_scale(std::uint32_t address, float scale, float shift_x) {
-  if (scale == 1.f && shift_x == 0.f)
-    g_ui_draw_scales.erase(address);
-  else
-    g_ui_draw_scales[address] = {scale, shift_x};
+void note_ui_prompt(std::uint32_t address, std::uint64_t hash) {
+  if (hash != 0u)
+    g_ui_prompts[address] = hash;
+  else if (!g_ui_prompts.empty())
+    g_ui_prompts.erase(address);
 }
 float ui_draw_scale(std::uint32_t address, float* shift_x) {
   *shift_x = 0.f;
-  if (g_ui_draw_scales.empty())
+  if (g_ui_prompts.empty() || g_texture_draw_scale == nullptr)
     return 1.f;
-  const auto it = g_ui_draw_scales.find(address);
-  if (it == g_ui_draw_scales.end())
-    return 1.f;
-  *shift_x = it->second.second;
-  return it->second.first;
+  const auto it = g_ui_prompts.find(address);
+  return it == g_ui_prompts.end() ? 1.f : g_texture_draw_scale(it->second, shift_x);
 }
 std::atomic_uint g_texture_replace_generation = 0;
 PromptKeyFn g_prompt_key = nullptr;
@@ -900,6 +897,8 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
     plan.obj_atomic = draw.xf_regs[xa];
   if (const std::uint32_t xi = 0x104Du - 0x1018u; draw.xf_reg_mask & (1ull << xi))
     plan.obj_inst = draw.xf_regs[xi];
+  if (const std::uint32_t xt = 0x104Au - 0x1018u; draw.xf_reg_mask & (1ull << xt))
+    plan.to_texture = draw.xf_regs[xt] != 0u;
   std::uint32_t shine_texgens = 0;  // env-map texgens of a playable character with shine off
   std::uint32_t env_texgens = 0;    // texgens from normals (env maps), any draw
   std::uint32_t uv_texgens = 0;     // texgens from texture coordinates (base textures)
@@ -2046,8 +2045,10 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
         // laid out as the HUD even during the goal / results screen's plain 4:3 (chain score popups
         // still up or ending there, #49).
         const std::uint32_t xf_hud_reg = 0x104Bu - 0x1018u;
-        const bool hud_sprite = g_hud_sprite_wide && (draw.xf_reg_mask & (1ull << xf_hud_reg)) != 0u &&
-                                draw.xf_regs[xf_hud_reg] != 0u;
+        const std::uint32_t hud_tag =
+            (draw.xf_reg_mask & (1ull << xf_hud_reg)) != 0u ? draw.xf_regs[xf_hud_reg] : 0u;
+        const bool hud_sprite = g_hud_sprite_wide && hud_tag == 1u;
+        const bool stage_card = hud_tag == 2u;  // the stage loading screen (TObjStageTitle)
         const bool hud_ws = g_hud_widescreen || hud_sprite;
         const bool force_4x3 = g_hud_force_4x3 && !hud_sprite;
         // Levels: side elements anchored without stretching; stage loading screen stays 4:3, edges continued.
@@ -2060,7 +2061,7 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
           s_world_time = hud_now;
         }
         bool loading_screen =
-            g_stage_active && hud_now - s_world_time > std::chrono::milliseconds(300);
+            stage_card || (g_stage_active && hud_now - s_world_time > std::chrono::milliseconds(300));
         // The loading overlay stays up while the stage is revealed behind it (world drawn
         // again): textures drawn on the pure loading screen keep its mapping while in use.
         static std::unordered_map<std::uint64_t, std::chrono::steady_clock::time_point> s_loading_tex;
@@ -2176,7 +2177,7 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
           const double ft = std::chrono::duration<double>(std::chrono::steady_clock::now() - f0).count();
           static FILE* ff = std::fopen("flag_log.txt", "w");
           if (ff != nullptr && ft >= std::atof(s_fl) && ft <= std::atof(s_fl) + 30.0)
-            std::fprintf(ff, "%u %.3f ls=%d ps=%d pc=%u pp=%u tl=%d hw=%d tex=%08X %ux%u x[%.3f,%.3f] y[%.3f,%.3f]%c", g_hud_frame, ft,
+            std::fprintf(ff, "%u %.3f tag=%u ls=%d ps=%d pc=%u pp=%u tl=%d hw=%d tex=%08X %ux%u x[%.3f,%.3f] y[%.3f,%.3f]%c", g_hud_frame, ft, hud_tag,
                          loading_screen ? 1 : 0, panel_screen ? 1 : 0, s_panel_cur, s_panel_prev, text_line ? 1 : 0,
                          hud_ws ? 1 : 0, draw.texture.address, draw.texture.width, draw.texture.height,
                          ndc_min, ndc_max, ndcy_min, ndcy_max, 10);
@@ -2539,6 +2540,13 @@ bool GxCoreState::build_draw_plan_into(DrawPlan& plan, const ar::ConsumedDraw& d
     }
     for (std::uint32_t k = 0; k < 3u; ++k)
       std::memcpy(c.texmatrices[3u * i + k], rows[k], sizeof rows[k]);
+    // Reflections (coordinates from the normal) are one constant over a flat face, and an axis aligned
+    // normal puts it exactly between two texels (0.5): with the game's nearest filter each pixel took one
+    // or the other by rounding, stripes on the face (Omega in the team select, #49). A hair past the
+    // border they all take the texel the hardware's floor gives.
+    if (!g_texture_smooth && key.tex_gens[i].sourcerow == 1u && key.tex_gens[i].projection == 0u)
+      for (std::uint32_t k = 0; k < 2u; ++k)
+        c.texmatrices[3u * i + k][3] += 1.f / 32768.f;
   }
 
   // Viewport + texture.
@@ -3135,6 +3143,7 @@ namespace {
 // one draw. The run keeps the first draw's matrix, so frame interpolation still moves it with the
 // camera.
 constexpr std::uint32_t kTinyMaxVerts = 32;
+constexpr float kRunSamePoint = 0.01f;  // pieces this near stand at the run's own point (rounding of the matrices)
 bool particle_safe(const DrawPlan& p) {
   if (!p.ok || p.ui_2d || p.opt_role != kOptNone || p.sub_pass != 0u || p.flat_text ||
       p.vertex_count == 0u || p.vertex_count > kTinyMaxVerts ||
@@ -3495,7 +3504,18 @@ void GxCoreSink::on_consumed_draw(const ar::ConsumedDraw& draw,
         ok = false;
         break;
       }
-      moved = true;
+      // An object's piece turned about the run's own point (the enemies' life disc, one slice drawn turned 11
+      // times): one body, the run's matrix moves it. Any other piece makes the run a mixed one.
+      bool one_body = plan.obj_atomic != 0u;
+      for (int r = 0; r < 3; ++r)
+        one_body = one_body && std::fabs(m[r][3] - self->merge_m_[r][3]) <= kRunSamePoint;
+      moved |= !one_body;
+      // An object's own piece standing elsewhere (the second digit of an enemy's life) stays a draw while
+      // interpolating: interp finds it by its object. Joined, both digits stepped at 60 Hz over a smooth disc.
+      if (moved && plan.obj_atomic != 0u && g_interp_no_merge_3d) {
+        ok = false;
+        break;
+      }
       const float x = out[0], y = out[1], z = out[2];
       float w[3];
       for (int r = 0; r < 3; ++r)

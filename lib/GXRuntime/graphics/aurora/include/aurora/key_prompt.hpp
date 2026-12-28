@@ -1,12 +1,36 @@
 #pragma once
 
 #include <SDL3/SDL_keyboard.h>
+#include <dolphin/ms.h>
+#include <dolphin/pad.h>
 #include <array>
 #include <atomic>
 #include <mutex>
 #include <string>
+#include <string_view>
 
 namespace key_prompt {
+// The mouse's inputs: ini name and legend. Its art is btn_kb_hud_<legend>, as the keys'.
+struct MouseInput {
+  int input;        // PAD_KEY_MOUSE_* / PAD_KEY_WHEEL_*
+  unsigned button;  // MS_BUTTON_*, 0 the wheel
+  const char* id;
+  const char* label;
+};
+inline constexpr MouseInput kMouseInputs[] = {
+    {PAD_KEY_MOUSE_LEFT, MS_BUTTON_LEFT, "lmb", "LMB"},   {PAD_KEY_MOUSE_RIGHT, MS_BUTTON_RIGHT, "rmb", "RMB"},
+    {PAD_KEY_MOUSE_MIDDLE, MS_BUTTON_MIDDLE, "mmb", "MMB"}, {PAD_KEY_MOUSE_X1, MS_BUTTON_X1, "mb4", "MB4"},
+    {PAD_KEY_MOUSE_X2, MS_BUTTON_X2, "mb5", "MB5"},         {PAD_KEY_WHEEL_UP, 0, "wheelup", "WheelUp"},
+    {PAD_KEY_WHEEL_DOWN, 0, "wheeldown", "WheelDown"},
+};
+// Legend of a mouse input ("LMB"), "" for anything else.
+inline const char* mouse_label(int input) {
+  for (const MouseInput& m : kMouseInputs)
+    if (m.input == input)
+      return m.label;
+  return "";
+}
+
 // Fixed legends (layout independent): nullptr for the keys whose legend comes from the layout.
 inline const char* fixed_name(int sc) {
   switch (sc) {
