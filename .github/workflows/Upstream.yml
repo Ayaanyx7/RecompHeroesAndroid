@@ -1,0 +1,64 @@
+name: Smart Upstream Sync
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Android Fork
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Fetch Upstream & Auto-Merge Safe Files
+        id: merge
+        run: |
+          HOST="github.com"
+          OWNER="projectarchangelrecomped"
+          REPO="RecompHeroes"
+          UPSTREAM_URL="https://\${HOST}/OWNER/{REPO}.git"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.\${HOST}"
+
+          git remote add upstream "\${UPSTREAM_URL}"
+          git fetch upstream
+
+          # Find files modified by BOTH your fork and upstream
+          BASE=\$(git merge-base HEAD upstream/main)
+          OUR_FILES=\$(git diff --name-only "\$BASE" HEAD | sort)
+          UPSTREAM_FILES=\$(git diff --name-only "\$BASE" upstream/main | sort)
+          OVERLAP=\$(comm -12 <(echo "\(OUR_FILES") <(echo "\)UPSTREAM_FILES"))
+
+          # Merge upstream while keeping your Android code on conflicts (-X ours)
+          git merge upstream/main -X ours --no-edit || true
+
+          echo "files<<EOF" >> "\$GITHUB_OUTPUT"
+          if [ -z "\$OVERLAP" ]; then
+            echo "None! All files merged cleanly." >> "\$GITHUB_OUTPUT"
+          else
+            echo "OVERLAP" >> "GITHUB_OUTPUT"
+          fi
+          echo "EOF" >> "\$GITHUB_OUTPUT"
+
+      - name: Open Review PR with Checklist
+        uses: peter-evans/create-pull-request@v6
+        with:
+          branch: sync-upstream-check
+          title: "Upstream Sync (Needs Manual Check on Overlapping Files)"
+          body: |
+            ### Automated Sync Summary
+            * ✅ All safe new and updated files from `RecompHeroes` have been pulled in.
+            * 🛡️ Where conflicts occurred, **your Android code was kept** so the build doesn't break.
+
+            ### ⚠️ Files Modified by Both Repos (Review These)
+            Check these files to see if upstream added bug fixes you want to copy into your Android code:
+            ```text
+            \${{ steps.merge.outputs.files }}
+            ```
