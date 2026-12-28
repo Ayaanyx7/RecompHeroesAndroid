@@ -22,7 +22,7 @@ jobs:
           HOST="github.com"
           OWNER="projectarchangelrecomped"
           REPO="RecompHeroes"
-          UPSTREAM_URL="https://\${HOST}/OWNER/{REPO}.git"
+          UPSTREAM_URL="https://${HOST}/OWNER/{REPO}.git"
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.\${HOST}"
