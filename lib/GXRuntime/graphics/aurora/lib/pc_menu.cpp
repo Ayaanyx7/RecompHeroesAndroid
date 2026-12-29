@@ -11,6 +11,9 @@
 #include <aurora/key_prompt.hpp>
 #include <aurora/pad_prompt.hpp>
 #include "pc_menu.hpp"
+#ifdef __ANDROID__
+#include "touch_android.h"
+#endif
 
 #include <aurora/gfx.h>
 #include <aurora/imgui.h>
@@ -1597,6 +1600,65 @@ bool system_key(int sc) {
   return true;
 }
 
+#ifdef __ANDROID__
+void touch_to_imgui() {
+  // Only intercept touch pad when the PC menu or its dialogs are active;
+  // otherwise let SiLatchPads() in devices.cpp consume g_tapped for gameplay.
+  if (!g_open && !g_closing && !g_unblock && !g_quitRequest && !g_coop && !g_achMode)
+    return;
+  
+  const TouchPad t = ReadTouchPad();
+  static uint16_t prev_btn = 0;
+  static uint8_t prev_stick = 0;
+
+  // Map GameCube touch bitmasks (from TouchControls.java) to ImGui positional gamepad keys
+  struct Map {
+    uint16_t mask;
+    ImGuiKey key;
+  };
+  static constexpr Map kMaps[] = {
+      {0x0100, ImGuiKey_GamepadFaceDown},   // GC A -> South (Confirm)
+      {0x0200, ImGuiKey_GamepadFaceLeft},   // GC B -> West (Back)
+      {0x0400, ImGuiKey_GamepadFaceRight},  // GC X -> East
+      {0x0800, ImGuiKey_GamepadFaceUp},     // GC Y -> North (Help / Preview)
+      {0x0040, ImGuiKey_GamepadL1},         // GC L -> Left Tab
+      {0x0020, ImGuiKey_GamepadR1},         // GC R -> Right Tab
+      {0x0010, ImGuiKey_GamepadR2},         // GC Z -> Right Tab
+      {0x1000, ImGuiKey_GamepadStart},      // GC START
+      {0x0008, ImGuiKey_GamepadDpadUp},     // D-Pad Up
+      {0x0004, ImGuiKey_GamepadDpadDown},   // D-Pad Down
+      {0x0001, ImGuiKey_GamepadDpadLeft},   // D-Pad Left
+      {0x0002, ImGuiKey_GamepadDpadRight},  // D-Pad Right
+  };
+
+  ImGuiIO& io = ImGui::GetIO();
+  for (const auto& m : kMaps) {
+    const bool now_down = (t.buttons & m.mask) != 0;
+    const bool was_down = (prev_btn & m.mask) != 0;
+    if (now_down != was_down)
+      io.AddKeyEvent(m.key, now_down);
+  }
+  prev_btn = t.buttons;
+
+  // Map main analog stick deflection (> 50 / < -50) to LStick directions
+  const uint8_t stick = (t.y > 50 ? 1 : 0) | (t.y < -50 ? 2 : 0) |
+                        (t.x < -50 ? 4 : 0) | (t.x > 50 ? 8 : 0);
+  static constexpr Map kStickMaps[] = {
+      {1, ImGuiKey_GamepadLStickUp},
+      {2, ImGuiKey_GamepadLStickDown},
+      {4, ImGuiKey_GamepadLStickLeft},
+      {8, ImGuiKey_GamepadLStickRight},
+  };
+  for (const auto& m : kStickMaps) {
+    const bool now_down = (stick & m.mask) != 0;
+    const bool was_down = (prev_stick & m.mask) != 0;
+    if (now_down != was_down)
+      io.AddKeyEvent(m.key, now_down);
+  }
+  prev_stick = stick;
+}
+#endif
+
 // Last device used, for every prompt (PC menu, its hint, Co-op, quit dialog), every frame and not
 // only inside the menu: a playing / navigating key on the keyboard (SDL state: also while the game
 // has the input) or a pad button / stick. Until the first press: a pad if one is connected.
@@ -1616,7 +1678,11 @@ void track_last_device() {
     if (ImGui::IsKeyPressed(static_cast<ImGuiKey>(k), false))
       g_pad = true, pressed = true;
   if (!pressed)
+#ifdef __ANDROID__
+    g_pad = true;  // Default to GameCube controller prompts on Android
+#else
     g_pad = (ImGui::GetIO().BackendFlags & ImGuiBackendFlags_HasGamepad) != 0;
+#endif
 }
 
 void draw(const AuroraRecompMenu* mp) {
@@ -1633,6 +1699,9 @@ void draw(const AuroraRecompMenu* mp) {
   take_loaded();
   ach_shot_pump(now);
   test_keys(aurora_burst_elapsed());
+#ifdef __ANDROID__
+  touch_to_imgui();
+#endif
   track_last_device();
 
   if (!g_testDone) {
@@ -1750,7 +1819,7 @@ void draw(const AuroraRecompMenu* mp) {
     if (g_optionsScreen.load()) {
       // Prompt on the game's Options screen, in its capsule style.
       ImFont* font = g_imfont;
-      const int style = m.button_style != nullptr ? *m.button_style : 0;
+      const int style = (m.button_style != nullptr && *m.button_style != 0) ? *m.button_style : (g_pad ? 1 : 0);
       const char* btn = style == 3 ? "SHARE" : style == 2 ? "VIEW" : "SELECT";
       char label[64];
       std::snprintf(label, sizeof label, "%s", T("Opciones PC"));
