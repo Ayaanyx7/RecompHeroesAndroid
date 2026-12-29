@@ -12,7 +12,7 @@
 #include <aurora/pad_prompt.hpp>
 #include "pc_menu.hpp"
 #ifdef __ANDROID__
-#include "touch_android.h"
+#include "../../../../../runtime/src/touch_android.h"
 #endif
 
 #include <aurora/gfx.h>
