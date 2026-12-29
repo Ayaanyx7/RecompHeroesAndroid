@@ -251,6 +251,8 @@ void SiLatchPads() {
     const bool front = !StageLoaded();
     const bool pause = PauseMenuControls();  // spent in the front end too: none left for the next stage
     const bool menu = front || (pause && g_settings.pause_modern);
+    bool has_host_input = false;
+    bool has_touch_input = false;
     if (dol_platform_available()) {
         ApplyPlayerDevices();
         StickOptionsBefore();  // Controles: stick dead zones (aurora applies them)
@@ -322,8 +324,14 @@ void SiLatchPads() {
         }
         const DolPadState& p = pads[ch];
         const uint32_t buttons = (p.button & 0x1F7Fu);
-        if (ch == 0)  // prompts: the menus' buttons outside the stages (the HUD keeps the game's in the pause)
-            ButtonIconsDevice(Player1Keyboard(), front);
+        if (ch == 0) {  // prompts: the menus' buttons outside the stages (the HUD keeps the game's in the pause)
+            static bool using_touch = true;
+            if (has_touch_input)
+                using_touch = true;
+            else if (has_host_input)
+                using_touch = false;
+            ButtonIconsDevice(using_touch ? false : Player1Keyboard(), front);
+        }
         g_si_in_h[ch] = (buttons << 16) | 0x00800000u | ((uint32_t)(uint8_t)(p.stick_x + 128) << 8) |
                         (uint8_t)(p.stick_y + 128);
         g_si_in_l[ch] = ((uint32_t)(uint8_t)(p.substick_x + 128) << 24) |
