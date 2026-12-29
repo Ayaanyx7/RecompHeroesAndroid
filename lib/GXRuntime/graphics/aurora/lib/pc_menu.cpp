@@ -1632,6 +1632,7 @@ void touch_to_imgui() {
   };
 
   ImGuiIO& io = ImGui::GetIO();
+  io.BackendFlags |= ImGuiBackendFlags_HasGamepad;
   for (const auto& m : kMaps) {
     const bool now_down = (t.buttons & m.mask) != 0;
     const bool was_down = (prev_btn & m.mask) != 0;
