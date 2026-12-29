@@ -1602,37 +1602,34 @@ bool system_key(int sc) {
 
 #ifdef __ANDROID__
 void touch_to_imgui() {
-  // Only intercept touch pad when the PC menu or its dialogs are active;
-  // otherwise let SiLatchPads() in devices.cpp consume g_tapped for gameplay.
+  // Keep polling while closing/unblocking so button releases clear ImGui keys and PADBlockInput(false) runs.
   if (!g_open && !g_closing && !g_unblock && !g_quitRequest && !g_coop && !g_achMode)
     return;
-  
-  const TouchPad t = ReadTouchPad();
+
+  const TouchPad t = ReadTouchPadMenu();
   static uint16_t prev_btn = 0;
   static uint8_t prev_stick = 0;
 
-  // Map GameCube touch bitmasks (from TouchControls.java) to ImGui positional gamepad keys
   struct Map {
     uint16_t mask;
     ImGuiKey key;
   };
   static constexpr Map kMaps[] = {
-      {0x0100, ImGuiKey_GamepadFaceDown},   // GC A -> South (Confirm)
-      {0x0200, ImGuiKey_GamepadFaceLeft},   // GC B -> West (Back)
-      {0x0400, ImGuiKey_GamepadFaceRight},  // GC X -> East
-      {0x0800, ImGuiKey_GamepadFaceUp},     // GC Y -> North (Help / Preview)
-      {0x0040, ImGuiKey_GamepadL1},         // GC L -> Left Tab
-      {0x0020, ImGuiKey_GamepadR1},         // GC R -> Right Tab
-      {0x0010, ImGuiKey_GamepadR2},         // GC Z -> Right Tab
-      {0x1000, ImGuiKey_GamepadStart},      // GC START
-      {0x0008, ImGuiKey_GamepadDpadUp},     // D-Pad Up
-      {0x0004, ImGuiKey_GamepadDpadDown},   // D-Pad Down
-      {0x0001, ImGuiKey_GamepadDpadLeft},   // D-Pad Left
-      {0x0002, ImGuiKey_GamepadDpadRight},  // D-Pad Right
+      {0x0100, ImGuiKey_Enter},       // GC A -> Confirm
+      {0x0200, ImGuiKey_Escape},      // GC B -> Back
+      {0x0400, ImGuiKey_Backspace},   // GC X -> Back (for Xbox/PS layout users)
+      {0x0800, ImGuiKey_I},           // GC Y -> Help / Preview
+      {0x0040, ImGuiKey_Q},           // GC L -> Left Tab
+      {0x0020, ImGuiKey_E},           // GC R -> Right Tab
+      {0x0010, ImGuiKey_E},           // GC Z -> Right Tab
+      {0x1000, ImGuiKey_Enter},       // GC START -> Confirm
+      {0x0008, ImGuiKey_UpArrow},     // D-Pad Up
+      {0x0004, ImGuiKey_DownArrow},   // D-Pad Down
+      {0x0001, ImGuiKey_LeftArrow},   // D-Pad Left
+      {0x0002, ImGuiKey_RightArrow},  // D-Pad Right
   };
 
   ImGuiIO& io = ImGui::GetIO();
-  io.BackendFlags |= ImGuiBackendFlags_HasGamepad;
   for (const auto& m : kMaps) {
     const bool now_down = (t.buttons & m.mask) != 0;
     const bool was_down = (prev_btn & m.mask) != 0;
@@ -1641,14 +1638,13 @@ void touch_to_imgui() {
   }
   prev_btn = t.buttons;
 
-  // Map main analog stick deflection (> 50 / < -50) to LStick directions
   const uint8_t stick = (t.y > 50 ? 1 : 0) | (t.y < -50 ? 2 : 0) |
                         (t.x < -50 ? 4 : 0) | (t.x > 50 ? 8 : 0);
   static constexpr Map kStickMaps[] = {
-      {1, ImGuiKey_GamepadLStickUp},
-      {2, ImGuiKey_GamepadLStickDown},
-      {4, ImGuiKey_GamepadLStickLeft},
-      {8, ImGuiKey_GamepadLStickRight},
+      {1, ImGuiKey_UpArrow},
+      {2, ImGuiKey_DownArrow},
+      {4, ImGuiKey_LeftArrow},
+      {8, ImGuiKey_RightArrow},
   };
   for (const auto& m : kStickMaps) {
     const bool now_down = (stick & m.mask) != 0;
